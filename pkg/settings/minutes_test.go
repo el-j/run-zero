@@ -59,3 +59,19 @@ func TestApplyRunnerModeInvalidPersistsNothing(t *testing.T) {
 		t.Error(".env written despite invalid input")
 	}
 }
+
+func TestApplyRoutingNotAppliedWhenOtherFieldInvalid(t *testing.T) {
+	envPath := filepath.Join(t.TempDir(), ".env")
+	cfg := &config.Config{MaxRunners: 4, RunnerMode: "auto", MinutesThreshold: 50}
+	mgr := NewManager(cfg, envPath)
+	bad, mode, thr := -1, "zero", 7
+	if _, err := mgr.Apply(SettingsUpdate{MaxRunners: &bad, RunnerMode: &mode, MinutesThreshold: &thr}); err == nil {
+		t.Fatal("expected error")
+	}
+	if cfg.RunnerMode != "auto" || cfg.MinutesThreshold != 50 {
+		t.Errorf("routing mutated despite later validation failure: %+v", cfg)
+	}
+	if _, err := os.Stat(envPath); err == nil {
+		t.Error(".env written despite invalid input")
+	}
+}

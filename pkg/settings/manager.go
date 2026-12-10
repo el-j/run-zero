@@ -76,28 +76,10 @@ func (m *Manager) Apply(update SettingsUpdate) (*config.Config, error) {
 	cfg := m.cfg
 	dotEnvUpdates := make(map[string]string)
 
-	// Validate the routing fields before anything is mutated, so a bad value
-	// changes and persists nothing.
+	// Validate the routing fields up front; they are applied after all other validation.
 	if err := config.ValidateRouting(update.RunnerMode, update.MinutesThreshold, update.MinutesOnUnknown, update.ActionsIncludedMinutes); err != nil {
 		return nil, err
 	}
-	if update.RunnerMode != nil {
-		cfg.RunnerMode = *update.RunnerMode
-		dotEnvUpdates["RUNNER_MODE"] = *update.RunnerMode
-	}
-	if update.MinutesThreshold != nil {
-		cfg.MinutesThreshold = *update.MinutesThreshold
-		dotEnvUpdates["MINUTES_THRESHOLD"] = strconv.Itoa(*update.MinutesThreshold)
-	}
-	if update.MinutesOnUnknown != nil {
-		cfg.MinutesOnUnknown = *update.MinutesOnUnknown
-		dotEnvUpdates["MINUTES_ON_UNKNOWN"] = *update.MinutesOnUnknown
-	}
-	if update.ActionsIncludedMinutes != nil {
-		cfg.ActionsIncludedMinutes = *update.ActionsIncludedMinutes
-		dotEnvUpdates["ACTIONS_INCLUDED_MINUTES"] = strconv.Itoa(*update.ActionsIncludedMinutes)
-	}
-
 	if update.MaxRunners != nil {
 		if *update.MaxRunners < 1 {
 			return nil, fmt.Errorf("max_runners must be >= 1")
@@ -156,6 +138,24 @@ func (m *Manager) Apply(update SettingsUpdate) (*config.Config, error) {
 	if update.CacheEnabled != nil {
 		cfg.CacheEnabled = *update.CacheEnabled
 		dotEnvUpdates["CACHE_ENABLED"] = strconv.FormatBool(*update.CacheEnabled)
+	}
+
+	// Routing fields are applied last, after every validation above has passed.
+	if update.RunnerMode != nil {
+		cfg.RunnerMode = *update.RunnerMode
+		dotEnvUpdates["RUNNER_MODE"] = *update.RunnerMode
+	}
+	if update.MinutesThreshold != nil {
+		cfg.MinutesThreshold = *update.MinutesThreshold
+		dotEnvUpdates["MINUTES_THRESHOLD"] = strconv.Itoa(*update.MinutesThreshold)
+	}
+	if update.MinutesOnUnknown != nil {
+		cfg.MinutesOnUnknown = *update.MinutesOnUnknown
+		dotEnvUpdates["MINUTES_ON_UNKNOWN"] = *update.MinutesOnUnknown
+	}
+	if update.ActionsIncludedMinutes != nil {
+		cfg.ActionsIncludedMinutes = *update.ActionsIncludedMinutes
+		dotEnvUpdates["ACTIONS_INCLUDED_MINUTES"] = strconv.Itoa(*update.ActionsIncludedMinutes)
 	}
 
 	// UpdateDotEnv does nothing without a path or updates.
