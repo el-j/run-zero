@@ -5,6 +5,9 @@ import { state } from "./state";
 import { MODE_HELP, routingChanges, type RunnerMode } from "./routing";
 import { showToast } from "./ui";
 
+/** Settings as loaded when the dialog opened; the "changed fields" baseline, unaffected by later refreshes. */
+let routingBaseline: SystemSettings | null = null;
+
 /**
  * Loads the settings into the form inputs and opens the settings dialog.
  */
@@ -15,6 +18,7 @@ export async function openSettingsModal() {
   try {
     const s = await client.getSettings();
     state.latestSettings = s;
+    routingBaseline = { ...s };
     if (inputMaxRunners) inputMaxRunners.value = String(s.max_runners ?? 3);
     if (inputMinRunners) inputMinRunners.value = String(s.min_runners ?? 0);
     if (inputRunnerCpus) inputRunnerCpus.value = String(s.runner_cpus ?? 2);
@@ -42,7 +46,9 @@ const modeRadios = () =>
 /** Applies the selected mode to the threshold input and the explanation line. */
 function syncMode(mode: RunnerMode) {
   const { inputMinutesThreshold, runnerModeHelp } = dom;
+  const thresholdNote = document.getElementById("minutes-threshold-note");
   if (inputMinutesThreshold) inputMinutesThreshold.disabled = mode !== "auto";
+  if (thresholdNote) thresholdNote.hidden = mode === "auto";
   if (runnerModeHelp) runnerModeHelp.textContent = MODE_HELP[mode];
 }
 
@@ -87,9 +93,12 @@ export async function saveSettings() {
   };
 
   // Routing fields are posted only when they differ from what was loaded.
-  const routing = routingChanges(state.latestSettings ?? {}, {
+  // The baseline is the snapshot taken when the dialog opened, not state.latestSettings,
+  // which a background refresh may overwrite while the dialog is open.
+  // A disabled threshold (non-auto mode) counts as unchanged, as in a form submit.
+  const routing = routingChanges(routingBaseline ?? state.latestSettings ?? {}, {
     mode: modeRadios().find((r) => r.checked)?.value ?? "auto",
-    threshold: dom.inputMinutesThreshold?.value ?? "",
+    threshold: dom.inputMinutesThreshold?.disabled ? null : (dom.inputMinutesThreshold?.value ?? ""),
     onUnknown: dom.selectMinutesOnUnknown?.value ?? "take",
     included: dom.inputActionsIncluded?.value ?? "",
   });

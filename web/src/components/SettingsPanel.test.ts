@@ -203,6 +203,20 @@ describe("SettingsPanelComponent", () => {
       expect(body).not.toHaveProperty("actions_included_minutes");
     });
 
+    it("saves in zero mode with the threshold input disabled without throwing", async () => {
+      const f = stubFetch(() => jsonResponse(routed));
+      const { c, p } = setup();
+      await p.load();
+      const zero = c.querySelector<HTMLInputElement>('input[name="runner_mode"][value="zero"]')!;
+      zero.checked = true;
+      zero.dispatchEvent(new Event("change", { bubbles: true }));
+      expect(field(c, "minutes_threshold").disabled).toBe(true);
+      await submit(c);
+      expect(postBody(f).runner_mode).toBe("zero");
+      expect(postBody(f)).not.toHaveProperty("minutes_threshold");
+      expect(c.textContent).not.toContain("Error saving");
+    });
+
     it("posts a changed threshold and allowance as numbers", async () => {
       const f = stubFetch(() => jsonResponse(routed));
       const { c, p } = setup();

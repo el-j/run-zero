@@ -1,5 +1,6 @@
 import { type CompletedJob, type QueuedJob } from "../api/client";
 import { escapeHtml, formatDuration } from "../format";
+import { routeReasonBadge } from "../routing";
 
 /** A workflow run grouping containing multiple jobs. */
 export interface GroupedRun<T> {
@@ -129,6 +130,7 @@ export function renderGroupedQueueCards(runs: GroupedRun<QueuedJob>[]): string {
                 </a>
                 ${j.queue_position ? `<span class="priority-rank-badge font-mono" style="font-size: 10px;">#${j.queue_position}</span>` : ""}
                 ${j.waiting_reason ? `<span style="font-size: 10px; color: var(--solar); font-family: var(--font-mono);">⏱ ${escapeHtml(j.waiting_reason)}</span>` : ""}
+                ${routeReasonBadge(j.route_reason)}
               </div>
               <div style="display: flex; align-items: center; gap: 8px;">
                 ${labels ? `<div>${labels}</div>` : ""}
@@ -201,6 +203,7 @@ export function renderGroupedQueueTable(runs: GroupedRun<QueuedJob>[]): string {
                 <a href="${escapeHtml(j.html_url)}" target="_blank" rel="noopener noreferrer" style="color: var(--text-main); font-weight: 500;">
                   ${escapeHtml(j.name)} ↗
                 </a>
+                ${routeReasonBadge(j.route_reason)}
               </div>
               <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="${escapeHtml(j.repo)}" data-run-id="${j.run_id}" title="Prioritize job" style="padding: 1px 5px; font-size: 10px;">⚡</button>
             </div>

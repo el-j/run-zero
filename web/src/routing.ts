@@ -46,17 +46,18 @@ export function routingChip(r?: RoutingStatus): RoutingChip | null {
 }
 
 /** Parses a non-negative whole number; null when blank, negative or not a number. */
-export function parseMinutes(raw: string): number | null {
+export function parseMinutes(raw: string | null | undefined): number | null {
+  if (raw == null) return null;
   const n = Number(raw);
   return raw.trim() !== "" && Number.isInteger(n) && n >= 0 ? n : null;
 }
 
-/** Raw values of the four routing controls. */
+/** Raw values of the four routing controls; a missing value (disabled control) means unchanged. */
 export interface RoutingForm {
-  mode: string;
-  threshold: string;
-  onUnknown: string;
-  included: string;
+  mode?: string | null;
+  threshold?: string | null;
+  onUnknown?: string | null;
+  included?: string | null;
 }
 
 /**
@@ -69,15 +70,16 @@ export function routingChanges(
   form: RoutingForm,
 ): { changes: SystemSettings } | { error: string } {
   const changes: SystemSettings = {};
-  if (form.mode !== (current.runner_mode ?? "auto")) changes.runner_mode = form.mode as RunnerMode;
-  if (form.onUnknown !== (current.minutes_on_unknown ?? "take"))
+  if (form.mode != null && form.mode !== (current.runner_mode ?? "auto"))
+    changes.runner_mode = form.mode as RunnerMode;
+  if (form.onUnknown != null && form.onUnknown !== (current.minutes_on_unknown ?? "take"))
     changes.minutes_on_unknown = form.onUnknown as "take" | "leave";
   const numbers = [
     ["minutes_threshold", "minutes threshold", form.threshold, current.minutes_threshold],
     ["actions_included_minutes", "plan allowance", form.included, current.actions_included_minutes],
   ] as const;
   for (const [key, label, raw, was] of numbers) {
-    if (raw.trim() === String(was ?? "")) continue;
+    if (raw == null || raw.trim() === String(was ?? "")) continue;
     const n = parseMinutes(raw);
     if (n === null) return { error: `${label} must be a number >= 0` };
     changes[key] = n;

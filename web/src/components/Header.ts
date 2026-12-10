@@ -1,4 +1,5 @@
 import type { FleetState } from "../api/client";
+import { escapeHtml } from "../format";
 import { routingChip } from "../routing";
 
 /** Top banner showing connection state, API quota and billing minutes. */
@@ -29,7 +30,7 @@ export class HeaderComponent {
 
     const chip = routingChip(state?.routing);
     const chipHtml = chip
-      ? `<div id="routing-chip" class="badge mono ${chip.warn ? "badge-warn" : ""}" title="${chip.title}" style="font-size: 0.75rem; color: ${chip.warn ? "var(--accent-amber)" : "var(--accent-emerald)"}; border: 1px solid var(--border-subtle);">${chip.text}</div>`
+      ? `<div id="routing-chip" class="badge mono ${chip.warn ? "badge-warn" : ""}" title="${escapeHtml(chip.title)}" style="font-size: 0.75rem; color: ${chip.warn ? "var(--accent-amber)" : "var(--accent-emerald)"}; border: 1px solid var(--border-subtle);">${chip.text}</div>`
       : "";
 
     this.container.innerHTML = `

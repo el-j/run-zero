@@ -35,6 +35,17 @@ describe("routingChanges", () => {
   });
 });
 
+describe("routingChanges with missing values", () => {
+  const cur = { runner_mode: "auto", minutes_threshold: 50, minutes_on_unknown: "take", actions_included_minutes: 2000 } as const;
+  it("treats null or undefined raw values as unchanged", () => {
+    expect(routingChanges(cur, { mode: "zero", threshold: null, onUnknown: undefined, included: null })).toEqual({
+      changes: { runner_mode: "zero" },
+    });
+    expect(parseMinutes(null)).toBeNull();
+    expect(parseMinutes(undefined)).toBeNull();
+  });
+});
+
 describe("routingChip and routeReasonBadge", () => {
   it("is null without routing and escapes reasons", () => {
     expect(routingChip(undefined)).toBeNull();

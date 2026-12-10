@@ -53,10 +53,10 @@ export class SettingsPanelComponent {
 
     // Only changed routing fields are posted; omitted keys stay as they are on the server.
     const routing = routingChanges(this.settings ?? {}, {
-      mode: formData.get("runner_mode") as string,
-      threshold: formData.get("minutes_threshold") as string,
-      onUnknown: formData.get("minutes_on_unknown") as string,
-      included: formData.get("actions_included_minutes") as string,
+      mode: formData.get("runner_mode") as string | null,
+      threshold: formData.get("minutes_threshold") as string | null,
+      onUnknown: formData.get("minutes_on_unknown") as string | null,
+      included: formData.get("actions_included_minutes") as string | null,
     });
     if ("error" in routing) {
       this.statusMessage = `✗ Error saving settings: ${routing.error}`;

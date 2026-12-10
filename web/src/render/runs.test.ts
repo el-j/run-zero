@@ -247,3 +247,38 @@ describe("renderGroupedCompletedCards and renderGroupedCompletedTable", () => {
     expect(html).toContain("Retry failed");
   });
 });
+
+describe("route reason in the grouped queue views", () => {
+  const job = (id: number, route_reason?: string): QueuedJob => ({
+    id,
+    run_id: 100,
+    name: `job-${id}`,
+    repo: "org/repo",
+    status: "queued",
+    labels: [],
+    html_url: "http://j",
+    route_reason,
+  });
+  const html = (jobs: QueuedJob[]) => [
+    renderGroupedQueueCards(groupJobsByRun(jobs)),
+    renderGroupedQueueTable(groupJobsByRun(jobs)),
+  ];
+
+  it("shows the badge only for jobs that carry a reason", () => {
+    for (const h of html([job(1, "mode zero"), job(2)])) {
+      expect(h.match(/route-reason-badge/g)).toHaveLength(1);
+      expect(h).toContain("mode zero");
+    }
+  });
+
+  it("shows no badge when no job has a reason", () => {
+    for (const h of html([job(1)])) expect(h).not.toContain("route-reason-badge");
+  });
+
+  it("escapes an HTML reason", () => {
+    for (const h of html([job(1, "<img onerror=x>")])) {
+      expect(h).not.toContain("<img onerror=x>");
+      expect(h).toContain("&lt;img onerror=x&gt;");
+    }
+  });
+});

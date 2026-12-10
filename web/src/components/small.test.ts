@@ -70,6 +70,12 @@ describe("HeaderComponent routing chip", () => {
     expect(z.className).toContain("warn");
   });
 
+  it("escapes the chip title in the attribute", () => {
+    const c = chip({ ...base, mode: 'x" onmouseover="alert(1)', minutes_known: true, minutes_remaining: 1, effective: "github" })!;
+    expect(c.getAttribute("title")).toBe('Runner mode: x" onmouseover="alert(1)');
+    expect(c.hasAttribute("onmouseover")).toBe(false);
+  });
+
   it("renders no chip without routing data", () => {
     const c = el();
     new HeaderComponent(c).render({} as FleetState);
