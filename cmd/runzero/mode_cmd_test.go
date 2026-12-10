@@ -69,11 +69,80 @@ func TestModeStatusKnown(t *testing.T) {
 func TestModeStatusUnknownMinutes(t *testing.T) {
 	ms := newModeServer(t, unknownRouting, 200, `{}`)
 	code, out, _ := runModeArgs("--api", ms.URL)
-	if code != 0 || !strings.Contains(out, "unknown") || !strings.Contains(out, "run-zero") {
+	if code != 0 {
 		t.Fatalf("code %d out %s", code, out)
 	}
-	if strings.Contains(out, "remaining: 0") {
+	if !strings.Contains(out, "Minutes remaining:  unknown\n") {
+		t.Errorf("missing unknown minutes line: %s", out)
+	}
+	if strings.Contains(out, "Minutes remaining:  0") {
 		t.Errorf("fabricated number: %s", out)
+	}
+	if !strings.Contains(out, "Effective runner:   run-zero\n") {
+		t.Errorf("missing effective line: %s", out)
+	}
+}
+
+func TestModeStatusOldDaemonNoRoutingBlock(t *testing.T) {
+	for name, body := range map[string]string{
+		"absent":          `{"other":1}`,
+		"null":            `{"routing":null}`,
+		"empty effective": `{"routing":{"mode":"auto","threshold":100}}`,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, body) }))
+		code, out, errb := runModeArgs("--api", srv.URL)
+		srv.Close()
+		if code != 1 || out != "" || !strings.Contains(errb, "no routing info") {
+			t.Errorf("%s: code %d out %q err %q", name, code, out, errb)
+		}
+	}
+}
+
+func TestModeSetThenOldDaemonNoRouting(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_, _ = io.WriteString(w, `{}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+	code, out, errb := runModeArgs("zero", "--api", srv.URL)
+	if code != 1 || out != "" || !strings.Contains(errb, "upgrade the run-zero stack") {
+		t.Errorf("code %d out %q err %q", code, out, errb)
+	}
+}
+
+func TestModeStatusWithSettingFlagRejected(t *testing.T) {
+	ms := newModeServer(t, knownRouting, 200, `{}`)
+	if code, _, _ := runModeArgs("status", "--threshold", "5", "--api", ms.URL); code != 2 {
+		t.Errorf("code %d want 2", code)
+	}
+	if len(ms.posts) != 0 {
+		t.Errorf("posted %v", ms.posts)
+	}
+}
+
+func TestModeTwoModesRejected(t *testing.T) {
+	ms := newModeServer(t, knownRouting, 200, `{}`)
+	if code, _, _ := runModeArgs("zero", "auto", "--api", ms.URL); code != 2 {
+		t.Errorf("code %d want 2", code)
+	}
+	if len(ms.posts) != 0 {
+		t.Errorf("posted %v", ms.posts)
+	}
+}
+
+func TestModeStatusBodyIsSizeLimited(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, `{"routing":{"mode":"auto","effective":"github","pad":"`)
+		_, _ = w.Write(bytes.Repeat([]byte("a"), 2<<20))
+		_, _ = io.WriteString(w, `"}}`)
+	}))
+	defer srv.Close()
+	code, out, errb := runModeArgs("--api", srv.URL)
+	if code != 1 || out != "" || !strings.Contains(errb, "unexpected /api/status response") {
+		t.Errorf("code %d out %q err %q", code, out, errb)
 	}
 }
 

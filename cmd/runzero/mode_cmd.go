@@ -161,10 +161,14 @@ func printModeStatus(client *http.Client, base string, stdout, stderr io.Writer)
 		return 1
 	}
 	var st struct {
-		Routing modeRouting `json:"routing"`
+		Routing *modeRouting `json:"routing"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&st); err != nil {
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&st); err != nil {
 		_, _ = fmt.Fprintf(stderr, "[Error] unexpected /api/status response: %v\n", err)
+		return 1
+	}
+	if st.Routing == nil || st.Routing.Effective == "" {
+		_, _ = fmt.Fprintln(stderr, "[Error] daemon returned no routing info; upgrade the run-zero stack")
 		return 1
 	}
 	r := st.Routing
