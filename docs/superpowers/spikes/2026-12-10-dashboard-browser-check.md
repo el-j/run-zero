@@ -94,3 +94,20 @@ independent of the new row (same with the row hidden), so the dialog overflow is
   snapshots without a `routing` block was not exercised in the browser.
 - Browsers other than Chromium; screen readers; the unmounted `Header.ts`/`SettingsPanel.ts` components.
 - Table view of the Done/Failed grouped runs mode was checked only through the code, not visually.
+
+## Re-check (2026-12-10, after the fixes in "fix(webui): visible settings errors, ...")
+
+Same method: `pnpm build` in `web/`, `vite preview` on 127.0.0.1:49707 (stopped afterwards, no listener left), every
+`/api/*` call stubbed with `page.route` (`/api/stream` aborted), real Chromium from `website/node_modules`, widths
+390, 1024, 1280 and 1440. No `.env`, token, GitHub or real stack. Scripts and screenshots in
+`/private/tmp/claude-501/s/308942665910/scratchpad/` (`check5.mjs`, `dlg5.mjs`, `after-*.png`, `before-header-*.png`).
+
+| Defect | Result | Evidence |
+|--------|--------|----------|
+| D1 settings error invisible | PASS | After a stubbed `400 {"error":"runner_mode must be one of ..."}`, `#settings-error` (`role="alert"`) holds the message, is not hidden, `elementFromPoint` at its centre returns the region itself (not the dialog backdrop), the dialog stays open, and the region clears on the next input. Same at all four widths (`after-dialog-error-<w>.png`). The toast is still raised and still hidden behind the modal. |
+| D2 route_reason in grouped Done/Failed | PASS | With `route_reason` on completed jobs, Runs mode shows the badge in cards and table at all widths; a hostile reason `<img src=x onerror=alert(1)>` is shown as text (0 `<img>` inside badges, no dialog event) (`after-completed-runs-{cards,table}-<w>.png`). |
+| D3 header chip overlap | PASS | Longest chip text (`auto · minutes unknown · GitHub · billing error`) measured by bounding boxes: before, overlaps with IMAGES/TELEMETRY/version at 1024, 1280, 1440 (`before-header-*.png`); after, 0 overlaps at 390 (menu open), 1024, 1280 and 1440 (`after-header-<w>.png`). Also 0 overlaps without the chip (`nochip-header-<w>.png`), which removes the pre-existing Version/IMAGES overlap. The header now wraps to two rows at 1024-1440 (stats row, then buttons). 390 px: hamburger menu opens, chip inside the menu, no horizontal page overflow. |
+| D4 radios clipped at 390 | PASS | At 390 the dialog `scrollWidth` equals `clientWidth` (351), radio labels end at x=255 and the help text at x=346, inside the dialog edge 371 (`after-dialog-mode-390.png`). |
+
+Residual: the chip is truncated with an ellipsis above 260 px (full text stays in the `title`); the header is two rows
+tall at 1024-1440 even without the chip (it was a single, overlapping, row at 1280 and below).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type QueuedJob } from "../api/client";
+import { type CompletedJob, type QueuedJob } from "../api/client";
 import {
   groupJobsByRun,
   isGitHubHostedJob,
@@ -277,6 +277,42 @@ describe("route reason in the grouped queue views", () => {
 
   it("escapes an HTML reason", () => {
     for (const h of html([job(1, "<img onerror=x>")])) {
+      expect(h).not.toContain("<img onerror=x>");
+      expect(h).toContain("&lt;img onerror=x&gt;");
+    }
+  });
+});
+
+describe("route reason in the grouped completed views", () => {
+  const done = (id: number, conclusion: string, route_reason?: string): CompletedJob => ({
+    id,
+    run_id: 500,
+    name: `job-${id}`,
+    repo: "org/repo",
+    conclusion,
+    labels: [],
+    html_url: "http://j",
+    route_reason,
+  });
+  const html = (jobs: CompletedJob[]) => [
+    renderGroupedCompletedCards(groupJobsByRun(jobs)),
+    renderGroupedCompletedTable(groupJobsByRun(jobs)),
+  ];
+
+  it("shows the badge only for jobs that carry a reason (done and failed)", () => {
+    for (const h of html([done(1, "success", "minutes-low"), done(2, "failure", "mode zero"), done(3, "success")])) {
+      expect(h.match(/route-reason-badge/g)).toHaveLength(2);
+      expect(h).toContain("minutes-low");
+      expect(h).toContain("mode zero");
+    }
+  });
+
+  it("shows no badge when no job has a reason", () => {
+    for (const h of html([done(1, "failure")])) expect(h).not.toContain("route-reason-badge");
+  });
+
+  it("escapes an HTML reason", () => {
+    for (const h of html([done(1, "failure", "<img onerror=x>")])) {
       expect(h).not.toContain("<img onerror=x>");
       expect(h).toContain("&lt;img onerror=x&gt;");
     }

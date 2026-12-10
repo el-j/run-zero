@@ -15,6 +15,9 @@ export async function openSettingsModal() {
   const { settingsModal, inputMaxRunners, inputMinRunners, inputRunnerCpus, inputRunnerMemory, selectRunnerBackend, selectRunnerArch, checkboxAutoRouteVm, selectNativeOverride, inputPollInterval, inputDiscoveryInterval, checkboxCacheEnabled, checkboxProxiesEnabled, inputCacheDir } = dom;
   if (!settingsModal) return;
   showToast("Loading configuration...");
+  setSettingsError();
+  const form = document.getElementById("settings-form");
+  if (form) form.oninput = () => setSettingsError();
   try {
     const s = await client.getSettings();
     state.latestSettings = s;
@@ -37,6 +40,21 @@ export async function openSettingsModal() {
   } catch (err) {
     showToast(`Failed to load settings: ${(err as Error).message}`, true);
   }
+}
+
+/** Shows (or, with no message, clears) the inline error region of the settings dialog. */
+function setSettingsError(message = "") {
+  const region = document.getElementById("settings-error");
+  if (!region) return;
+  region.textContent = message;
+  region.hidden = !message;
+  if (message) region.scrollIntoView?.({ block: "nearest" });
+}
+
+/** Reports a failed save: inline in the dialog (the toast alone sits behind the modal) and as a toast. */
+function reportSaveError(message: string) {
+  setSettingsError(message);
+  showToast(`Failed to save settings: ${message}`, true);
 }
 
 /** The mode radio buttons of the settings dialog. */
@@ -103,11 +121,12 @@ export async function saveSettings() {
     included: dom.inputActionsIncluded?.value ?? "",
   });
   if ("error" in routing) {
-    showToast(`Failed to save settings: ${routing.error}`, true);
+    reportSaveError(routing.error);
     return;
   }
   Object.assign(payload, routing.changes);
 
+  setSettingsError();
   showToast("Applying configuration update...");
   try {
     await client.updateSettings(payload);
@@ -116,6 +135,6 @@ export async function saveSettings() {
     loadSettings();
     refreshState();
   } catch (err) {
-    showToast(`Failed to save settings: ${(err as Error).message}`, true);
+    reportSaveError((err as Error).message);
   }
 }

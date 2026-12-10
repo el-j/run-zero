@@ -287,6 +287,7 @@ export function renderGroupedCompletedCards(runs: GroupedRun<CompletedJob>[]): s
                   <a href="${escapeHtml(j.html_url || run.runUrl)}" target="_blank" rel="noopener noreferrer" style="font-size: 13px; font-weight: 600; color: var(--text-main); text-decoration: none;">
                     ${escapeHtml(j.name)} ↗
                   </a>
+                  ${routeReasonBadge(j.route_reason)}
                 </div>
                 ${j.duration_sec !== undefined ? `<span class="font-mono" style="font-size: 11px; color: var(--text-muted);">${j.duration_sec}s</span>` : ""}
               </div>
@@ -359,6 +360,7 @@ export function renderGroupedCompletedTable(runs: GroupedRun<CompletedJob>[]): s
                 <a href="${escapeHtml(j.html_url || run.runUrl)}" target="_blank" rel="noopener noreferrer" style="color: var(--text-main);">
                   ${escapeHtml(j.name)} ↗
                 </a>
+                ${routeReasonBadge(j.route_reason)}
               </div>
               ${j.duration_sec !== undefined ? `<span class="font-mono" style="font-size: 10px; color: var(--text-muted);">${j.duration_sec}s</span>` : ""}
             </div>

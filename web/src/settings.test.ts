@@ -279,6 +279,71 @@ describe("runner mode and minutes in the dialog", () => {
   });
 });
 
+describe("inline error region in the settings dialog", () => {
+  const routed = { ...full, runner_mode: "auto", minutes_threshold: 50, minutes_on_unknown: "take", actions_included_minutes: 2000 };
+  const pickMode = (m: string) => {
+    const r = document.querySelector<HTMLInputElement>(`input[name="runner_mode"][value="${m}"]`)!;
+    r.checked = true;
+    r.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const region = () => document.querySelector<HTMLElement>("#settings-modal [role='alert']");
+
+  it("shows the server's 400 message inside the dialog, which stays open", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    pickMode("zero");
+    stubFetch(() => jsonResponse({ error: "bad runner_mode" }, { ok: false, status: 400 }));
+    await saveSettings();
+    expect(region()).not.toBeNull();
+    expect(region()!.hidden).toBe(false);
+    expect(region()!.textContent).toContain("bad runner_mode");
+    expect(dom.settingsModal!.open).toBe(true);
+  });
+
+  it("shows a client-side validation message inside the dialog", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    dom.inputMinutesThreshold!.value = "-1";
+    stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    expect(region()!.textContent).toContain("minutes threshold must be a number >= 0");
+    expect(region()!.hidden).toBe(false);
+  });
+
+  it("renders the message as text, not HTML", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    pickMode("zero");
+    stubFetch(() => jsonResponse({ error: "<img src=x onerror=alert(1)>" }, { ok: false, status: 400 }));
+    await saveSettings();
+    expect(region()!.querySelector("img")).toBeNull();
+    expect(region()!.textContent).toContain("<img src=x");
+  });
+
+  it("clears on the next edit and on the next save, and on reopening", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    dom.inputMinutesThreshold!.value = "-1";
+    await saveSettings();
+    expect(region()!.hidden).toBe(false);
+    document.getElementById("settings-form")!.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(region()!.hidden).toBe(true);
+    expect(region()!.textContent).toBe("");
+
+    await saveSettings();
+    expect(region()!.hidden).toBe(false);
+    dom.inputMinutesThreshold!.value = "10";
+    stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    expect(region()!.hidden).toBe(true);
+
+    dom.inputMinutesThreshold!.value = "-1";
+    await saveSettings();
+    await openSettingsModal();
+    expect(region()!.hidden).toBe(true);
+  });
+});
+
 describe("settings dialog accessibility", () => {
   const modal = () => document.getElementById("settings-modal")!;
 
