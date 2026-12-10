@@ -75,3 +75,39 @@ func TestApplyRoutingNotAppliedWhenOtherFieldInvalid(t *testing.T) {
 		t.Error(".env written despite invalid input")
 	}
 }
+
+func TestApplyIsAtomicAcrossAllFields(t *testing.T) {
+	newMgr := func() (*Manager, *config.Config, string) {
+		envPath := filepath.Join(t.TempDir(), ".env")
+		cfg := &config.Config{MaxRunners: 2, PollInterval: 30, RunnerMode: "auto", MinutesThreshold: 50, MinutesOnUnknown: "take"}
+		return NewManager(cfg, envPath), cfg, envPath
+	}
+
+	t.Run("max runners then invalid macos", func(t *testing.T) {
+		mgr, cfg, envPath := newMgr()
+		mr, mac := 4, 5
+		if _, err := mgr.Apply(SettingsUpdate{MaxRunners: &mr, MaxRunnersMacOS: &mac}); err == nil {
+			t.Fatal("expected error")
+		}
+		if cfg.MaxRunners != 2 {
+			t.Errorf("MaxRunners mutated to %d on failed apply", cfg.MaxRunners)
+		}
+		if _, err := os.Stat(envPath); err == nil {
+			t.Error(".env written on failed apply")
+		}
+	})
+
+	t.Run("valid poll interval and invalid runner mode", func(t *testing.T) {
+		mgr, cfg, envPath := newMgr()
+		poll, mode := 10, "bogus"
+		if _, err := mgr.Apply(SettingsUpdate{PollInterval: &poll, RunnerMode: &mode}); err == nil {
+			t.Fatal("expected error")
+		}
+		if cfg.PollInterval != 30 || cfg.RunnerMode != "auto" {
+			t.Errorf("config mutated on failed apply: %+v", cfg)
+		}
+		if _, err := os.Stat(envPath); err == nil {
+			t.Error(".env written on failed apply")
+		}
+	})
+}

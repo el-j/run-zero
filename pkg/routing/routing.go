@@ -95,9 +95,6 @@ func margin(included, threshold, pct int) int {
 	base := included
 	if base <= 0 {
 		base = threshold
-		if base < 1 {
-			base = 1
-		}
 	}
 	m := base * pct / 100
 	if m < 1 {

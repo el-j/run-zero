@@ -32,6 +32,16 @@ type Client struct {
 
 	etagMu sync.Mutex
 	etags  map[string]cachedResponse
+
+	// nowFn overrides the clock (tests only); nil means time.Now.
+	nowFn func() time.Time
+}
+
+func (c *Client) now() time.Time {
+	if c.nowFn != nil {
+		return c.nowFn()
+	}
+	return time.Now()
 }
 
 // cachedResponse is a GET response remembered for ETag revalidation. GitHub does

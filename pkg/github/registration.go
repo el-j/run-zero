@@ -2,9 +2,9 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/el-j/run-zero/pkg/state"
 )
@@ -105,6 +105,7 @@ func (c *Client) GetActionsBillingWithAllowance(ctx context.Context, owner, org 
 
 	var billing state.ActionsBilling
 	_, legacyErr := c.DoRequest(ctx, "GET", base+"/settings/billing/actions", nil, &billing)
+	var legacyResult *state.ActionsBilling
 	if legacyErr == nil {
 		if billing.IncludedMinutes == 0 && includedOverride > 0 {
 			billing.IncludedMinutes = includedOverride
@@ -114,8 +115,21 @@ func (c *Client) GetActionsBillingWithAllowance(ctx context.Context, owner, org 
 		if billing.MinutesKnown {
 			billing.MinutesRemaining = max(0, billing.IncludedMinutes-billing.TotalMinutesUsed)
 		}
-		billing.AsOf = time.Now().UTC()
-		return &billing, nil
+		billing.AsOf = c.now().UTC()
+		if billing.MinutesKnown {
+			return &billing, nil
+		}
+		// Legacy answered but reported no allowance (included_minutes == 0)
+		// and no override is set: the enhanced usage endpoint may know better.
+		// If it cannot help, return the legacy result as "unknown" rather than
+		// fabricating numbers or failing a call that did succeed.
+		legacyResult = &billing
+	}
+	if ctx.Err() != nil {
+		if legacyResult != nil {
+			return legacyResult, nil
+		}
+		return nil, fmt.Errorf("failed fetching actions billing: %w", errors.Join(legacyErr, ctx.Err()))
 	}
 
 	// Enhanced billing platform: /organizations/{org}/... or /users/{name}/...
@@ -123,17 +137,20 @@ func (c *Client) GetActionsBillingWithAllowance(ctx context.Context, owner, org 
 	if org != "" {
 		usageBase = "/organizations/" + name
 	}
-	now := time.Now().UTC()
+	now := c.now().UTC()
 	endpoint := fmt.Sprintf("%s/settings/billing/usage/summary?product=Actions&year=%d&month=%d", usageBase, now.Year(), int(now.Month()))
 	var usage usageSummaryResponse
 	if _, err := c.DoRequest(ctx, "GET", endpoint, nil, &usage); err != nil {
-		return nil, fmt.Errorf("failed fetching actions billing (legacy: %v; usage: %w)", legacyErr, err)
+		if legacyResult != nil {
+			return legacyResult, nil
+		}
+		return nil, fmt.Errorf("failed fetching actions billing: %w", errors.Join(legacyErr, err))
 	}
 
 	var used, net float64
 	exhausted := false
 	for _, it := range usage.UsageItems {
-		if it.Product == "Actions" && it.UnitType == "minutes" {
+		if strings.EqualFold(it.Product, "Actions") && strings.EqualFold(it.UnitType, "minutes") {
 			used += it.GrossQuantity
 			net += it.NetQuantity
 			// Free minutes were consumed and usage was still charged: the

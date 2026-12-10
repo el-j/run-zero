@@ -493,6 +493,7 @@ export interface components {
             queue_position?: number | null;
             waiting_reason?: string;
             run_url?: string;
+            route_reason?: string;
             runner_name?: string;
             /** Format: int32 */
             stages_done?: number;

@@ -74,55 +74,59 @@ func (m *Manager) Apply(update SettingsUpdate) (*config.Config, error) {
 	defer m.mu.Unlock()
 
 	cfg := m.cfg
-	dotEnvUpdates := make(map[string]string)
 
-	// Validate the routing fields up front; they are applied after all other validation.
+	// Phase 1: validate every supplied field. Nothing is mutated here.
 	if err := config.ValidateRouting(update.RunnerMode, update.MinutesThreshold, update.MinutesOnUnknown, update.ActionsIncludedMinutes); err != nil {
 		return nil, err
 	}
-	if update.MaxRunners != nil {
-		if *update.MaxRunners < 1 {
-			return nil, fmt.Errorf("max_runners must be >= 1")
-		}
-		cfg.MaxRunners = *update.MaxRunners
-		dotEnvUpdates["MAX_RUNNERS"] = strconv.Itoa(*update.MaxRunners)
+	if update.MaxRunners != nil && *update.MaxRunners < 1 {
+		return nil, fmt.Errorf("max_runners must be >= 1")
 	}
-
-	if update.MaxRunnersMacOS != nil {
-		if *update.MaxRunnersMacOS < 0 || *update.MaxRunnersMacOS > 2 {
-			return nil, fmt.Errorf("max_runners_macos must be between 0 and 2")
-		}
-		cfg.MaxRunnersMacOS = *update.MaxRunnersMacOS
-		dotEnvUpdates["MAX_RUNNERS_MACOS"] = strconv.Itoa(*update.MaxRunnersMacOS)
+	if update.MaxRunnersMacOS != nil && (*update.MaxRunnersMacOS < 0 || *update.MaxRunnersMacOS > 2) {
+		return nil, fmt.Errorf("max_runners_macos must be between 0 and 2")
 	}
-
-	if update.MaxRunnersWindows != nil {
-		if *update.MaxRunnersWindows < 0 {
-			return nil, fmt.Errorf("max_runners_windows must be >= 0")
-		}
-		cfg.MaxRunnersWindows = *update.MaxRunnersWindows
-		dotEnvUpdates["MAX_RUNNERS_WINDOWS"] = strconv.Itoa(*update.MaxRunnersWindows)
+	if update.MaxRunnersWindows != nil && *update.MaxRunnersWindows < 0 {
+		return nil, fmt.Errorf("max_runners_windows must be >= 0")
 	}
-
 	if update.MinRunners != nil {
 		if *update.MinRunners < 0 {
 			return nil, fmt.Errorf("min_runners must be >= 0")
 		}
-		if *update.MinRunners > cfg.MaxRunners {
+		// Compare against the max_runners that will be in effect after this update.
+		effMax := cfg.MaxRunners
+		if update.MaxRunners != nil {
+			effMax = *update.MaxRunners
+		}
+		if *update.MinRunners > effMax {
 			return nil, fmt.Errorf("min_runners cannot exceed max_runners")
 		}
+	}
+	if update.PollInterval != nil && (*update.PollInterval < 1 || *update.PollInterval > 3600) {
+		return nil, fmt.Errorf("poll_interval must be between 1 and 3600")
+	}
+
+	// Phase 2: assign everything and collect the .env updates.
+	dotEnvUpdates := make(map[string]string)
+	if update.MaxRunners != nil {
+		cfg.MaxRunners = *update.MaxRunners
+		dotEnvUpdates["MAX_RUNNERS"] = strconv.Itoa(*update.MaxRunners)
+	}
+	if update.MaxRunnersMacOS != nil {
+		cfg.MaxRunnersMacOS = *update.MaxRunnersMacOS
+		dotEnvUpdates["MAX_RUNNERS_MACOS"] = strconv.Itoa(*update.MaxRunnersMacOS)
+	}
+	if update.MaxRunnersWindows != nil {
+		cfg.MaxRunnersWindows = *update.MaxRunnersWindows
+		dotEnvUpdates["MAX_RUNNERS_WINDOWS"] = strconv.Itoa(*update.MaxRunnersWindows)
+	}
+	if update.MinRunners != nil {
 		cfg.MinRunners = *update.MinRunners
 		dotEnvUpdates["MIN_RUNNERS"] = strconv.Itoa(*update.MinRunners)
 	}
-
 	if update.PollInterval != nil {
-		if *update.PollInterval < 1 || *update.PollInterval > 3600 {
-			return nil, fmt.Errorf("poll_interval must be between 1 and 3600")
-		}
 		cfg.PollInterval = *update.PollInterval
 		dotEnvUpdates["POLL_INTERVAL"] = strconv.Itoa(*update.PollInterval)
 	}
-
 	if update.AutoDiscover != nil {
 		cfg.AutoDiscover = *update.AutoDiscover
 		dotEnvUpdates["AUTO_DISCOVER_REPOS"] = strconv.FormatBool(*update.AutoDiscover)
@@ -139,8 +143,6 @@ func (m *Manager) Apply(update SettingsUpdate) (*config.Config, error) {
 		cfg.CacheEnabled = *update.CacheEnabled
 		dotEnvUpdates["CACHE_ENABLED"] = strconv.FormatBool(*update.CacheEnabled)
 	}
-
-	// Routing fields are applied last, after every validation above has passed.
 	if update.RunnerMode != nil {
 		cfg.RunnerMode = *update.RunnerMode
 		dotEnvUpdates["RUNNER_MODE"] = *update.RunnerMode

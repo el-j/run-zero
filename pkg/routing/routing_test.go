@@ -69,8 +69,7 @@ func TestDecide(t *testing.T) {
 		{"unknown mode treated as auto", pol(Mode(""), bill(101, 2000)), hosted, false, "", "minutes-ok"},
 	}
 	for _, c := range cases {
-		d := c.p
-		got := Decide(d, c.j)
+		got := Decide(c.p, c.j)
 		if got.Take != c.take || got.HostedLabel != c.label || got.Reason != c.reason {
 			t.Errorf("%s: got %+v, want take=%v label=%q reason=%q", c.name, got, c.take, c.label, c.reason)
 		}
@@ -109,5 +108,31 @@ func TestMargin(t *testing.T) {
 		if got := margin(c.inc, c.thr, c.pct); got != c.want {
 			t.Errorf("margin(%d,%d,%d)=%d want %d", c.inc, c.thr, c.pct, got, c.want)
 		}
+	}
+}
+
+func TestDecide_NegativeThreshold(t *testing.T) {
+	p := pol(ModeAuto, bill(0, 2000))
+	p.Threshold = -5
+	if got := Decide(p, hosted); got.Take || got.Reason != "minutes-ok" {
+		t.Errorf("negative threshold is never reached (remaining >= 0): %+v", got)
+	}
+	p = pol(ModeAuto, bill(1, 2000))
+	p.Threshold = -5
+	if got := Decide(p, hosted); got.Take || got.Reason != "minutes-ok" {
+		t.Errorf("remaining 1 with negative threshold: %+v", got)
+	}
+}
+
+func TestDecide_FutureAsOfIsFreshAndKnown(t *testing.T) {
+	b := bill(500, 2000)
+	b.AsOf = now.Add(time.Hour)
+	if got := Decide(pol(ModeAuto, b), hosted); got.Take || got.Reason != "minutes-ok" {
+		t.Errorf("future AsOf must count as fresh/known: %+v", got)
+	}
+	b = bill(5, 2000)
+	b.AsOf = now.Add(time.Hour)
+	if got := Decide(pol(ModeAuto, b), hosted); !got.Take || got.Reason != "minutes-low" {
+		t.Errorf("future AsOf low minutes: %+v", got)
 	}
 }

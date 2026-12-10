@@ -95,3 +95,16 @@ func TestStatusRoutingBlock(t *testing.T) {
 		t.Errorf("zero mode: %v", r)
 	}
 }
+
+func TestValidateAndApplySettingsIsAtomic(t *testing.T) {
+	cfg := &config.Config{MaxRunners: 4, PollInterval: 30, RunnerMode: "auto"}
+	st := state.NewState(4, "t", nil)
+	poll, bad, mr := 10, "bogus", 8
+	u, err := validateAndApplySettings(cfg, st, &SettingsPayload{MaxRunners: &mr, PollInterval: &poll, RunnerMode: &bad})
+	if err == nil || u != nil {
+		t.Fatalf("expected error and no updates, got %v %v", u, err)
+	}
+	if cfg.MaxRunners != 4 || cfg.PollInterval != 30 || cfg.RunnerMode != "auto" {
+		t.Errorf("cfg mutated on failed apply: %+v", cfg)
+	}
+}

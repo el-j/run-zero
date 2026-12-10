@@ -2,9 +2,13 @@ package github
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestClient_CreateRegistrationToken(t *testing.T) {
@@ -194,6 +198,123 @@ func TestGetActionsBilling_MixedDiscountedAndCharged_Exhausted(t *testing.T) {
 	defer srv.Close()
 	b, err := NewClient("t", srv.URL, srv.Client()).GetActionsBilling(context.Background(), "u", "")
 	if err != nil || !b.MinutesKnown || b.MinutesRemaining != 0 {
+		t.Fatalf("b=%+v err=%v", b, err)
+	}
+}
+
+func fixedClock(t time.Time) func() time.Time { return func() time.Time { return t } }
+
+func TestGetActionsBilling_MatchesProductAndUnitCaseInsensitively(t *testing.T) {
+	srv := billingServer(t, "", `{"usageItems":[{"product":"Actions","unitType":"Minutes","grossQuantity":1500,"discountQuantity":1000,"netQuantity":500}]}`)
+	defer srv.Close()
+	b, err := NewClient("t", srv.URL, srv.Client()).GetActionsBilling(context.Background(), "u", "")
+	if err != nil || b.TotalMinutesUsed != 1500 || !b.MinutesKnown {
+		t.Fatalf("b=%+v err=%v", b, err)
+	}
+	srv2 := billingServer(t, "", `{"usageItems":[{"product":"actions","unitType":"MINUTES","grossQuantity":70,"discountQuantity":0,"netQuantity":0}]}`)
+	defer srv2.Close()
+	b, err = NewClient("t", srv2.URL, srv2.Client()).GetActionsBilling(context.Background(), "u", "")
+	if err != nil || b.TotalMinutesUsed != 70 {
+		t.Fatalf("b=%+v err=%v", b, err)
+	}
+}
+
+func TestGetActionsBilling_ContextCancelledSkipsFallback(t *testing.T) {
+	usageCalls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "usage/summary") {
+			usageCalls++
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := NewClient("t", srv.URL, srv.Client()).GetActionsBilling(ctx, "u", "")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("want context.Canceled in chain, got %v", err)
+	}
+	if usageCalls != 0 {
+		t.Fatalf("usage endpoint called %d times after cancel", usageCalls)
+	}
+}
+
+type billingErr struct{ which string }
+
+func (e *billingErr) Error() string { return e.which }
+
+type errTransport struct{ errs map[string]error }
+
+func (e errTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	for frag, err := range e.errs {
+		if strings.Contains(r.URL.Path, frag) {
+			return nil, err
+		}
+	}
+	return nil, errors.New("unexpected path " + r.URL.Path)
+}
+
+func TestGetActionsBilling_BothFail_KeepsBothErrorsInChain(t *testing.T) {
+	legacy, usage := &billingErr{"legacy"}, &billingErr{"usage"}
+	hc := &http.Client{Transport: errTransport{errs: map[string]error{"billing/actions": legacy, "usage/summary": usage}}}
+	_, err := NewClient("t", "http://example.invalid", hc).GetActionsBilling(context.Background(), "u", "")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if !errors.Is(err, legacy) || !errors.Is(err, usage) {
+		t.Fatalf("both errors must be in chain: %v", err)
+	}
+}
+
+func TestGetActionsBilling_OrgScopePaths(t *testing.T) {
+	var paths, queries []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		if strings.Contains(r.URL.Path, "usage/summary") {
+			queries = append(queries, r.URL.RawQuery)
+			_, _ = w.Write([]byte(`{"usageItems":[]}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	c := NewClient("t", srv.URL, srv.Client())
+	c.nowFn = fixedClock(time.Date(2026, time.December, 31, 23, 59, 0, 0, time.FixedZone("x", -8*3600)))
+	if _, err := c.GetActionsBilling(context.Background(), "", "acme"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/orgs/acme/settings/billing/actions", "/organizations/acme/settings/billing/usage/summary"}
+	if len(paths) != 2 || paths[0] != want[0] || paths[1] != want[1] {
+		t.Fatalf("paths=%v want %v", paths, want)
+	}
+	// 2026-12-31 23:59 at UTC-8 is 2027-01-01 07:59 UTC.
+	q, _ := url.ParseQuery(queries[0])
+	if q.Get("product") != "Actions" || q.Get("year") != "2027" || q.Get("month") != "1" {
+		t.Fatalf("query=%v", q)
+	}
+}
+
+func TestGetActionsBilling_LegacyZeroIncludedNoOverride_TriesUsage(t *testing.T) {
+	srv := billingServer(t, `{"total_minutes_used":100,"included_minutes":0}`, usageExhausted)
+	defer srv.Close()
+	b, err := NewClient("t", srv.URL, srv.Client()).GetActionsBilling(context.Background(), "u", "")
+	if err != nil || b.Source != "usage" || !b.MinutesKnown || b.MinutesRemaining != 0 {
+		t.Fatalf("b=%+v err=%v", b, err)
+	}
+	// Override set: legacy result stands, usage is not consulted.
+	srv2 := billingServer(t, `{"total_minutes_used":100,"included_minutes":0}`, usageExhausted)
+	defer srv2.Close()
+	b, err = NewClient("t", srv2.URL, srv2.Client()).GetActionsBillingWithAllowance(context.Background(), "u", "", 500)
+	if err != nil || b.Source != "legacy" || b.MinutesRemaining != 400 {
+		t.Fatalf("b=%+v err=%v", b, err)
+	}
+}
+
+func TestGetActionsBilling_OverrideSetsPaidMinutes(t *testing.T) {
+	srv := billingServer(t, "", usageExhausted)
+	defer srv.Close()
+	b, err := NewClient("t", srv.URL, srv.Client()).GetActionsBillingWithAllowance(context.Background(), "u", "", 2000)
+	if err != nil || b.TotalPaidMinutesUsed != 500 {
 		t.Fatalf("b=%+v err=%v", b, err)
 	}
 }

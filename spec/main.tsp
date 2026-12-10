@@ -74,6 +74,7 @@ model QueuedJob {
   queue_position?: int32 | null;
   waiting_reason?: string;
   run_url?: string;
+  route_reason?: string;
   runner_name?: string;
   stages_done?: int32;
   stages_total?: int32;

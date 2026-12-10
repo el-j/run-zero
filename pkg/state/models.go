@@ -149,6 +149,10 @@ type QueuedJob struct {
 	WaitingReason *string `json:"waiting_reason,omitempty"`
 	// RunURL Browser URL for the workflow run.
 	RunURL *string `json:"run_url,omitempty"`
+	// RouteReason Why the scaler routed the job to hosted or self-hosted
+	// capacity (a routing decision reason such as "minutes-low"). Populated by
+	// the scaler; empty until then.
+	RouteReason string `json:"route_reason,omitempty"`
 	// WorkflowPath Repository path of the run's workflow file (internal; used
 	// to detect services/container jobs for VM routing).
 	WorkflowPath string `json:"-"`
