@@ -82,6 +82,7 @@ type usageSummaryResponse struct {
 		Product       string  `json:"product"`
 		UnitType      string  `json:"unitType"`
 		GrossQuantity float64 `json:"grossQuantity"`
+		DiscountQty   float64 `json:"discountQuantity"`
 		NetQuantity   float64 `json:"netQuantity"`
 	} `json:"usageItems"`
 }
@@ -130,10 +131,16 @@ func (c *Client) GetActionsBillingWithAllowance(ctx context.Context, owner, org 
 	}
 
 	var used, net float64
+	exhausted := false
 	for _, it := range usage.UsageItems {
 		if it.Product == "Actions" && it.UnitType == "minutes" {
 			used += it.GrossQuantity
 			net += it.NetQuantity
+			// Free minutes were consumed and usage was still charged: the
+			// allowance is spent. Paid-only SKUs (no discount) say nothing.
+			if it.DiscountQty > 0 && it.NetQuantity > 0 {
+				exhausted = true
+			}
 		}
 	}
 	out := &state.ActionsBilling{
@@ -146,10 +153,10 @@ func (c *Client) GetActionsBillingWithAllowance(ctx context.Context, owner, org 
 	case includedOverride > 0:
 		out.MinutesKnown = true
 		out.MinutesRemaining = max(0, includedOverride-out.TotalMinutesUsed)
-	case net > 0:
-		out.MinutesKnown = true // allowance exhausted, paid minutes in use
-		out.TotalPaidMinutesUsed = int(net)
+	case exhausted:
+		out.MinutesKnown = true // allowance exhausted, remaining stays 0
 	}
+	out.TotalPaidMinutesUsed = int(net)
 	return out, nil
 }
 

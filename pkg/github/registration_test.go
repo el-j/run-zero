@@ -175,3 +175,25 @@ func TestGetActionsBilling_BothFail_ReturnsError(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestGetActionsBilling_PaidOnlySKU_NotExhaustion(t *testing.T) {
+	srv := billingServer(t, "", `{"usageItems":[
+ {"product":"Actions","sku":"actions_linux_larger","unitType":"minutes","grossQuantity":50,"discountQuantity":0,"netQuantity":50},
+ {"product":"Actions","sku":"actions_linux","unitType":"minutes","grossQuantity":300,"discountQuantity":300,"netQuantity":0}]}`)
+	defer srv.Close()
+	b, err := NewClient("t", srv.URL, srv.Client()).GetActionsBilling(context.Background(), "u", "")
+	if err != nil || b.MinutesKnown || b.MinutesRemaining != 0 {
+		t.Fatalf("paid-only SKU must not imply exhaustion: b=%+v err=%v", b, err)
+	}
+}
+
+func TestGetActionsBilling_MixedDiscountedAndCharged_Exhausted(t *testing.T) {
+	srv := billingServer(t, "", `{"usageItems":[
+ {"product":"Actions","sku":"actions_linux_larger","unitType":"minutes","grossQuantity":50,"discountQuantity":0,"netQuantity":50},
+ {"product":"Actions","sku":"actions_linux","unitType":"minutes","grossQuantity":1500,"discountQuantity":1000,"netQuantity":500}]}`)
+	defer srv.Close()
+	b, err := NewClient("t", srv.URL, srv.Client()).GetActionsBilling(context.Background(), "u", "")
+	if err != nil || !b.MinutesKnown || b.MinutesRemaining != 0 {
+		t.Fatalf("b=%+v err=%v", b, err)
+	}
+}
