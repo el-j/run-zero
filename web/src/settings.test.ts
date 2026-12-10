@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonResponse, mountDashboard, stubFetch } from "../test/helpers";
 import { initDom, dom } from "./dom";
 import { loadSettings } from "./data";
@@ -388,5 +388,77 @@ describe("settings dialog accessibility", () => {
     auto.checked = true;
     auto.dispatchEvent(new Event("change", { bubbles: true }));
     expect(note.hidden).toBe(true);
+  });
+});
+
+describe("settings dialog without optional markup", () => {
+  const openWithout = async (...ids: string[]) => {
+    for (const id of ids) document.getElementById(id)?.remove();
+    initDom();
+    stubFetch(() => jsonResponse(full));
+    await openSettingsModal();
+  };
+
+  it("opens when the settings form element is missing", async () => {
+    document.getElementById("settings-form")!.id = "renamed-form";
+    stubFetch(() => jsonResponse(full));
+    await openSettingsModal();
+    expect(dom.settingsModal!.open).toBe(true);
+  });
+
+  it("tolerates a missing inline error region when reporting a save error", async () => {
+    await openWithout("settings-error");
+    dom.inputMinutesThreshold!.value = "-1";
+    stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    expect(toast()).toContain("minutes threshold must be a number >= 0");
+    expect(toastIsError()).toBe(true);
+  });
+
+  it("tolerates a missing threshold note", async () => {
+    await openWithout("minutes-threshold-note");
+    expect(dom.settingsModal!.open).toBe(true);
+  });
+
+  it("tolerates a missing not-enforced note", async () => {
+    await openWithout("runner-mode-enforcement-note");
+    expect(dom.runnerModeNote).toBeNull();
+    expect(dom.settingsModal!.open).toBe(true);
+  });
+});
+
+describe("saving without an opened baseline", () => {
+  const load = async () => {
+    vi.resetModules();
+    const helpers = await import("../test/helpers");
+    helpers.mountDashboard();
+    const fresh = {
+      settings: await import("./settings"),
+      state: (await import("./state")).state,
+      dom: (await import("./dom")).dom,
+      helpers,
+    };
+    return fresh;
+  };
+
+  it("falls back to the last loaded settings", async () => {
+    const { settings, state: st, dom: d, helpers } = await load();
+    st.latestSettings = { ...full, runner_mode: "zero" };
+    d.inputMaxRunners!.value = "7";
+    d.inputMinRunners!.value = "2";
+    const f = helpers.stubFetch(() => helpers.jsonResponse({ success: true }));
+    await settings.saveSettings();
+    const body = JSON.parse(f.mock.calls.find((x) => x[1]?.method === "POST")![1]!.body as string);
+    expect(body).toHaveProperty("runner_mode", "auto");
+  });
+
+  it("falls back to empty settings when nothing was ever loaded", async () => {
+    const { settings, state: st, dom: d, helpers } = await load();
+    expect(st.latestSettings).toBeNull();
+    d.inputMaxRunners!.value = "7";
+    d.inputMinRunners!.value = "2";
+    const f = helpers.stubFetch(() => helpers.jsonResponse({ success: true }));
+    await settings.saveSettings();
+    expect(f.mock.calls.some((x) => x[1]?.method === "POST")).toBe(true);
   });
 });

@@ -198,6 +198,13 @@ describe("renderState", () => {
     expect(dom.statRouting!.textContent!.trim()).toBe("zero · saved, not enforced yet");
   });
 
+  it("renders the routing chip when the ROUTING box wrapper is missing", () => {
+    document.body.append(dom.statRouting!);
+    renderState(snap({ routing: { mode: "zero", threshold: 1, on_unknown: "take", minutes_remaining: 0, minutes_known: false, billing_ok: true, active: false, effective: "run-zero" } }));
+    expect(dom.statRouting!.textContent!.trim()).toBe("zero · saved, not enforced yet");
+    expect(dom.statRouting!.hidden).toBe(false);
+  });
+
   it.each([
     [50, "var(--emerald)"],
     [49, "var(--solar)"],
