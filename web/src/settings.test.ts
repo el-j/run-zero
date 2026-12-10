@@ -156,3 +156,97 @@ describe("saveSettings", () => {
     expect(f).not.toHaveBeenCalled();
   });
 });
+
+describe("runner mode and minutes in the dialog", () => {
+  const routed = { ...full, runner_mode: "auto", minutes_threshold: 50, minutes_on_unknown: "take", actions_included_minutes: 2000 };
+  const posted = (f: ReturnType<typeof stubFetch>) => {
+    const c = f.mock.calls.find((x) => x[1]?.method === "POST");
+    return c ? JSON.parse(c[1]!.body as string) : undefined;
+  };
+  const pickMode = (m: string) => {
+    const r = document.querySelector<HTMLInputElement>(`input[name="runner_mode"][value="${m}"]`)!;
+    r.checked = true;
+    r.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  it("fills the mode controls and explanation from the settings", async () => {
+    stubFetch(() => jsonResponse({ ...routed, runner_mode: "zero" }));
+    await openSettingsModal();
+    expect(document.querySelector<HTMLInputElement>('input[name="runner_mode"]:checked')!.value).toBe("zero");
+    expect(dom.inputMinutesThreshold!.value).toBe("50");
+    expect(dom.inputMinutesThreshold!.disabled).toBe(true);
+    expect(dom.selectMinutesOnUnknown!.value).toBe("take");
+    expect(dom.inputActionsIncluded!.value).toBe("2000");
+    expect(dom.runnerModeHelp!.textContent).toContain("run-zero");
+    pickMode("auto");
+    expect(dom.inputMinutesThreshold!.disabled).toBe(false);
+    expect(dom.runnerModeHelp!.textContent).toContain("minutes remain");
+  });
+
+  it("tolerates a dialog without the explanation line", async () => {
+    document.getElementById("runner-mode-help")?.remove();
+    initDom();
+    stubFetch(() => jsonResponse({ ...routed, minutes_on_unknown: "leave" }));
+    await openSettingsModal();
+    expect(dom.selectMinutesOnUnknown!.value).toBe("leave");
+  });
+
+  it("defaults the controls when the server omits the keys", async () => {
+    stubFetch(() => jsonResponse(full));
+    await openSettingsModal();
+    expect(document.querySelector<HTMLInputElement>('input[name="runner_mode"]:checked')!.value).toBe("auto");
+    expect(dom.selectMinutesOnUnknown!.value).toBe("take");
+    expect(dom.inputActionsIncluded!.value).toBe("");
+  });
+
+  it("posts only the changed routing fields", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    let f = stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    for (const k of ["runner_mode", "minutes_threshold", "minutes_on_unknown", "actions_included_minutes"])
+      expect(posted(f)).not.toHaveProperty(k);
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    pickMode("github");
+    dom.selectMinutesOnUnknown!.value = "leave";
+    f = stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    expect(posted(f).runner_mode).toBe("github");
+    expect(posted(f).minutes_on_unknown).toBe("leave");
+    expect(posted(f)).not.toHaveProperty("minutes_threshold");
+  });
+
+  it("posts a changed threshold and allowance as numbers", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    dom.inputMinutesThreshold!.value = "0";
+    dom.inputActionsIncluded!.value = "3000";
+    const f = stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    expect(posted(f).minutes_threshold).toBe(0);
+    expect(posted(f).actions_included_minutes).toBe(3000);
+  });
+
+  it("blocks a negative value client-side and keeps the dialog open", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    dom.inputMinutesThreshold!.value = "-1";
+    const f = stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    expect(posted(f)).toBeUndefined();
+    expect(toast()).toContain("minutes threshold must be a number >= 0");
+    expect(toastIsError()).toBe(true);
+    expect(dom.settingsModal!.open).toBe(true);
+  });
+
+  it("shows the server's 400 message", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    pickMode("zero");
+    stubFetch(() => jsonResponse({ error: "bad runner_mode" }, { ok: false, status: 400 }));
+    await saveSettings();
+    expect(toast()).toContain("bad runner_mode");
+    expect(toastIsError()).toBe(true);
+  });
+});

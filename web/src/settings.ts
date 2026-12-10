@@ -1,6 +1,8 @@
 import { client, type SystemSettings } from "./api/client";
 import { loadSettings, refreshState } from "./data";
 import { dom } from "./dom";
+import { state } from "./state";
+import { MODE_HELP, routingChanges, type RunnerMode } from "./routing";
 import { showToast } from "./ui";
 
 /**
@@ -12,6 +14,7 @@ export async function openSettingsModal() {
   showToast("Loading configuration...");
   try {
     const s = await client.getSettings();
+    state.latestSettings = s;
     if (inputMaxRunners) inputMaxRunners.value = String(s.max_runners ?? 3);
     if (inputMinRunners) inputMinRunners.value = String(s.min_runners ?? 0);
     if (inputRunnerCpus) inputRunnerCpus.value = String(s.runner_cpus ?? 2);
@@ -25,10 +28,36 @@ export async function openSettingsModal() {
     if (checkboxCacheEnabled) checkboxCacheEnabled.checked = Boolean(s.cache_enabled);
     if (checkboxProxiesEnabled) checkboxProxiesEnabled.checked = Boolean(s.proxies_enabled);
     if (inputCacheDir) inputCacheDir.value = s.host_cache_dir || "";
+    fillRoutingControls(s);
     settingsModal.showModal();
   } catch (err) {
     showToast(`Failed to load settings: ${(err as Error).message}`, true);
   }
+}
+
+/** The mode radio buttons of the settings dialog. */
+const modeRadios = () =>
+  [...document.querySelectorAll<HTMLInputElement>('#settings-form input[name="runner_mode"]')];
+
+/** Applies the selected mode to the threshold input and the explanation line. */
+function syncMode(mode: RunnerMode) {
+  const { inputMinutesThreshold, runnerModeHelp } = dom;
+  if (inputMinutesThreshold) inputMinutesThreshold.disabled = mode !== "auto";
+  if (runnerModeHelp) runnerModeHelp.textContent = MODE_HELP[mode];
+}
+
+/** Fills the runner mode and minutes controls and binds the mode change handler. */
+function fillRoutingControls(s: SystemSettings) {
+  const { inputMinutesThreshold, selectMinutesOnUnknown, inputActionsIncluded } = dom;
+  const mode = s.runner_mode ?? "auto";
+  for (const r of modeRadios()) {
+    r.checked = r.value === mode;
+    r.onchange = () => syncMode(r.value as RunnerMode);
+  }
+  if (inputMinutesThreshold) inputMinutesThreshold.value = String(s.minutes_threshold ?? "");
+  if (selectMinutesOnUnknown) selectMinutesOnUnknown.value = s.minutes_on_unknown ?? "take";
+  if (inputActionsIncluded) inputActionsIncluded.value = String(s.actions_included_minutes ?? "");
+  syncMode(mode);
 }
 
 /**
@@ -56,6 +85,19 @@ export async function saveSettings() {
     proxies_enabled: checkboxProxiesEnabled ? checkboxProxiesEnabled.checked : undefined,
     host_cache_dir: inputCacheDir ? inputCacheDir.value.trim() : undefined,
   };
+
+  // Routing fields are posted only when they differ from what was loaded.
+  const routing = routingChanges(state.latestSettings ?? {}, {
+    mode: modeRadios().find((r) => r.checked)?.value ?? "auto",
+    threshold: dom.inputMinutesThreshold?.value ?? "",
+    onUnknown: dom.selectMinutesOnUnknown?.value ?? "take",
+    included: dom.inputActionsIncluded?.value ?? "",
+  });
+  if ("error" in routing) {
+    showToast(`Failed to save settings: ${routing.error}`, true);
+    return;
+  }
+  Object.assign(payload, routing.changes);
 
   showToast("Applying configuration update...");
   try {

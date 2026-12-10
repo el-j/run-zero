@@ -6,6 +6,7 @@ import { renderQueue } from "./queue";
 import { renderRepos } from "./repos";
 import { isVmBackend } from "./backend";
 import { renderRunners } from "./runners";
+import { routingChip } from "../routing";
 import { state } from "../state";
 
 /**
@@ -39,8 +40,10 @@ export function renderBilling(billing?: FleetState["actions_billing"]) {
         ? `${billing.total_paid_minutes_used.toLocaleString()}m`
         : "--";
   if (actionsRemaining) {
-    const rem = (billing.included_minutes || 2000) - (billing.total_minutes_used || 0);
-    actionsRemaining.textContent = `${Math.max(0, rem).toLocaleString()}m`;
+    // The backend decides whether the allowance is known; never invent one here.
+    actionsRemaining.textContent = billing.minutes_known
+      ? `${(billing.minutes_remaining ?? 0).toLocaleString()}m`
+      : "unknown";
   }
   if (actionsUpdated) actionsUpdated.textContent = new Date().toLocaleTimeString();
   if (actionsStatus) {
@@ -79,6 +82,10 @@ export function renderState(snapshot: FleetState) {
     cntVmJobs,
   } = dom;
   if (!snapshot) return;
+
+  // Routing is only on the polled snapshots; keep the last one across stream updates.
+  if (snapshot.routing) state.latestRouting = snapshot.routing;
+  renderRoutingChip();
 
   statVersion.textContent = (snapshot as any).version ? `v${(snapshot as any).version}` : "v1.0.0";
   statEngine.textContent = "DOCKER";
@@ -190,4 +197,15 @@ export function renderState(snapshot: FleetState) {
   );
   renderQueue(state.currentQueuedJobs, state.currentConcurrency);
   renderBilling(snapshot.actions_billing);
+}
+
+/** Renders the header routing chip from the last routing block; hidden until one has been seen. */
+function renderRoutingChip() {
+  const el = dom.statRouting;
+  const chip = routingChip(state.latestRouting ?? undefined);
+  if (!el || !chip) return;
+  el.hidden = false;
+  el.textContent = chip.text;
+  el.title = chip.title;
+  el.classList.toggle("badge-warn", chip.warn);
 }

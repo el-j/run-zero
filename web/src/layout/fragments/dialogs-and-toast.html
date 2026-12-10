@@ -167,6 +167,51 @@
           </select>
         </div>
 
+        <div class="settings-section-title font-mono">💶 Runner Mode &amp; Actions Minutes</div>
+        <div class="form-group" style="grid-column: 1 / -1">
+          <div class="mode-radio-row font-mono">
+            <label class="checkbox-label"
+              ><input type="radio" name="runner_mode" value="auto" /><span>Auto</span></label
+            >
+            <label class="checkbox-label"
+              ><input type="radio" name="runner_mode" value="zero" /><span>Always run-zero</span></label
+            >
+            <label class="checkbox-label"
+              ><input type="radio" name="runner_mode" value="github" /><span>Always GitHub</span></label
+            >
+          </div>
+          <p id="runner-mode-help" class="modal-desc"></p>
+        </div>
+        <div class="form-group">
+          <label class="form-label font-mono">SWITCH TO RUN-ZERO BELOW (MINUTES)</label>
+          <input
+            type="number"
+            id="input-minutes-threshold"
+            name="minutes_threshold"
+            class="form-input font-mono"
+            min="0"
+            step="1"
+          />
+        </div>
+        <div class="form-group">
+          <label class="form-label font-mono">IF MINUTES ARE UNKNOWN</label>
+          <select id="select-minutes-on-unknown" name="minutes_on_unknown" class="form-select font-mono">
+            <option value="take">take (run on run-zero)</option>
+            <option value="leave">leave (let GitHub run it)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label font-mono">PLAN ALLOWANCE (MINUTES, OPTIONAL)</label>
+          <input
+            type="number"
+            id="input-actions-included"
+            name="actions_included_minutes"
+            class="form-input font-mono"
+            min="0"
+            step="1"
+          />
+        </div>
+
         <div class="settings-section-title font-mono">⏱️ Polling &amp; Discovery Timing</div>
         <div class="form-group">
           <label class="form-label font-mono">ACTIONS POLL INTERVAL (SEC)</label>

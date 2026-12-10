@@ -53,6 +53,8 @@ describe("renderBilling", () => {
       included_minutes: 3000,
       total_minutes_used: 100,
       total_paid_minutes_used: 5,
+      minutes_known: true,
+      minutes_remaining: 2900,
     } as FleetState["actions_billing"]);
     expect(dom.actionsScope!.textContent).toBe("USER:el-j");
     expect(dom.actionsIncluded!.textContent).toBe("3000m");
@@ -64,12 +66,36 @@ describe("renderBilling", () => {
     expect(dom.actionsStatus!.className).toBe("billing-status font-mono ok");
   });
 
-  it("falls back to placeholders and defaults", () => {
+  it("falls back to placeholders and never invents an allowance", () => {
     renderBilling({} as FleetState["actions_billing"]);
     expect(dom.actionsIncluded!.textContent).toBe("--");
     expect(dom.actionsTotalUsed!.textContent).toBe("--");
     expect(dom.actionsPaidUsed!.textContent).toBe("--");
-    expect(dom.actionsRemaining!.textContent).toBe(`${(2000).toLocaleString()}m`);
+    expect(dom.actionsRemaining!.textContent).toBe("unknown");
+    expect(dom.actionsRemaining!.textContent).not.toContain("2,000");
+  });
+
+  it("shows unknown, not a fabricated 2000, when minutes are unknown", () => {
+    renderBilling({
+      total_minutes_used: 100,
+      minutes_known: false,
+      minutes_remaining: 0,
+    } as FleetState["actions_billing"]);
+    expect(dom.actionsRemaining!.textContent).toBe("unknown");
+  });
+
+  it("shows the backend's remaining minutes when known, including zero", () => {
+    renderBilling({
+      included_minutes: 3000,
+      total_minutes_used: 100,
+      minutes_known: true,
+      minutes_remaining: 2900,
+    } as FleetState["actions_billing"]);
+    expect(dom.actionsRemaining!.textContent).toBe(`${(2900).toLocaleString()}m`);
+    renderBilling({ minutes_known: true, minutes_remaining: 0 } as FleetState["actions_billing"]);
+    expect(dom.actionsRemaining!.textContent).toBe("0m");
+    renderBilling({ minutes_known: true } as FleetState["actions_billing"]);
+    expect(dom.actionsRemaining!.textContent).toBe("0m");
   });
 
   it("works without the optional elements", () => {
@@ -133,6 +159,33 @@ describe("renderState", () => {
     expect(sub.renderRunners).toHaveBeenCalled();
     expect(sub.renderRepos).toHaveBeenCalled();
     expect(sub.renderQueue).toHaveBeenCalled();
+  });
+
+  it("renders the routing chip and keeps it across stream snapshots without routing", () => {
+    const routing = {
+      mode: "auto",
+      threshold: 50,
+      on_unknown: "take",
+      minutes_remaining: 412,
+      minutes_known: true,
+      billing_ok: true,
+      effective: "github",
+    };
+    renderState(snap({ routing }));
+    expect(dom.statRouting!.textContent!.trim()).toBe("auto · 412 min left · GitHub");
+    expect(dom.statRouting!.hidden).toBe(false);
+    expect(dom.statRouting!.classList.contains("badge-warn")).toBe(false);
+    // SSE snapshots carry no routing block: the last known chip stays.
+    renderState(snap({}));
+    expect(dom.statRouting!.textContent!.trim()).toBe("auto · 412 min left · GitHub");
+    renderState(snap({ routing: { ...routing, minutes_known: false, effective: "run-zero" } }));
+    expect(dom.statRouting!.textContent!.trim()).toBe("auto · minutes unknown · run-zero");
+    expect(dom.statRouting!.classList.contains("badge-warn")).toBe(true);
+  });
+
+  it("keeps the chip hidden until routing has ever been seen", () => {
+    renderState(snap({}));
+    expect(dom.statRouting!.hidden).toBe(true);
   });
 
   it.each([

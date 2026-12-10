@@ -1,4 +1,5 @@
 import type { FleetState } from "../api/client";
+import { routingChip } from "../routing";
 
 /** Top banner showing connection state, API quota and billing minutes. */
 export class HeaderComponent {
@@ -26,6 +27,11 @@ export class HeaderComponent {
         ? `${state.actions_billing.total_minutes_used}m`
         : "—";
 
+    const chip = routingChip(state?.routing);
+    const chipHtml = chip
+      ? `<div id="routing-chip" class="badge mono ${chip.warn ? "badge-warn" : ""}" title="${chip.title}" style="font-size: 0.75rem; color: ${chip.warn ? "var(--accent-amber)" : "var(--accent-emerald)"}; border: 1px solid var(--border-subtle);">${chip.text}</div>`
+      : "";
+
     this.container.innerHTML = `
       <header class="header glass-panel" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
         <div style="display: flex; align-items: center; gap: 1rem;">
@@ -42,6 +48,7 @@ export class HeaderComponent {
               <span style="color: var(--text-muted);">API Quota:</span>
               <strong class="mono" style="color: var(--accent-cyan); margin-left: 0.3rem;">${quotaUsed}</strong>
             </div>
+            ${chipHtml}
             <div title="Actions Billing Minutes Used This Month">
               <span style="color: var(--text-muted);">Billing:</span>
               <strong class="mono" style="color: var(--text-main); margin-left: 0.3rem;">${billingMinutes}</strong>

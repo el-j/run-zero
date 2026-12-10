@@ -1,4 +1,5 @@
 import { client, type SystemSettings } from "../api/client";
+import { MODE_HELP, RUNNER_MODES, routingChanges, type RunnerMode } from "../routing";
 
 /** Form for inspecting and live-editing daemon runtime settings. */
 export class SettingsPanelComponent {
@@ -50,6 +51,20 @@ export class SettingsPanelComponent {
       host_cache_dir: formData.get("host_cache_dir") as string,
     };
 
+    // Only changed routing fields are posted; omitted keys stay as they are on the server.
+    const routing = routingChanges(this.settings ?? {}, {
+      mode: formData.get("runner_mode") as string,
+      threshold: formData.get("minutes_threshold") as string,
+      onUnknown: formData.get("minutes_on_unknown") as string,
+      included: formData.get("actions_included_minutes") as string,
+    });
+    if ("error" in routing) {
+      this.statusMessage = `✗ Error saving settings: ${routing.error}`;
+      this.render();
+      return;
+    }
+    Object.assign(payload, routing.changes);
+
     const token = formData.get("access_token") as string;
     if (token && token.trim()) {
       payload.access_token = token.trim();
@@ -79,6 +94,12 @@ export class SettingsPanelComponent {
     }
 
     const s = this.settings || {};
+    const mode: RunnerMode = s.runner_mode ?? "auto";
+    const field = `class="glass-panel mono" style="padding: 0.5rem; background: var(--bg-surface-elevated); color: var(--text-main); border: 1px solid var(--border-subtle);"`;
+    const modeRadios = RUNNER_MODES.map(
+      (m) =>
+        `<label style="display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; cursor: pointer;"><input type="radio" name="runner_mode" value="${m.value}" ${m.value === mode ? "checked" : ""} /><span>${m.label}</span></label>`,
+    ).join("");
 
     const liveBadge = `<span class="badge mono" style="font-size: 0.65rem; background: rgba(16,185,129,0.15); color: var(--accent-emerald);">Live Mutable</span>`;
     const restartBadge = `<span class="badge mono" style="font-size: 0.65rem; background: rgba(245,158,11,0.15); color: var(--accent-amber);">Requires Restart</span>`;
@@ -219,6 +240,31 @@ export class SettingsPanelComponent {
           </div>
 
           <div style="border-top: 1px solid var(--border-subtle); padding-top: 1.25rem;">
+            <h3 style="font-size: 0.9rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent-emerald); margin-bottom: 0.75rem;">
+              Runner Mode &amp; Actions Minutes
+            </h3>
+            <div style="display: flex; gap: 1.5rem; flex-wrap: wrap;">${modeRadios}</div>
+            <p id="runner-mode-help" style="color: var(--text-muted); font-size: 0.8rem; margin: 0.5rem 0 1rem;">${MODE_HELP[mode]}</p>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.25rem;">
+              <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+                <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted);">SWITCH TO RUN-ZERO BELOW (MINUTES)</label>
+                <input type="number" name="minutes_threshold" ${field} value="${s.minutes_threshold ?? ""}" min="0" step="1" ${mode === "auto" ? "" : "disabled"} />
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+                <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted);">IF MINUTES ARE UNKNOWN</label>
+                <select name="minutes_on_unknown" ${field}>
+                  <option value="take" ${s.minutes_on_unknown === "leave" ? "" : "selected"}>take (run on run-zero)</option>
+                  <option value="leave" ${s.minutes_on_unknown === "leave" ? "selected" : ""}>leave (let GitHub run it)</option>
+                </select>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 0.4rem;">
+                <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted);">PLAN ALLOWANCE (MINUTES, OPTIONAL)</label>
+                <input type="number" name="actions_included_minutes" ${field} value="${s.actions_included_minutes ?? ""}" min="0" step="1" />
+              </div>
+            </div>
+          </div>
+
+          <div style="border-top: 1px solid var(--border-subtle); padding-top: 1.25rem;">
             <h3 style="font-size: 0.9rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent-amber); margin-bottom: 0.75rem;">
               🔒 Static Settings (Persisted to .env, Needs 'make restart')
             </h3>
@@ -253,5 +299,13 @@ export class SettingsPanelComponent {
       e.preventDefault();
       this.save(new FormData(form));
     };
+    const threshold = form.elements.namedItem("minutes_threshold") as HTMLInputElement;
+    const help = this.container.querySelector("#runner-mode-help")!;
+    form.querySelectorAll<HTMLInputElement>('input[name="runner_mode"]').forEach((r) => {
+      r.onchange = () => {
+        threshold.disabled = r.value !== "auto";
+        help.textContent = MODE_HELP[r.value as RunnerMode];
+      };
+    });
   }
 }

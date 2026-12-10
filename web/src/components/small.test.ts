@@ -32,6 +32,51 @@ describe("HeaderComponent", () => {
   });
 });
 
+describe("HeaderComponent routing chip", () => {
+  const chip = (routing: unknown) => {
+    const c = el();
+    new HeaderComponent(c).render({ routing } as FleetState);
+    return c.querySelector<HTMLElement>("#routing-chip");
+  };
+  const base = { mode: "auto", threshold: 50, on_unknown: "take", billing_ok: true };
+
+  it("shows minutes left and the effective runner in auto", () => {
+    const gh = chip({ ...base, minutes_remaining: 412, minutes_known: true, effective: "github" })!;
+    expect(gh.textContent!.trim()).toBe("auto · 412 min left · GitHub");
+    expect(gh.className).not.toContain("warn");
+    const rz = chip({ ...base, minutes_remaining: 38, minutes_known: true, effective: "run-zero" })!;
+    expect(rz.textContent!.trim()).toBe("auto · 38 min left · run-zero");
+  });
+
+  it("shows the forced modes without a number", () => {
+    expect(chip({ ...base, mode: "zero", minutes_remaining: 9, minutes_known: true, effective: "run-zero" })!.textContent!.trim()).toBe("zero · run-zero");
+    expect(chip({ ...base, mode: "github", minutes_remaining: 9, minutes_known: true, effective: "github" })!.textContent!.trim()).toBe("github · GitHub");
+  });
+
+  it("never shows a number when minutes are unknown, and warns", () => {
+    const u = chip({ ...base, minutes_remaining: 0, minutes_known: false, effective: "run-zero" })!;
+    expect(u.textContent!.trim()).toBe("auto · minutes unknown · run-zero");
+    expect(u.textContent).not.toMatch(/\d/);
+    expect(u.className).toContain("warn");
+    expect(chip({ ...base, minutes_remaining: 0, minutes_known: false, effective: "github" })!.textContent).toContain("GitHub");
+  });
+
+  it("warns when billing is not ok", () => {
+    const b = chip({ ...base, billing_ok: false, minutes_remaining: 0, minutes_known: false, effective: "github" })!;
+    expect(b.className).toContain("warn");
+    expect(b.textContent).toContain("billing");
+    expect(b.title).toContain("billing");
+    const z = chip({ ...base, mode: "zero", billing_ok: false, minutes_remaining: 0, minutes_known: false, effective: "run-zero" })!;
+    expect(z.className).toContain("warn");
+  });
+
+  it("renders no chip without routing data", () => {
+    const c = el();
+    new HeaderComponent(c).render({} as FleetState);
+    expect(c.querySelector("#routing-chip")).toBeNull();
+  });
+});
+
 describe("CapacityMeterComponent", () => {
   it("renders busy and free slots", () => {
     const c = el();

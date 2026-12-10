@@ -3588,3 +3588,25 @@ body {
 .project-group-row td {
   background: rgba(0, 200, 255, 0.05);
 }
+
+.route-reason-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 6px;
+  font-size: 10px;
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  opacity: 0.85;
+}
+
+.badge-warn {
+  color: var(--solar);
+  border-color: var(--solar);
+}
+
+.mode-radio-row {
+  display: flex;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+}

@@ -30,6 +30,8 @@ export interface CompletedJob {
   messages?: string[];
   has_runner_log?: boolean;
   steps?: StepInfo[];
+  /** Why the router took or left this job; present only when the backend reports it. */
+  route_reason?: string;
 }
 
 /** Fleet snapshot from the API, extended with recently completed jobs. */
@@ -37,7 +39,12 @@ export type FleetState = components["schemas"]["FleetState"] & {
   completed_jobs?: CompletedJob[];
 };
 /** A queued or running workflow job. */
-export type QueuedJob = components["schemas"]["QueuedJob"];
+export type QueuedJob = components["schemas"]["QueuedJob"] & {
+  /** Why the router took or left this job; present only when the backend reports it. */
+  route_reason?: string;
+};
+/** Where hosted-label jobs go right now (mode, minutes, effective runner). */
+export type RoutingStatus = components["schemas"]["RoutingStatus"];
 /** An active runner. */
 export type RunnerInfo = components["schemas"]["RunnerInfo"];
 /** Daemon runtime settings. */
