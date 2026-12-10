@@ -95,6 +95,24 @@
 - [ ] **Step 2:** With Playwright, check: chip text for `auto` with known minutes, `auto` with unknown minutes (no number anywhere on the page), `zero` and `github`; the settings dialog shows the three modes, saving a changed threshold posts only that field, a server 400 message appears and the dialog stays open; a queued job with a `route_reason` shows the badge in the queue, jobs and grouped views; the billing panel never shows 2000.
 - [ ] **Step 3:** Save screenshots under the scratchpad, summarise findings and any defect in the results file. Defects found here are reported, not silently fixed in this task. Commit the results file.
 
+### Task 5: Fix the defects the browser check found
+
+Source: `docs/superpowers/spikes/2026-12-10-dashboard-browser-check.md` (defects D1-D4; read it for steps, screenshots and expected vs actual).
+
+**Files:**
+- Modify: `web/src/render/runs.ts` (`renderGroupedCompleted*`), `web/src/settings.ts`, `web/src/layout/fragments/dialogs-and-toast.html`, `web/src/layout/fragments/ambient-and-header.html`, `web/src/styles/theme.css` (and any toast/dialog styles file it uses)
+- Test: `web/src/render/runs.test.ts`, `web/src/settings.test.ts`, plus any layout/fragment test pattern already in the repo
+
+**Interfaces:** consumes `routeReasonBadge` from `web/src/routing.ts`; no backend changes.
+
+- [ ] **Step 1: Failing tests**
+  - D2: grouped Done and Failed views (cards and table) show the badge when `route_reason` is present, none when absent, and escape hostile text.
+  - D1: a settings save that fails (server 400, or client-side validation) shows its message in an element that is visible above the dialog: assert the message is rendered inside the dialog itself (an inline error region with `role="alert"`) in addition to or instead of the toast, and that the dialog stays open.
+  - D3/D4 are visual: add a test where practical (e.g. the chip lives in a container that wraps or truncates, or a CSS-class assertion), otherwise fix by CSS and verify in Step 4.
+- [ ] **Step 2:** Run `pnpm test` in `web/` -> FAIL on the new tests.
+- [ ] **Step 3: Implement.** D1: inline `role="alert"` error region inside the settings dialog, cleared on the next edit or save, so the message never depends on toast stacking. D2: add `routeReasonBadge` to the Done/Failed grouped renderers, reusing the same helper. D3: make the header chip not overlap the IMAGES/TELEMETRY buttons and version badge at 1024, 1280 and 1440 px (let the header wrap, or move the chip to its own row/flex item with `min-width: 0` and ellipsis; pick the least invasive option matching the existing header layout). D4: make the mode radios and help text wrap within the dialog at 390 px.
+- [ ] **Step 4:** Re-serve the built dashboard with stubbed API as in the browser check and confirm each defect is gone at 390, 1024, 1280 and 1440 px (screenshots in the scratchpad); append a "Re-check" section to the browser check results file with PASS/FAIL per defect. Commit `fix(webui): visible settings errors, route reason in completed runs, header and dialog layout`.
+
 ---
 
 ## Self-review
