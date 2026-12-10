@@ -180,6 +180,14 @@ type ActionsBilling struct {
 	TotalMinutesUsed int `json:"total_minutes_used,omitempty"`
 	// TotalPaidMinutesUsed Paid Actions minutes consumed.
 	TotalPaidMinutesUsed int `json:"total_paid_minutes_used,omitempty"`
+	// MinutesRemaining Included minus used Actions minutes, floored at 0. Only meaningful when MinutesKnown.
+	MinutesRemaining int `json:"minutes_remaining,omitempty"`
+	// MinutesKnown reports whether MinutesRemaining could be determined.
+	MinutesKnown bool `json:"minutes_known,omitempty"`
+	// AsOf When this billing data was read.
+	AsOf time.Time `json:"as_of,omitempty"`
+	// Source Endpoint family used: "legacy" or "usage".
+	Source string `json:"source,omitempty"`
 }
 
 // FleetState represents the live status snapshot returned by /api/fleet and /api/status.
