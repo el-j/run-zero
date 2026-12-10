@@ -400,6 +400,7 @@ build, and `bash -n` + shellcheck on every maintained shell script.
 | `make fmt` / `make fmt-check` | Format / verify formatting (Go + website) |
 | `make e2e` | Playwright end-to-end tests for website + dashboard lifecycle/retry/cleanup flows |
 | `runzero doctor` | Check the host: Docker, OrbStack, GitHub token, cache directory and proxies |
+| `runzero mode [status\|auto\|zero\|github]` | Show or set the runner mode; flags `--threshold N`, `--on-unknown take\|leave`, `--included-minutes N`, `--api URL` |
 | `runzero parity` | Check the autoscaler's scheduling decisions (backend, arch, sizing) against baseline scenarios |
 
 See [`E2E_TESTING.md`](E2E_TESTING.md) for what is automated in CI versus what requires a human
