@@ -169,6 +169,7 @@ describe("renderState", () => {
       minutes_remaining: 412,
       minutes_known: true,
       billing_ok: true,
+      active: true,
       effective: "github",
     };
     renderState(snap({ routing }));
@@ -186,6 +187,15 @@ describe("renderState", () => {
   it("keeps the chip hidden until routing has ever been seen", () => {
     renderState(snap({}));
     expect(dom.statRouting!.hidden).toBe(true);
+  });
+
+  it("hides the whole ROUTING box without a routing block and shows it with one", () => {
+    const box = dom.statRouting!.closest<HTMLElement>(".header-routing-box")!;
+    renderState(snap({}));
+    expect(box.hidden).toBe(true);
+    renderState(snap({ routing: { mode: "zero", threshold: 1, on_unknown: "take", minutes_remaining: 0, minutes_known: false, billing_ok: true, active: false, effective: "run-zero" } }));
+    expect(box.hidden).toBe(false);
+    expect(dom.statRouting!.textContent!.trim()).toBe("zero · saved, not enforced yet");
   });
 
   it.each([

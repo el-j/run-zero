@@ -1,5 +1,5 @@
 import { client, type SystemSettings } from "../api/client";
-import { MODE_HELP, RUNNER_MODES, routingChanges, type RunnerMode } from "../routing";
+import { MODE_HELP, NOT_ENFORCED_NOTE, RUNNER_MODES, routingChanges, type RunnerMode } from "../routing";
 
 /** Form for inspecting and live-editing daemon runtime settings. */
 export class SettingsPanelComponent {
@@ -245,6 +245,7 @@ export class SettingsPanelComponent {
             </h3>
             <div style="display: flex; gap: 1.5rem; flex-wrap: wrap;">${modeRadios}</div>
             <p id="runner-mode-help" style="color: var(--text-muted); font-size: 0.8rem; margin: 0.5rem 0 1rem;">${MODE_HELP[mode]}</p>
+            <p id="runner-mode-enforcement-note" style="color: var(--accent-amber); font-size: 0.8rem; margin: 0 0 1rem;">${NOT_ENFORCED_NOTE}</p>
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.25rem;">
               <div style="display: flex; flex-direction: column; gap: 0.4rem;">
                 <label style="font-size: 0.8rem; font-weight: 600; color: var(--text-muted);">SWITCH TO RUN-ZERO BELOW (MINUTES)</label>

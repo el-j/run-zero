@@ -2,7 +2,7 @@ import { client, type SystemSettings } from "./api/client";
 import { loadSettings, refreshState } from "./data";
 import { dom } from "./dom";
 import { state } from "./state";
-import { MODE_HELP, routingChanges, type RunnerMode } from "./routing";
+import { MODE_HELP, NOT_ENFORCED_NOTE, routingChanges, type RunnerMode } from "./routing";
 import { showToast } from "./ui";
 
 /** Settings as loaded when the dialog opened; the "changed fields" baseline, unaffected by later refreshes. */
@@ -68,6 +68,11 @@ function syncMode(mode: RunnerMode) {
   if (inputMinutesThreshold) inputMinutesThreshold.disabled = mode !== "auto";
   if (thresholdNote) thresholdNote.hidden = mode === "auto";
   if (runnerModeHelp) runnerModeHelp.textContent = MODE_HELP[mode];
+  const { runnerModeNote } = dom;
+  if (runnerModeNote) {
+    runnerModeNote.textContent = NOT_ENFORCED_NOTE;
+    runnerModeNote.hidden = state.latestRouting?.active === true;
+  }
 }
 
 /** Fills the runner mode and minutes controls and binds the mode change handler. */

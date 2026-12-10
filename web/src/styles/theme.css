@@ -3651,6 +3651,7 @@ body {
   min-width: 0;
 }
 #runner-mode-help,
+#runner-mode-enforcement-note,
 #minutes-threshold-note {
   overflow-wrap: anywhere;
 }

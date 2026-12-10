@@ -58,7 +58,7 @@ func TestModeStatusKnown(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("code %d", code)
 		}
-		for _, want := range []string{"auto", "100", "take", "250", "GitHub"} {
+		for _, want := range []string{"auto", "100", "take", "250", "not enforced yet"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("output missing %q: %s", want, out)
 			}
@@ -78,8 +78,29 @@ func TestModeStatusUnknownMinutes(t *testing.T) {
 	if strings.Contains(out, "Minutes remaining:  0") {
 		t.Errorf("fabricated number: %s", out)
 	}
-	if !strings.Contains(out, "Effective runner:   run-zero\n") {
-		t.Errorf("missing effective line: %s", out)
+	if !strings.Contains(out, "Effective runner:   not enforced yet (scaler integration pending)\n") {
+		t.Errorf("missing not-enforced line: %s", out)
+	}
+	if strings.Contains(out, "Effective runner:   run-zero") {
+		t.Errorf("claims routing that is not happening: %s", out)
+	}
+}
+
+func TestModeStatusActiveShowsEffective(t *testing.T) {
+	body := strings.Replace(unknownRouting, `"effective"`, `"active":true,"effective"`, 1)
+	ms := newModeServer(t, body, 200, `{}`)
+	code, out, _ := runModeArgs("--api", ms.URL)
+	if code != 0 || !strings.Contains(out, "Effective runner:   run-zero\n") {
+		t.Errorf("code %d out %s", code, out)
+	}
+}
+
+func TestModeStatusMissingActiveIsNotEnforced(t *testing.T) {
+	// knownRouting has no "active" key (older or newer daemon).
+	ms := newModeServer(t, knownRouting, 200, `{}`)
+	code, out, _ := runModeArgs("--api", ms.URL)
+	if code != 0 || !strings.Contains(out, "Effective runner:   not enforced yet (scaler integration pending)\n") {
+		t.Errorf("code %d out %s", code, out)
 	}
 }
 

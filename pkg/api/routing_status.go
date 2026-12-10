@@ -8,6 +8,11 @@ import (
 	"github.com/el-j/run-zero/pkg/state"
 )
 
+// routingEnforced reports whether the scaler acts on routing.Decide. It is
+// false: the setting is saved and displayed but nothing claims or leaves jobs
+// based on it. Flip to true when the scaler consults routing.Decide (main plan Task 5).
+const routingEnforced = false
+
 // RoutingStatus is the routing block of /api/status and /api/fleet.
 type RoutingStatus struct {
 	Mode             string `json:"mode"`
@@ -16,7 +21,11 @@ type RoutingStatus struct {
 	MinutesRemaining int    `json:"minutes_remaining"`
 	MinutesKnown     bool   `json:"minutes_known"`
 	BillingOK        bool   `json:"billing_ok"`
-	// Effective is "github" or "run-zero": where a private hosted-label job goes now.
+	// Active is true only when the scaler enforces the routing decision; when
+	// false the mode is saved but jobs are not (yet) routed by it.
+	Active bool `json:"active"`
+	// Effective is "github" or "run-zero": where a private hosted-label job would go
+	// under the saved mode. Meaningful only when Active is true.
 	Effective string `json:"effective"`
 }
 
@@ -31,7 +40,7 @@ func routingStatus(cfg *config.Config, st *state.State) RoutingStatus {
 	b := snap.ActionsBilling
 	maxAge := time.Duration(cfg.ActionsBillingRefreshInterval) * 3 * time.Second
 	now := time.Now()
-	rs := RoutingStatus{Mode: cfg.RunnerMode, Threshold: cfg.MinutesThreshold, OnUnknown: cfg.MinutesOnUnknown}
+	rs := RoutingStatus{Active: routingEnforced, Mode: cfg.RunnerMode, Threshold: cfg.MinutesThreshold, OnUnknown: cfg.MinutesOnUnknown}
 	if b != nil {
 		rs.MinutesRemaining = b.MinutesRemaining
 		rs.MinutesKnown = b.MinutesKnown

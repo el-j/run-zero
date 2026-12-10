@@ -41,7 +41,9 @@ type modeRouting struct {
 	MinutesRemaining int    `json:"minutes_remaining"`
 	MinutesKnown     bool   `json:"minutes_known"`
 	BillingOK        bool   `json:"billing_ok"`
-	Effective        string `json:"effective"`
+	// Active is absent (false) on daemons that do not report it; treated as not enforced.
+	Active    bool   `json:"active"`
+	Effective string `json:"effective"`
 }
 
 // runMode implements `runzero mode [status|auto|zero|github] [flags]`.
@@ -180,9 +182,12 @@ func printModeStatus(client *http.Client, base string, stdout, stderr io.Writer)
 	if r.BillingOK {
 		billing = "ok"
 	}
-	effective := "GitHub"
-	if r.Effective == "run-zero" {
-		effective = "run-zero"
+	effective := "not enforced yet (scaler integration pending)"
+	if r.Active {
+		effective = "GitHub"
+		if r.Effective == "run-zero" {
+			effective = "run-zero"
+		}
 	}
 	_, _ = fmt.Fprintf(stdout, "Mode:               %s\n", r.Mode)
 	_, _ = fmt.Fprintf(stdout, "Threshold:          %d minutes\n", r.Threshold)

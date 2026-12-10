@@ -105,63 +105,54 @@ func (m *Manager) Apply(update SettingsUpdate) (*config.Config, error) {
 		return nil, fmt.Errorf("poll_interval must be between 1 and 3600")
 	}
 
-	// Phase 2: assign everything and collect the .env updates.
+	// Phase 2: collect the new values and the .env updates; the live config is untouched.
+	type assign func()
+	var assigns []assign
 	dotEnvUpdates := make(map[string]string)
-	if update.MaxRunners != nil {
-		cfg.MaxRunners = *update.MaxRunners
-		dotEnvUpdates["MAX_RUNNERS"] = strconv.Itoa(*update.MaxRunners)
+	setInt := func(key string, dst *int, v *int) {
+		if v != nil {
+			val := *v
+			assigns = append(assigns, func() { *dst = val })
+			dotEnvUpdates[key] = strconv.Itoa(val)
+		}
 	}
-	if update.MaxRunnersMacOS != nil {
-		cfg.MaxRunnersMacOS = *update.MaxRunnersMacOS
-		dotEnvUpdates["MAX_RUNNERS_MACOS"] = strconv.Itoa(*update.MaxRunnersMacOS)
+	setBool := func(key string, dst *bool, v *bool) {
+		if v != nil {
+			val := *v
+			assigns = append(assigns, func() { *dst = val })
+			dotEnvUpdates[key] = strconv.FormatBool(val)
+		}
 	}
-	if update.MaxRunnersWindows != nil {
-		cfg.MaxRunnersWindows = *update.MaxRunnersWindows
-		dotEnvUpdates["MAX_RUNNERS_WINDOWS"] = strconv.Itoa(*update.MaxRunnersWindows)
+	setString := func(key string, dst *string, v *string) {
+		if v != nil {
+			val := *v
+			assigns = append(assigns, func() { *dst = val })
+			dotEnvUpdates[key] = val
+		}
 	}
-	if update.MinRunners != nil {
-		cfg.MinRunners = *update.MinRunners
-		dotEnvUpdates["MIN_RUNNERS"] = strconv.Itoa(*update.MinRunners)
-	}
-	if update.PollInterval != nil {
-		cfg.PollInterval = *update.PollInterval
-		dotEnvUpdates["POLL_INTERVAL"] = strconv.Itoa(*update.PollInterval)
-	}
-	if update.AutoDiscover != nil {
-		cfg.AutoDiscover = *update.AutoDiscover
-		dotEnvUpdates["AUTO_DISCOVER_REPOS"] = strconv.FormatBool(*update.AutoDiscover)
-	}
-	if update.AutoRouteVM != nil {
-		cfg.AutoRouteVM = *update.AutoRouteVM
-		dotEnvUpdates["AUTO_ROUTE_VM"] = strconv.FormatBool(*update.AutoRouteVM)
-	}
-	if update.ProxiesEnabled != nil {
-		cfg.ProxiesEnabled = *update.ProxiesEnabled
-		dotEnvUpdates["PROXIES_ENABLED"] = strconv.FormatBool(*update.ProxiesEnabled)
-	}
-	if update.CacheEnabled != nil {
-		cfg.CacheEnabled = *update.CacheEnabled
-		dotEnvUpdates["CACHE_ENABLED"] = strconv.FormatBool(*update.CacheEnabled)
-	}
-	if update.RunnerMode != nil {
-		cfg.RunnerMode = *update.RunnerMode
-		dotEnvUpdates["RUNNER_MODE"] = *update.RunnerMode
-	}
-	if update.MinutesThreshold != nil {
-		cfg.MinutesThreshold = *update.MinutesThreshold
-		dotEnvUpdates["MINUTES_THRESHOLD"] = strconv.Itoa(*update.MinutesThreshold)
-	}
-	if update.MinutesOnUnknown != nil {
-		cfg.MinutesOnUnknown = *update.MinutesOnUnknown
-		dotEnvUpdates["MINUTES_ON_UNKNOWN"] = *update.MinutesOnUnknown
-	}
-	if update.ActionsIncludedMinutes != nil {
-		cfg.ActionsIncludedMinutes = *update.ActionsIncludedMinutes
-		dotEnvUpdates["ACTIONS_INCLUDED_MINUTES"] = strconv.Itoa(*update.ActionsIncludedMinutes)
-	}
+	setInt("MAX_RUNNERS", &cfg.MaxRunners, update.MaxRunners)
+	setInt("MAX_RUNNERS_MACOS", &cfg.MaxRunnersMacOS, update.MaxRunnersMacOS)
+	setInt("MAX_RUNNERS_WINDOWS", &cfg.MaxRunnersWindows, update.MaxRunnersWindows)
+	setInt("MIN_RUNNERS", &cfg.MinRunners, update.MinRunners)
+	setInt("POLL_INTERVAL", &cfg.PollInterval, update.PollInterval)
+	setBool("AUTO_DISCOVER_REPOS", &cfg.AutoDiscover, update.AutoDiscover)
+	setBool("AUTO_ROUTE_VM", &cfg.AutoRouteVM, update.AutoRouteVM)
+	setBool("PROXIES_ENABLED", &cfg.ProxiesEnabled, update.ProxiesEnabled)
+	setBool("CACHE_ENABLED", &cfg.CacheEnabled, update.CacheEnabled)
+	setString("RUNNER_MODE", &cfg.RunnerMode, update.RunnerMode)
+	setInt("MINUTES_THRESHOLD", &cfg.MinutesThreshold, update.MinutesThreshold)
+	setString("MINUTES_ON_UNKNOWN", &cfg.MinutesOnUnknown, update.MinutesOnUnknown)
+	setInt("ACTIONS_INCLUDED_MINUTES", &cfg.ActionsIncludedMinutes, update.ActionsIncludedMinutes)
 
-	// UpdateDotEnv does nothing without a path or updates.
-	_ = UpdateDotEnv(m.envPath, dotEnvUpdates)
+	// Phase 3: persist first (a no-op without a path or updates); only a
+	// successful write is followed by the in-memory change, so memory and .env
+	// cannot diverge and a failure mutates nothing.
+	if err := UpdateDotEnv(m.envPath, dotEnvUpdates); err != nil {
+		return nil, fmt.Errorf("settings could not be saved to %s (nothing changed): %w", m.envPath, err)
+	}
+	for _, a := range assigns {
+		a()
+	}
 
 	for _, sub := range m.subscribers {
 		sub(cfg)

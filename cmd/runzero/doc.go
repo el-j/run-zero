@@ -7,6 +7,7 @@
 //	mode          show or change the runner routing mode via the daemon API
 //	              (runzero mode [status|auto|zero|github] [--threshold N]
 //	              [--on-unknown take|leave] [--included-minutes N])
+//	              (preview: saved but not yet enforced by the scaler)
 //	parity        check the autoscaler's scheduling decisions against the
 //	              baseline scenarios and exit 1 on any drift
 package main

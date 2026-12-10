@@ -525,6 +525,8 @@ export interface components {
             minutes_remaining: number;
             minutes_known: boolean;
             billing_ok: boolean;
+            /** @description True only when the scaler enforces the routing decision; false means saved but not enforced yet */
+            active: boolean;
             /** @enum {string} */
             effective: "github" | "run-zero";
         };

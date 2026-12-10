@@ -111,3 +111,29 @@ func TestApplyIsAtomicAcrossAllFields(t *testing.T) {
 		}
 	})
 }
+
+func TestApplyPersistFailureLeavesConfigUnchanged(t *testing.T) {
+	// A path below a regular file cannot be written.
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg := &config.Config{MaxRunners: 4, RunnerMode: "auto", MinutesThreshold: 50}
+	mgr := NewManager(cfg, filepath.Join(blocker, "sub", ".env"))
+	notified := false
+	mgr.Subscribe(func(*config.Config) { notified = true })
+	mode, thr, mr := "zero", 7, 2
+	got, err := mgr.Apply(SettingsUpdate{RunnerMode: &mode, MinutesThreshold: &thr, MaxRunners: &mr})
+	if err == nil || got != nil {
+		t.Fatalf("expected a persistence error, got %v %v", got, err)
+	}
+	if !strings.Contains(err.Error(), "could not be saved") {
+		t.Errorf("unclear error: %v", err)
+	}
+	if cfg.RunnerMode != "auto" || cfg.MinutesThreshold != 50 || cfg.MaxRunners != 4 {
+		t.Errorf("live config mutated despite failed save: %+v", cfg)
+	}
+	if notified {
+		t.Error("subscribers notified despite failed save")
+	}
+}

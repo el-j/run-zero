@@ -38,7 +38,7 @@ describe("HeaderComponent routing chip", () => {
     new HeaderComponent(c).render({ routing } as FleetState);
     return c.querySelector<HTMLElement>("#routing-chip");
   };
-  const base = { mode: "auto", threshold: 50, on_unknown: "take", billing_ok: true };
+  const base = { mode: "auto", threshold: 50, on_unknown: "take", billing_ok: true, active: true };
 
   it("shows minutes left and the effective runner in auto", () => {
     const gh = chip({ ...base, minutes_remaining: 412, minutes_known: true, effective: "github" })!;
@@ -74,6 +74,18 @@ describe("HeaderComponent routing chip", () => {
     const c = chip({ ...base, mode: 'x" onmouseover="alert(1)', minutes_known: true, minutes_remaining: 1, effective: "github" })!;
     expect(c.getAttribute("title")).toBe('Runner mode: x" onmouseover="alert(1)');
     expect(c.hasAttribute("onmouseover")).toBe(false);
+  });
+
+  it("does not claim a destination while routing is not enforced", () => {
+    const off = { ...base, active: false, effective: "run-zero" };
+    expect(chip({ ...off, mode: "zero", minutes_remaining: 9, minutes_known: true })!.textContent!.trim()).toBe("zero · saved, not enforced yet");
+    expect(chip({ ...off, minutes_remaining: 412, minutes_known: true })!.textContent!.trim()).toBe("auto · 412 min left · not enforced yet");
+    const u = chip({ ...off, minutes_remaining: 0, minutes_known: false })!;
+    expect(u.textContent!.trim()).toBe("auto · minutes unknown · not enforced yet");
+    expect(u.textContent).not.toMatch(/\d|run-zero|GitHub/);
+    // a daemon that omits `active` is treated as not enforced
+    const { active: _a, ...legacy } = base;
+    expect(chip({ ...legacy, mode: "github", minutes_known: true, minutes_remaining: 1, effective: "github" })!.textContent!.trim()).toBe("github · saved, not enforced yet");
   });
 
   it("renders no chip without routing data", () => {

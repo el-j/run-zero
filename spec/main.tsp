@@ -107,6 +107,8 @@ model RoutingStatus {
   minutes_remaining: int32;
   minutes_known: boolean;
   billing_ok: boolean;
+  /** True only when the scaler enforces the routing decision; false means saved but not enforced yet */
+  active: boolean;
   effective: "github" | "run-zero";
 }
 

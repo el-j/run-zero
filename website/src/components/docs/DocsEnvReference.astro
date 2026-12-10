@@ -223,7 +223,8 @@
         <td>
           Routing of jobs asking for a GitHub-hosted label: auto (take them when
           remaining Actions minutes are low), zero (always run-zero) or github
-          (always leave to GitHub).
+          (always leave to GitHub) (preview: saved but not yet enforced by the
+          scaler).
         </td>
       </tr>
       <tr>
@@ -235,7 +236,8 @@
         </td>
         <td>
           In auto mode, take hosted-label jobs once remaining Actions minutes
-          are at or below this value.
+          are at or below this value (preview: saved but not yet enforced by the
+          scaler).
         </td>
       </tr>
       <tr>
@@ -247,7 +249,7 @@
         </td>
         <td>
           In auto mode, take or leave jobs when remaining minutes cannot be
-          determined.
+          determined (preview: saved but not yet enforced by the scaler).
         </td>
       </tr>
       <tr>
@@ -259,7 +261,8 @@
         </td>
         <td>
           Hysteresis margin (0-100, percent of included minutes) before handing
-          jobs back to GitHub.
+          jobs back to GitHub (reserved — takes effect with the scaler
+          integration).
         </td>
       </tr>
       <tr>
@@ -271,7 +274,7 @@
         </td>
         <td>
           Seconds a job left to GitHub is given before run-zero reconsiders
-          (minimum 10).
+          (minimum 10) (reserved — takes effect with the scaler integration).
         </td>
       </tr>
       <tr>
@@ -281,7 +284,10 @@
         <td>
           <code>300</code>
         </td>
-        <td>Seconds an idle runner lives before it is reaped (minimum 30).</td>
+        <td>
+          Seconds an idle runner lives before it is reaped (minimum 30)
+          (reserved — takes effect with the scaler integration).
+        </td>
       </tr>
       <tr>
         <td>
@@ -292,7 +298,9 @@
         </td>
         <td>
           Plan allowance override used when the billing API cannot report it (0
-          means unset).
+          means unset) (preview: saved but not yet enforced by the scaler); the
+          override itself is reserved — takes effect with the scaler
+          integration.
         </td>
       </tr>
       <tr>

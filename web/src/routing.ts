@@ -18,6 +18,9 @@ export const MODE_HELP: Record<RunnerMode, string> = {
   github: "GitHub runs every hosted-label job; run-zero leaves them alone.",
 };
 
+/** Shown in the settings dialog while the scaler does not act on the saved mode. */
+export const NOT_ENFORCED_NOTE = "Saved, but takes effect only once the scaler integration ships.";
+
 /** Chip content for the header; `warn` marks unknown minutes or failing billing. */
 export interface RoutingChip {
   text: string;
@@ -31,17 +34,26 @@ export interface RoutingChip {
  */
 export function routingChip(r?: RoutingStatus): RoutingChip | null {
   if (!r) return null;
-  const where = r.effective === "github" ? "GitHub" : "run-zero";
   let text: string;
-  if (r.mode !== "auto") text = `${r.mode} · ${where}`;
-  else if (r.minutes_known) text = `auto · ${r.minutes_remaining} min left · ${where}`;
-  else text = `auto · minutes unknown · ${where}`;
+  if (r.active) {
+    const where = r.effective === "github" ? "GitHub" : "run-zero";
+    if (r.mode !== "auto") text = `${r.mode} · ${where}`;
+    else if (r.minutes_known) text = `auto · ${r.minutes_remaining} min left · ${where}`;
+    else text = `auto · minutes unknown · ${where}`;
+  } else {
+    // Not enforced (or a daemon that omits `active`): never claim where jobs run.
+    if (r.mode !== "auto") text = `${r.mode} · saved, not enforced yet`;
+    else if (r.minutes_known) text = `auto · ${r.minutes_remaining} min left · not enforced yet`;
+    else text = `auto · minutes unknown · not enforced yet`;
+  }
   const unknown = r.mode === "auto" && !r.minutes_known;
   if (!r.billing_ok) text += " · billing error";
   return {
     text,
     warn: unknown || !r.billing_ok,
-    title: r.billing_ok ? `Runner mode: ${r.mode}` : "GitHub billing could not be read",
+    title: r.billing_ok
+      ? `Runner mode: ${r.mode}${r.active ? "" : " (saved, not enforced by the scaler yet)"}`
+      : "GitHub billing could not be read",
   };
 }
 

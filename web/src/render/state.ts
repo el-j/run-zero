@@ -203,6 +203,9 @@ export function renderState(snapshot: FleetState) {
 function renderRoutingChip() {
   const el = dom.statRouting;
   const chip = routingChip(state.latestRouting ?? undefined);
+  const box = el?.closest<HTMLElement>(".header-routing-box");
+  // Without a routing block hide the whole box, not just the chip (no empty ROUTING label).
+  if (box) box.hidden = !chip;
   if (!el || !chip) return;
   el.hidden = false;
   el.textContent = chip.text;

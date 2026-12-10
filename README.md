@@ -400,7 +400,7 @@ build, and `bash -n` + shellcheck on every maintained shell script.
 | `make fmt` / `make fmt-check` | Format / verify formatting (Go + website) |
 | `make e2e` | Playwright end-to-end tests for website + dashboard lifecycle/retry/cleanup flows |
 | `runzero doctor` | Check the host: Docker, OrbStack, GitHub token, cache directory and proxies |
-| `runzero mode [status\|auto\|zero\|github]` | Show or set the runner mode; flags `--threshold N`, `--on-unknown take\|leave`, `--included-minutes N`, `--api URL` |
+| `runzero mode [status\|auto\|zero\|github]` | Show or set the runner mode (preview: saved but not yet enforced by the scaler); flags `--threshold N`, `--on-unknown take\|leave`, `--included-minutes N`, `--api URL` |
 | `runzero parity` | Check the autoscaler's scheduling decisions (backend, arch, sizing) against baseline scenarios |
 
 See [`E2E_TESTING.md`](E2E_TESTING.md) for what is automated in CI versus what requires a human
@@ -456,13 +456,13 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `DISCOVERY_INTERVAL` | Auto-discovery refresh interval in seconds | `900` |
 | `RATE_LIMIT_REFRESH_INTERVAL` | How often (seconds) to re-read the GitHub API quota from `/rate_limit`, which costs no quota; every API response also updates it | `60` |
 | `ACTIONS_BILLING_REFRESH_INTERVAL` | Actions minutes refresh interval in seconds | `300` |
-| `RUNNER_MODE` | Routing of jobs asking for a GitHub-hosted label: `auto` (take them when remaining Actions minutes are low), `zero` (always run-zero), `github` (always leave to GitHub) | `auto` |
-| `MINUTES_THRESHOLD` | In `auto` mode, take hosted-label jobs once remaining Actions minutes are at or below this value (>= 0) | `50` |
-| `MINUTES_ON_UNKNOWN` | In `auto` mode, what to do when remaining minutes cannot be determined: `take` or `leave` | `take` |
-| `MINUTES_MARGIN_PERCENT` | Hysteresis margin (0-100, percent of included minutes) before switching back to GitHub | `10` |
-| `LEAVE_GRACE` | Seconds a job left to GitHub is given before run-zero reconsiders (min 10) | `90` |
-| `IDLE_TTL` | Seconds an idle runner lives before being reaped (min 30) | `300` |
-| `ACTIONS_INCLUDED_MINUTES` | Plan allowance override used when the billing API cannot report it (`0` = unset) | `0` |
+| `RUNNER_MODE` | Routing of jobs asking for a GitHub-hosted label: `auto` (take them when remaining Actions minutes are low), `zero` (always run-zero), `github` (always leave to GitHub) (preview: saved but not yet enforced by the scaler) | `auto` |
+| `MINUTES_THRESHOLD` | In `auto` mode, take hosted-label jobs once remaining Actions minutes are at or below this value (>= 0) (preview: saved but not yet enforced by the scaler) | `50` |
+| `MINUTES_ON_UNKNOWN` | In `auto` mode, what to do when remaining minutes cannot be determined: `take` or `leave` (preview: saved but not yet enforced by the scaler) | `take` |
+| `MINUTES_MARGIN_PERCENT` | Hysteresis margin (0-100, percent of included minutes) before switching back to GitHub (reserved — takes effect with the scaler integration) | `10` |
+| `LEAVE_GRACE` | Seconds a job left to GitHub is given before run-zero reconsiders (min 10) (reserved — takes effect with the scaler integration) | `90` |
+| `IDLE_TTL` | Seconds an idle runner lives before being reaped (min 30) (reserved — takes effect with the scaler integration) | `300` |
+| `ACTIONS_INCLUDED_MINUTES` | Plan allowance override used when the billing API cannot report it (`0` = unset) (preview: saved but not yet enforced by the scaler); the override itself is reserved — takes effect with the scaler integration | `0` |
 | `GITLAB_URL` | Base URL for GitLab API (supports self-hosted instances like `https://git.eckelmann.de`) | `https://gitlab.com` |
 | `GITLAB_TOKEN` | GitLab Personal / Group Access Token with `api` scope | *None* |
 | `GITLAB_GROUP` | GitLab group to discover and monitor runners and queued jobs | *None* |

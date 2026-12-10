@@ -30,12 +30,16 @@ type Config struct {
 	// MinutesOnUnknown is "take" or "leave": the auto-mode choice when billing is unknown.
 	MinutesOnUnknown string
 	// MinutesMarginPercent is the hysteresis margin, in percent of the plan's included minutes.
+	// Reserved: only the status display reads it; takes effect with the scaler integration.
 	MinutesMarginPercent int
 	// LeaveGrace is how long (seconds) a left job is given to GitHub before run-zero reconsiders.
+	// Reserved: parsed but not read yet; takes effect with the scaler integration.
 	LeaveGrace int
 	// IdleTTL is how long (seconds) an idle runner lives before it is reaped.
+	// Reserved: parsed but not read yet; takes effect with the scaler integration.
 	IdleTTL int
 	// ActionsIncludedMinutes overrides the plan allowance when the billing API cannot report it (0 = unset).
+	// Reserved: the billing caller does not pass it yet; takes effect with the scaler integration.
 	ActionsIncludedMinutes int
 	BusyTimeoutSeconds     int
 	CleanupOnShutdown      bool

@@ -185,6 +185,22 @@ describe("runner mode and minutes in the dialog", () => {
     expect(dom.runnerModeHelp!.textContent).toContain("minutes remain");
   });
 
+  it("shows the not-enforced line unless the daemon reports active routing", async () => {
+    stubFetch(() => jsonResponse(routed));
+    state.latestRouting = null;
+    await openSettingsModal();
+    const note = dom.runnerModeNote!;
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe("Saved, but takes effect only once the scaler integration ships.");
+    state.latestRouting = { active: false } as unknown as NonNullable<typeof state.latestRouting>;
+    await openSettingsModal();
+    expect(note.hidden).toBe(false);
+    state.latestRouting = { active: true } as unknown as NonNullable<typeof state.latestRouting>;
+    await openSettingsModal();
+    expect(note.hidden).toBe(true);
+    state.latestRouting = null;
+  });
+
   it("tolerates a dialog without the explanation line", async () => {
     document.getElementById("runner-mode-help")?.remove();
     initDom();

@@ -145,6 +145,7 @@ function queryDom() {
     selectMinutesOnUnknown: document.getElementById("select-minutes-on-unknown") as HTMLSelectElement | null,
     inputActionsIncluded: document.getElementById("input-actions-included") as HTMLInputElement | null,
     runnerModeHelp: document.getElementById("runner-mode-help"),
+    runnerModeNote: document.getElementById("runner-mode-enforcement-note"),
     inputCacheDir: document.getElementById("input-cache-dir") as HTMLInputElement | null,
   };
 }

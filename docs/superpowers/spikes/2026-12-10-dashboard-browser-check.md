@@ -126,3 +126,19 @@ were also read by eye (`fix-reconnecting-<chip>-<w>.png`). D3 stays PASS. Limita
 reached with stubs (SSE stub still shows RECONNECTING), so only that state was verified. The header remains two rows at
 1024-1640 px (96 px at 1440, 113 at 1280, was one overlapping row); a single row does not fit with the chip, and even
 without the chip it overlapped Version/IMAGES at 1440, so wrapping was kept for the whole range.
+
+### Final fix wave (saved-not-enforced wording, hidden ROUTING box)
+
+Same method: `pnpm build`, `vite preview` on 127.0.0.1:49707 (stopped afterwards, no listener left), every `/api/*`
+call stubbed, `/api/stream` aborted, Chromium from `website/node_modules`, no token, no GitHub, no real stack. Script
+`check7.mjs`, screenshots in `/private/tmp/claude-501/s/308942665910/scratchpad/` (`final-*.png`, `final-dialog-note-1280.png`).
+Widths 1024, 1280, 1440 x routing absent / known / unknown / long (`... · not enforced yet · billing error`) / zero /
+active-long = 18 cases, bounding boxes of logo, brand, connection badge, stat boxes, chip, version, buttons:
+0 overlaps, 0 items off-screen, logo icon 36x36. Header height unchanged from the earlier re-check (96 px at 1440,
+113 at 1280, 151 at 1024 with a chip).
+- Chip texts with `active: false`: `zero · saved, not enforced yet`, `auto · 412 min left · not enforced yet`,
+  `auto · minutes unknown · not enforced yet` (no digit when minutes are unknown). The auto variants are ellipsized
+  (`clipped=true`); the full text is in the `title`. `zero · saved, not enforced yet` fits.
+- No routing block: the whole `.header-routing-box` is hidden (not visible, 0 size), no empty ROUTING label.
+- Settings dialog shows `Saved, but takes effect only once the scaler integration ships.` (visible) while routing is
+  not active.

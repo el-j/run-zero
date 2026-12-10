@@ -74,6 +74,9 @@ func TestStatusRoutingBlock(t *testing.T) {
 		return r
 	}
 	r := get()
+	if r["active"] != false {
+		t.Errorf("routing must report active=false until the scaler consults it: %v", r)
+	}
 	if r["mode"] != "auto" || r["billing_ok"] != false || r["effective"] != "run-zero" || r["on_unknown"] != "take" {
 		t.Errorf("unknown billing + take: %v", r)
 	}
