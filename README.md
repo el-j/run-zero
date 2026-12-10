@@ -455,6 +455,13 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `DISCOVERY_INTERVAL` | Auto-discovery refresh interval in seconds | `900` |
 | `RATE_LIMIT_REFRESH_INTERVAL` | How often (seconds) to re-read the GitHub API quota from `/rate_limit`, which costs no quota; every API response also updates it | `60` |
 | `ACTIONS_BILLING_REFRESH_INTERVAL` | Actions minutes refresh interval in seconds | `300` |
+| `RUNNER_MODE` | Routing of jobs asking for a GitHub-hosted label: `auto` (take them when remaining Actions minutes are low), `zero` (always run-zero), `github` (always leave to GitHub) | `auto` |
+| `MINUTES_THRESHOLD` | In `auto` mode, take hosted-label jobs once remaining Actions minutes are at or below this value (>= 0) | `50` |
+| `MINUTES_ON_UNKNOWN` | In `auto` mode, what to do when remaining minutes cannot be determined: `take` or `leave` | `take` |
+| `MINUTES_MARGIN_PERCENT` | Hysteresis margin (0-100, percent of included minutes) before switching back to GitHub | `10` |
+| `LEAVE_GRACE` | Seconds a job left to GitHub is given before run-zero reconsiders (min 10) | `90` |
+| `IDLE_TTL` | Seconds an idle runner lives before being reaped (min 30) | `300` |
+| `ACTIONS_INCLUDED_MINUTES` | Plan allowance override used when the billing API cannot report it (`0` = unset) | `0` |
 | `GITLAB_URL` | Base URL for GitLab API (supports self-hosted instances like `https://git.eckelmann.de`) | `https://gitlab.com` |
 | `GITLAB_TOKEN` | GitLab Personal / Group Access Token with `api` scope | *None* |
 | `GITLAB_GROUP` | GitLab group to discover and monitor runners and queued jobs | *None* |

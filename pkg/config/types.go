@@ -23,20 +23,34 @@ type Config struct {
 	PollInterval                  int
 	RateLimitRefreshInterval      int
 	ActionsBillingRefreshInterval int
-	BusyTimeoutSeconds            int
-	CleanupOnShutdown             bool
-	NativeArchOverride            string
-	DashboardEnabled              bool
-	DashboardPort                 int
-	DashboardHost                 string
-	RepoPriority                  string
-	RunnerCPUs                    int
-	RunnerMemory                  string
-	GitLabURL                     string
-	GitLabToken                   string
-	GitLabGroup                   string
-	GitLabProjects                string
-	ProvidersConfigFile           string
+	// RunnerMode routes hosted-label jobs: auto, zero or github (see pkg/routing).
+	RunnerMode string
+	// MinutesThreshold is the remaining Actions minutes at or below which auto mode takes jobs.
+	MinutesThreshold int
+	// MinutesOnUnknown is "take" or "leave": the auto-mode choice when billing is unknown.
+	MinutesOnUnknown string
+	// MinutesMarginPercent is the hysteresis margin, in percent of the plan's included minutes.
+	MinutesMarginPercent int
+	// LeaveGrace is how long (seconds) a left job is given to GitHub before run-zero reconsiders.
+	LeaveGrace int
+	// IdleTTL is how long (seconds) an idle runner lives before it is reaped.
+	IdleTTL int
+	// ActionsIncludedMinutes overrides the plan allowance when the billing API cannot report it (0 = unset).
+	ActionsIncludedMinutes int
+	BusyTimeoutSeconds     int
+	CleanupOnShutdown      bool
+	NativeArchOverride     string
+	DashboardEnabled       bool
+	DashboardPort          int
+	DashboardHost          string
+	RepoPriority           string
+	RunnerCPUs             int
+	RunnerMemory           string
+	GitLabURL              string
+	GitLabToken            string
+	GitLabGroup            string
+	GitLabProjects         string
+	ProvidersConfigFile    string
 	// RunnerSizing is "auto" (limit each runner's CPUs/memory) or "unlimited"
 	// (no limits; every runner may claim every host core).
 	RunnerSizing string

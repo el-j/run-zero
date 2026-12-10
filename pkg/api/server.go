@@ -78,8 +78,8 @@ func NewServerWithDeps(
 	mux := newRouteMux()
 
 	// Fleet & logs
-	mux.HandleFunc("/api/status", handleStatusAndFleet(st))
-	mux.HandleFunc("/api/fleet", handleStatusAndFleet(st))
+	mux.HandleFunc("/api/status", handleStatusAndFleet(cfg, st))
+	mux.HandleFunc("/api/fleet", handleStatusAndFleet(cfg, st))
 	mux.HandleFunc("/api/logs", handleLogs(st))
 	mux.HandleFunc("/api/runner-log", handleRunnerLog(st))
 

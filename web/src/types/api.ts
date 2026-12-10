@@ -323,6 +323,16 @@ export interface components {
             total_minutes_used?: number;
             /** Format: int32 */
             total_paid_minutes_used?: number;
+            /**
+             * Format: int32
+             * @description Included minus used minutes, floored at 0; meaningful only when minutes_known
+             */
+            minutes_remaining?: number;
+            minutes_known?: boolean;
+            /** @description When this billing data was read (RFC 3339) */
+            as_of?: string;
+            /** @description Endpoint family used: legacy or usage */
+            source?: string;
         };
         /** @description Storage usage for a specific cache category */
         CacheCategoryUsage: {
@@ -382,6 +392,7 @@ export interface components {
             /** Format: int32 */
             rate_limit_limit?: number;
             actions_billing?: components["schemas"]["ActionsBilling"];
+            routing?: components["schemas"]["RoutingStatus"];
         };
         /** @description One image a build covers */
         ImageBuildItem: {
@@ -501,6 +512,21 @@ export interface components {
             priority: string[];
             paused: string[];
         };
+        /** @description Where hosted-label jobs go right now, derived from mode and billing */
+        RoutingStatus: {
+            /** @enum {string} */
+            mode: "auto" | "zero" | "github";
+            /** Format: int32 */
+            threshold: number;
+            /** @enum {string} */
+            on_unknown: "take" | "leave";
+            /** Format: int32 */
+            minutes_remaining: number;
+            minutes_known: boolean;
+            billing_ok: boolean;
+            /** @enum {string} */
+            effective: "github" | "run-zero";
+        };
         /** @description Manual runner control action */
         RunnerControlAction: {
             runner_id?: string;
@@ -602,6 +628,14 @@ export interface components {
             cache_enabled?: boolean;
             host_cache_dir?: string;
             native_arch_override?: string;
+            /** @enum {string} */
+            runner_mode?: "auto" | "zero" | "github";
+            /** Format: int32 */
+            minutes_threshold?: number;
+            /** @enum {string} */
+            minutes_on_unknown?: "take" | "leave";
+            /** Format: int32 */
+            actions_included_minutes?: number;
         };
         /** @description Workflow run action request (cancel, re-run, or re-run failed) */
         WorkflowActionRequest: {

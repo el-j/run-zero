@@ -215,6 +215,88 @@
       </tr>
       <tr>
         <td>
+          <code>RUNNER_MODE</code>
+        </td>
+        <td>
+          <code>auto</code>
+        </td>
+        <td>
+          Routing of jobs asking for a GitHub-hosted label: auto (take them when
+          remaining Actions minutes are low), zero (always run-zero) or github
+          (always leave to GitHub).
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>MINUTES_THRESHOLD</code>
+        </td>
+        <td>
+          <code>50</code>
+        </td>
+        <td>
+          In auto mode, take hosted-label jobs once remaining Actions minutes
+          are at or below this value.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>MINUTES_ON_UNKNOWN</code>
+        </td>
+        <td>
+          <code>take</code>
+        </td>
+        <td>
+          In auto mode, take or leave jobs when remaining minutes cannot be
+          determined.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>MINUTES_MARGIN_PERCENT</code>
+        </td>
+        <td>
+          <code>10</code>
+        </td>
+        <td>
+          Hysteresis margin (0-100, percent of included minutes) before handing
+          jobs back to GitHub.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>LEAVE_GRACE</code>
+        </td>
+        <td>
+          <code>90</code>
+        </td>
+        <td>
+          Seconds a job left to GitHub is given before run-zero reconsiders
+          (minimum 10).
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>IDLE_TTL</code>
+        </td>
+        <td>
+          <code>300</code>
+        </td>
+        <td>Seconds an idle runner lives before it is reaped (minimum 30).</td>
+      </tr>
+      <tr>
+        <td>
+          <code>ACTIONS_INCLUDED_MINUTES</code>
+        </td>
+        <td>
+          <code>0</code>
+        </td>
+        <td>
+          Plan allowance override used when the billing API cannot report it (0
+          means unset).
+        </td>
+      </tr>
+      <tr>
+        <td>
           <code>GITLAB_URL</code>
         </td>
         <td>

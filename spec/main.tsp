@@ -89,6 +89,24 @@ model ActionsBilling {
   included_minutes?: int32;
   total_minutes_used?: int32;
   total_paid_minutes_used?: int32;
+  /** Included minus used minutes, floored at 0; meaningful only when minutes_known */
+  minutes_remaining?: int32;
+  minutes_known?: boolean;
+  /** When this billing data was read (RFC 3339) */
+  as_of?: string;
+  /** Endpoint family used: legacy or usage */
+  source?: string;
+}
+
+/** Where hosted-label jobs go right now, derived from mode and billing */
+model RoutingStatus {
+  mode: "auto" | "zero" | "github";
+  threshold: int32;
+  on_unknown: "take" | "leave";
+  minutes_remaining: int32;
+  minutes_known: boolean;
+  billing_ok: boolean;
+  effective: "github" | "run-zero";
 }
 
 /** Complete snapshot of the fleet, runner slots, and job queues */
@@ -106,6 +124,7 @@ model FleetState {
   rate_limit_remaining?: int32;
   rate_limit_limit?: int32;
   actions_billing?: ActionsBilling;
+  routing?: RoutingStatus;
 }
 
 /** Update payload for repository priority ordering and pause states */
@@ -157,6 +176,10 @@ model SystemSettings {
   cache_enabled?: boolean;
   host_cache_dir?: string;
   native_arch_override?: string;
+  runner_mode?: "auto" | "zero" | "github";
+  minutes_threshold?: int32;
+  minutes_on_unknown?: "take" | "leave";
+  actions_included_minutes?: int32;
 }
 
 /** Storage usage for a specific cache category */

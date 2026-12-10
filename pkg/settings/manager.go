@@ -27,6 +27,14 @@ type SettingsUpdate struct {
 	ProxiesEnabled    *bool
 	CacheEnabled      *bool
 	HostCacheDir      *string
+	// RunnerMode is auto, zero or github.
+	RunnerMode *string
+	// MinutesThreshold is the remaining-minutes cutoff for auto mode (>= 0).
+	MinutesThreshold *int
+	// MinutesOnUnknown is take or leave.
+	MinutesOnUnknown *string
+	// ActionsIncludedMinutes overrides the plan allowance (>= 0, 0 = unset).
+	ActionsIncludedMinutes *int
 }
 
 // Manager coordinates live in-memory settings mutation and disk persistence.
@@ -67,6 +75,28 @@ func (m *Manager) Apply(update SettingsUpdate) (*config.Config, error) {
 
 	cfg := m.cfg
 	dotEnvUpdates := make(map[string]string)
+
+	// Validate the routing fields before anything is mutated, so a bad value
+	// changes and persists nothing.
+	if err := config.ValidateRouting(update.RunnerMode, update.MinutesThreshold, update.MinutesOnUnknown, update.ActionsIncludedMinutes); err != nil {
+		return nil, err
+	}
+	if update.RunnerMode != nil {
+		cfg.RunnerMode = *update.RunnerMode
+		dotEnvUpdates["RUNNER_MODE"] = *update.RunnerMode
+	}
+	if update.MinutesThreshold != nil {
+		cfg.MinutesThreshold = *update.MinutesThreshold
+		dotEnvUpdates["MINUTES_THRESHOLD"] = strconv.Itoa(*update.MinutesThreshold)
+	}
+	if update.MinutesOnUnknown != nil {
+		cfg.MinutesOnUnknown = *update.MinutesOnUnknown
+		dotEnvUpdates["MINUTES_ON_UNKNOWN"] = *update.MinutesOnUnknown
+	}
+	if update.ActionsIncludedMinutes != nil {
+		cfg.ActionsIncludedMinutes = *update.ActionsIncludedMinutes
+		dotEnvUpdates["ACTIONS_INCLUDED_MINUTES"] = strconv.Itoa(*update.ActionsIncludedMinutes)
+	}
 
 	if update.MaxRunners != nil {
 		if *update.MaxRunners < 1 {

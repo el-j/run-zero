@@ -12,6 +12,9 @@ func validateAndApplySettings(cfg *config.Config, st *state.State, p *SettingsPa
 	if err := validateSettings(cfg.MaxRunners, p); err != nil {
 		return nil, err
 	}
+	if err := config.ValidateRouting(p.RunnerMode, p.MinutesThreshold, p.MinutesOnUnknown, p.ActionsIncludedMinutes); err != nil {
+		return nil, err
+	}
 
 	u := make(map[string]string)
 	if p.MaxRunners != nil {
@@ -45,6 +48,10 @@ func validateAndApplySettings(cfg *config.Config, st *state.State, p *SettingsPa
 	applyString(u, "RUNNER_ARCH", &cfg.RunnerArch, p.RunnerArch)
 	applyString(u, "NATIVE_ARCH_OVERRIDE", &cfg.NativeArchOverride, p.NativeArchOverride)
 	applyString(u, "HOST_CACHE_DIR", &cfg.HostCacheDir, p.HostCacheDir)
+	applyString(u, "RUNNER_MODE", &cfg.RunnerMode, p.RunnerMode)
+	applyInt(u, "MINUTES_THRESHOLD", &cfg.MinutesThreshold, p.MinutesThreshold)
+	applyString(u, "MINUTES_ON_UNKNOWN", &cfg.MinutesOnUnknown, p.MinutesOnUnknown)
+	applyInt(u, "ACTIONS_INCLUDED_MINUTES", &cfg.ActionsIncludedMinutes, p.ActionsIncludedMinutes)
 	applyString(u, "ACCESS_TOKEN", &cfg.AccessToken, nonEmpty(p.AccessToken))
 	return u, nil
 }

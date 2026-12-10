@@ -1,0 +1,61 @@
+package settings
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/el-j/run-zero/pkg/config"
+)
+
+func TestApplyRunnerModeAndMinutes(t *testing.T) {
+	envPath := filepath.Join(t.TempDir(), ".env")
+	cfg := &config.Config{MaxRunners: 4, RunnerMode: "auto", MinutesThreshold: 50, MinutesOnUnknown: "take"}
+	mgr := NewManager(cfg, envPath)
+	var got *config.Config
+	mgr.Subscribe(func(c *config.Config) { got = c })
+
+	mode, thr, unk, inc := "github", 120, "leave", 3000
+	if _, err := mgr.Apply(SettingsUpdate{RunnerMode: &mode, MinutesThreshold: &thr, MinutesOnUnknown: &unk, ActionsIncludedMinutes: &inc}); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if got == nil || got.RunnerMode != "github" || got.MinutesThreshold != 120 || got.MinutesOnUnknown != "leave" || got.ActionsIncludedMinutes != 3000 {
+		t.Fatalf("subscriber not notified with new values: %+v", got)
+	}
+	data, _ := os.ReadFile(envPath)
+	for _, want := range []string{"RUNNER_MODE=github", "MINUTES_THRESHOLD=120", "MINUTES_ON_UNKNOWN=leave", "ACTIONS_INCLUDED_MINUTES=3000"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf(".env missing %q:\n%s", want, data)
+		}
+	}
+	// reload round-trip
+	reloaded, err := config.LoadConfig(config.MapEnv{
+		"RUNNER_MODE": "github", "MINUTES_THRESHOLD": "120", "MINUTES_ON_UNKNOWN": "leave", "ACTIONS_INCLUDED_MINUTES": "3000",
+	})
+	if err != nil || reloaded.RunnerMode != "github" || reloaded.MinutesThreshold != 120 {
+		t.Fatalf("reload failed: %v %+v", err, reloaded)
+	}
+}
+
+func TestApplyRunnerModeInvalidPersistsNothing(t *testing.T) {
+	envPath := filepath.Join(t.TempDir(), ".env")
+	cfg := &config.Config{MaxRunners: 4, RunnerMode: "auto", MinutesThreshold: 50}
+	mgr := NewManager(cfg, envPath)
+	bad, neg, unk := "bogus", -1, "maybe"
+	ok := 7
+	for _, u := range []SettingsUpdate{
+		{RunnerMode: &bad}, {MinutesThreshold: &neg}, {MinutesOnUnknown: &unk}, {ActionsIncludedMinutes: &neg},
+		{MinutesThreshold: &ok, RunnerMode: &bad},
+	} {
+		if _, err := mgr.Apply(u); err == nil {
+			t.Errorf("expected error for %+v", u)
+		}
+	}
+	if cfg.RunnerMode != "auto" || cfg.MinutesThreshold != 50 {
+		t.Errorf("config mutated on invalid input: %+v", cfg)
+	}
+	if _, err := os.Stat(envPath); err == nil {
+		t.Error(".env written despite invalid input")
+	}
+}
