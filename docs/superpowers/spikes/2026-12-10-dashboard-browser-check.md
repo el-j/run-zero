@@ -111,3 +111,18 @@ Same method: `pnpm build` in `web/`, `vite preview` on 127.0.0.1:49707 (stopped 
 
 Residual: the chip is truncated with an ellipsis above 260 px (full text stays in the `title`); the header is two rows
 tall at 1024-1440 even without the chip (it was a single, overlapping, row at 1280 and below).
+
+### Re-check, fix round 1 (header logo regression)
+
+Review found the logo icon squashed at 1280/1440 px with the chip shown (wrapping `.header-right` kept its full
+max-content width and `.header-left` shrank). Fixed with `flex-shrink: 0` on `.header-left` and `flex: 1 1 0` on
+`.header-right` (wrap rules now apply at 901-1640 px). Also fixed: `#stat-routing { display: block }` overrode the
+`hidden` attribute, showing an empty chip when no routing block exists (`#stat-routing[hidden] { display: none }`).
+Wider check (`check6.mjs`): widths 390, 768, 1024, 1280, 1440, 1920 x chip absent / known / unknown / long
+(`auto · minutes unknown · run-zero · billing error`) x two stub states = 48 cases, bounding boxes of logo icon,
+brand title/subtitle, connection badge, stat boxes, chip, version badge, all action buttons and the menu toggle:
+0 overlaps, 0 items off-screen, logo icon square (36x36 from 901 px, 30/26 in the existing mobile sizes). Screenshots
+were also read by eye (`fix-reconnecting-<chip>-<w>.png`). D3 stays PASS. Limitation: the "connected" state could not be
+reached with stubs (SSE stub still shows RECONNECTING), so only that state was verified. The header remains two rows at
+1024-1640 px (96 px at 1440, 113 at 1280, was one overlapping row); a single row does not fit with the chip, and even
+without the chip it overlapped Version/IMAGES at 1440, so wrapping was kept for the whole range.

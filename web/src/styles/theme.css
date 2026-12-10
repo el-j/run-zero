@@ -427,6 +427,9 @@ body {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+#stat-routing[hidden] {
+  display: none;
+}
 
 .header-fleet-box {
   min-width: 280px;
@@ -2923,8 +2926,13 @@ body {
 
 /* Desktop header: when the stats and the action buttons do not fit on one row, wrap them
    (stats on top, buttons below) instead of letting the stat boxes overlap the buttons. */
-@media (min-width: 901px) {
+@media (min-width: 901px) and (max-width: 1640px) {
+  /* The logo and connection badge keep their size; the right side takes the remaining room and wraps. */
+  .header-left {
+    flex-shrink: 0;
+  }
   .header-right {
+    flex: 1 1 0;
     flex-wrap: wrap;
     justify-content: flex-end;
   }
