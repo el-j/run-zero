@@ -1,6 +1,8 @@
 package state
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -142,5 +144,16 @@ func TestState_PlatformLimitsAndDrivers(t *testing.T) {
 	}
 	if snap.PlatformDrivers["macos"] != "tart" || snap.PlatformDrivers["windows"] != "utm" {
 		t.Fatalf("expected platform drivers, got %+v", snap.PlatformDrivers)
+	}
+}
+
+func TestQueuedJobRouteReasonJSON(t *testing.T) {
+	b, err := json.Marshal(QueuedJob{RouteReason: "minutes-low"})
+	if err != nil || !strings.Contains(string(b), `"route_reason":"minutes-low"`) {
+		t.Fatalf("route_reason missing: %s %v", b, err)
+	}
+	b, _ = json.Marshal(QueuedJob{})
+	if strings.Contains(string(b), "route_reason") {
+		t.Fatalf("empty route_reason must be omitted: %s", b)
 	}
 }

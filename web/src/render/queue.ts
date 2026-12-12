@@ -15,6 +15,7 @@ import {
   renderGroupedQueueTable,
 } from "./runs";
 import { projectCardsHtml, projectTableHtml } from "./projects";
+import { routeReasonBadge } from "../routing";
 import { state } from "../state";
 
 /** The run's GitHub URL. */
@@ -93,7 +94,7 @@ function queueCardHtml(j: QueuedJob): string {
             ${j.head_branch ? `<span>•</span><span class="font-mono" style="color: var(--cyan);">${escapeHtml(j.head_branch)}</span>` : ""}
           </div>
           ${progressBlock}
-          ${waitingReason}
+          ${waitingReason}${routeReasonBadge(j.route_reason)}
         </div>
         <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 6px;">
           <span class="font-mono" style="font-size: 12px; color: ${isRunning ? "var(--emerald)" : "var(--text-muted)"};">
@@ -131,7 +132,7 @@ function queueRowHtml(j: QueuedJob): string {
         <a href="${escapeHtml(j.html_url)}" target="_blank" rel="noopener noreferrer" style="font-weight: 700;">
           ${escapeHtml(j.name)} ↗
         </a>
-        <div style="font-size: 11px; color: var(--text-muted);">${escapeHtml(j.workflow_name || "Workflow")}</div>
+        <div style="font-size: 11px; color: var(--text-muted);">${escapeHtml(j.workflow_name || "Workflow")}</div>${routeReasonBadge(j.route_reason)}
       </td>
       <td>
         <a href="${escapeHtml(runUrlOf(j))}" target="_blank" rel="noopener noreferrer" style="color: var(--solar); font-weight: 700;">

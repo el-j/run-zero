@@ -2,6 +2,8 @@ package config
 
 import (
 	"strings"
+
+	"github.com/el-j/run-zero/pkg/routing"
 )
 
 // LoadConfig parses and validates daemon settings from an EnvLookup source.
@@ -15,6 +17,7 @@ func LoadConfig(env EnvLookup) (*Config, error) {
 		loadGitHubSettings,
 		loadRunnerSettings,
 		loadIntervalSettings,
+		loadRoutingSettings,
 		loadDashboardSettings,
 		loadVMSettings,
 	} {
@@ -95,6 +98,31 @@ func loadIntervalSettings(env EnvLookup, cfg *Config) error {
 		return err
 	}
 	cfg.ActionsBillingRefreshInterval, err = parseInt(env, "ACTIONS_BILLING_REFRESH_INTERVAL", 300, 30, nil)
+	return err
+}
+
+func loadRoutingSettings(env EnvLookup, cfg *Config) error {
+	var err error
+	if cfg.RunnerMode, err = parseChoice(env, "RUNNER_MODE", string(routing.ModeAuto), validRunnerModes); err != nil {
+		return err
+	}
+	if cfg.MinutesThreshold, err = parseInt(env, "MINUTES_THRESHOLD", 50, 0, nil); err != nil {
+		return err
+	}
+	if cfg.MinutesOnUnknown, err = parseChoice(env, "MINUTES_ON_UNKNOWN", "take", validOnUnknown); err != nil {
+		return err
+	}
+	marginMax := 100
+	if cfg.MinutesMarginPercent, err = parseInt(env, "MINUTES_MARGIN_PERCENT", routing.DefaultMarginPercent, 0, &marginMax); err != nil {
+		return err
+	}
+	if cfg.LeaveGrace, err = parseInt(env, "LEAVE_GRACE", 90, 10, nil); err != nil {
+		return err
+	}
+	if cfg.IdleTTL, err = parseInt(env, "IDLE_TTL", 300, 30, nil); err != nil {
+		return err
+	}
+	cfg.ActionsIncludedMinutes, err = parseInt(env, "ACTIONS_INCLUDED_MINUTES", 0, 0, nil)
 	return err
 }
 

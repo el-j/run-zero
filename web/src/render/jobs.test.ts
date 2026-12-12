@@ -178,6 +178,14 @@ describe("renderCompletedJobs output", () => {
     expect(dom.jobsTableBody!.innerHTML).toMatchSnapshot("table");
   });
 
+  it("shows the routing reason only when the backend provides it", () => {
+    state.currentViewMode = "table";
+    renderCompletedJobs([completed({ id: 1, route_reason: "mode zero" }), completed({ id: 2 })]);
+    expect(dom.jobsList!.querySelectorAll(".route-reason-badge")).toHaveLength(1);
+    expect(dom.jobsTableBody!.querySelectorAll(".route-reason-badge")).toHaveLength(1);
+    expect(dom.jobsList!.textContent).toContain("mode zero");
+  });
+
   it("renders the empty history", () => {
     state.currentViewMode = "table";
     dom.jobsTableBody!.innerHTML = "<tr><td>stale</td></tr>";
