@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -72,43 +73,10 @@ func runMode(args []string, stdout, stderr io.Writer) int {
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
 
-	usage := func(msg string) int {
-		_, _ = fmt.Fprintf(stderr, "[Error] %s\nusage: runzero mode [status|auto|zero|github] [--threshold N] [--on-unknown take|leave] [--included-minutes N] [--api URL] [--config FILE]\n", msg)
+	body, err := buildModeBody(positional, set, *threshold, *onUnknown, *included)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "[Error] %s\nusage: runzero mode [status|auto|zero|github] [--threshold N] [--on-unknown take|leave] [--included-minutes N] [--api URL] [--config FILE]\n", err.Error())
 		return 2
-	}
-	if len(positional) > 1 {
-		return usage("too many arguments")
-	}
-	body := map[string]any{}
-	explicitStatus := len(positional) == 1 && positional[0] == "status"
-	if len(positional) == 1 && !explicitStatus {
-		switch positional[0] {
-		case "auto", "zero", "github":
-			body["runner_mode"] = positional[0]
-		default:
-			return usage(fmt.Sprintf("invalid mode %q (want auto, zero or github)", positional[0]))
-		}
-	}
-	if set["threshold"] {
-		if *threshold < 0 {
-			return usage("--threshold must be >= 0")
-		}
-		body["minutes_threshold"] = *threshold
-	}
-	if set["on-unknown"] {
-		if *onUnknown != "take" && *onUnknown != "leave" {
-			return usage(fmt.Sprintf("invalid --on-unknown %q (want take or leave)", *onUnknown))
-		}
-		body["minutes_on_unknown"] = *onUnknown
-	}
-	if set["included-minutes"] {
-		if *included < 0 {
-			return usage("--included-minutes must be >= 0")
-		}
-		body["actions_included_minutes"] = *included
-	}
-	if explicitStatus && len(body) > 0 {
-		return usage("'status' does not take setting flags")
 	}
 
 	base := modeBaseURL(*api, *envFile)
@@ -120,6 +88,46 @@ func runMode(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return printModeStatus(client, base, stdout, stderr)
+}
+
+// buildModeBody validates the positional mode and setting flags and returns the
+// settings payload; an error carries the usage message.
+func buildModeBody(positional []string, set map[string]bool, threshold int, onUnknown string, included int) (map[string]any, error) {
+	if len(positional) > 1 {
+		return nil, errors.New("too many arguments")
+	}
+	body := map[string]any{}
+	explicitStatus := len(positional) == 1 && positional[0] == "status"
+	if len(positional) == 1 && !explicitStatus {
+		switch positional[0] {
+		case "auto", "zero", "github":
+			body["runner_mode"] = positional[0]
+		default:
+			return nil, fmt.Errorf("invalid mode %q (want auto, zero or github)", positional[0])
+		}
+	}
+	if set["threshold"] {
+		if threshold < 0 {
+			return nil, errors.New("--threshold must be >= 0")
+		}
+		body["minutes_threshold"] = threshold
+	}
+	if set["on-unknown"] {
+		if onUnknown != "take" && onUnknown != "leave" {
+			return nil, fmt.Errorf("invalid --on-unknown %q (want take or leave)", onUnknown)
+		}
+		body["minutes_on_unknown"] = onUnknown
+	}
+	if set["included-minutes"] {
+		if included < 0 {
+			return nil, errors.New("--included-minutes must be >= 0")
+		}
+		body["actions_included_minutes"] = included
+	}
+	if explicitStatus && len(body) > 0 {
+		return nil, errors.New("'status' does not take setting flags")
+	}
+	return body, nil
 }
 
 func modeUnreachable(stderr io.Writer, base string, err error) int {

@@ -242,6 +242,16 @@ func TestModeUnreachable(t *testing.T) {
 	}
 }
 
+func TestModeSetUnreachable(t *testing.T) {
+	s := httptest.NewServer(http.NotFoundHandler())
+	url := s.URL
+	s.Close()
+	code, _, errb := runModeArgs("auto", "--api", url)
+	if code != 1 || !strings.Contains(errb, "does not appear to be running at "+url) {
+		t.Fatalf("code %d err %s", code, errb)
+	}
+}
+
 func TestModeStatusBadJSONAndHTTPError(t *testing.T) {
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "nope") }))
 	defer bad.Close()

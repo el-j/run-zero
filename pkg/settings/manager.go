@@ -68,6 +68,40 @@ func (m *Manager) Subscribe(fn func(*config.Config)) {
 	m.subscribers = append(m.subscribers, fn)
 }
 
+// validateUpdate checks every supplied field against the current config
+// without mutating anything.
+func validateUpdate(cfg *config.Config, update SettingsUpdate) error {
+	if err := config.ValidateRouting(update.RunnerMode, update.MinutesThreshold, update.MinutesOnUnknown, update.ActionsIncludedMinutes); err != nil {
+		return err
+	}
+	if update.MaxRunners != nil && *update.MaxRunners < 1 {
+		return fmt.Errorf("max_runners must be >= 1")
+	}
+	if update.MaxRunnersMacOS != nil && (*update.MaxRunnersMacOS < 0 || *update.MaxRunnersMacOS > 2) {
+		return fmt.Errorf("max_runners_macos must be between 0 and 2")
+	}
+	if update.MaxRunnersWindows != nil && *update.MaxRunnersWindows < 0 {
+		return fmt.Errorf("max_runners_windows must be >= 0")
+	}
+	if update.MinRunners != nil {
+		if *update.MinRunners < 0 {
+			return fmt.Errorf("min_runners must be >= 0")
+		}
+		// Compare against the max_runners that will be in effect after this update.
+		effMax := cfg.MaxRunners
+		if update.MaxRunners != nil {
+			effMax = *update.MaxRunners
+		}
+		if *update.MinRunners > effMax {
+			return fmt.Errorf("min_runners cannot exceed max_runners")
+		}
+	}
+	if update.PollInterval != nil && (*update.PollInterval < 1 || *update.PollInterval > 3600) {
+		return fmt.Errorf("poll_interval must be between 1 and 3600")
+	}
+	return nil
+}
+
 // Apply validates and mutates the live config, notifies listeners, and updates .env.
 func (m *Manager) Apply(update SettingsUpdate) (*config.Config, error) {
 	m.mu.Lock()
@@ -76,33 +110,8 @@ func (m *Manager) Apply(update SettingsUpdate) (*config.Config, error) {
 	cfg := m.cfg
 
 	// Phase 1: validate every supplied field. Nothing is mutated here.
-	if err := config.ValidateRouting(update.RunnerMode, update.MinutesThreshold, update.MinutesOnUnknown, update.ActionsIncludedMinutes); err != nil {
+	if err := validateUpdate(cfg, update); err != nil {
 		return nil, err
-	}
-	if update.MaxRunners != nil && *update.MaxRunners < 1 {
-		return nil, fmt.Errorf("max_runners must be >= 1")
-	}
-	if update.MaxRunnersMacOS != nil && (*update.MaxRunnersMacOS < 0 || *update.MaxRunnersMacOS > 2) {
-		return nil, fmt.Errorf("max_runners_macos must be between 0 and 2")
-	}
-	if update.MaxRunnersWindows != nil && *update.MaxRunnersWindows < 0 {
-		return nil, fmt.Errorf("max_runners_windows must be >= 0")
-	}
-	if update.MinRunners != nil {
-		if *update.MinRunners < 0 {
-			return nil, fmt.Errorf("min_runners must be >= 0")
-		}
-		// Compare against the max_runners that will be in effect after this update.
-		effMax := cfg.MaxRunners
-		if update.MaxRunners != nil {
-			effMax = *update.MaxRunners
-		}
-		if *update.MinRunners > effMax {
-			return nil, fmt.Errorf("min_runners cannot exceed max_runners")
-		}
-	}
-	if update.PollInterval != nil && (*update.PollInterval < 1 || *update.PollInterval > 3600) {
-		return nil, fmt.Errorf("poll_interval must be between 1 and 3600")
 	}
 
 	// Phase 2: collect the new values and the .env updates; the live config is untouched.

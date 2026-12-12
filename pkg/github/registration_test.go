@@ -1,8 +1,10 @@
 package github
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -315,6 +317,37 @@ func TestGetActionsBilling_OverrideSetsPaidMinutes(t *testing.T) {
 	defer srv.Close()
 	b, err := NewClient("t", srv.URL, srv.Client()).GetActionsBillingWithAllowance(context.Background(), "u", "", 2000)
 	if err != nil || b.TotalPaidMinutesUsed != 500 {
+		t.Fatalf("b=%+v err=%v", b, err)
+	}
+}
+
+// cancelAfterRoundTrip buffers each response body and cancels the context once
+// the response has been received, simulating a cancellation between requests.
+type cancelAfterRoundTrip struct {
+	next   http.RoundTripper
+	cancel context.CancelFunc
+}
+
+func (c cancelAfterRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := c.next.RoundTrip(r)
+	if err != nil {
+		return nil, err
+	}
+	data, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(data))
+	c.cancel()
+	return resp, nil
+}
+
+func TestGetActionsBilling_CancelledAfterLegacyUnknown_ReturnsLegacy(t *testing.T) {
+	srv := billingServer(t, `{"total_minutes_used":100,"included_minutes":0}`, usageExhausted)
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	hc := &http.Client{Transport: cancelAfterRoundTrip{next: srv.Client().Transport, cancel: cancel}}
+	b, err := NewClient("t", srv.URL, hc).GetActionsBilling(ctx, "u", "")
+	if err != nil || b == nil || b.Source != "legacy" || b.MinutesKnown {
 		t.Fatalf("b=%+v err=%v", b, err)
 	}
 }
