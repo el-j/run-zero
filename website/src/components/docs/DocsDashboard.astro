@@ -159,12 +159,20 @@
         access for queue discovery and runner registration.
       </li>
       <li>
-        <strong>Minutes panel:</strong> Token also needs billing-read access for
-        the target owner/org scope.
+        <strong>Minutes panel and automatic runner mode:</strong> Token also
+        needs billing-read access. For a fine-grained token: <em>Plan: read</em>{" "}
+        (user permission) for a personal account, <em>Administration: read</em>{" "}
+        (organization permission) for an organization.
       </li>
       <li>
-        <strong>Validation:</strong> If permissions are insufficient, panel
-        status shows a clear error instead of fake numbers.
+        <strong>Validation:</strong> If permissions are insufficient, the panel
+        keeps waiting for billing and the header shows a billing error; no
+        numbers are made up.
+      </li>
+      <li>
+        <strong>Remaining minutes unknown:</strong> GitHub may report only the
+        used minutes. Set <code>ACTIONS_INCLUDED_MINUTES</code> to your plan's
+        allowance.
       </li>
     </ul>
 

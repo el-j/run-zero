@@ -52,6 +52,31 @@ Claimed in: **R** = `README.md`, **W** = website (`website/src`), **E** = `E2E_T
 | F-32 | `runzero parity`: self-check of scheduling decisions against baseline scenarios | R | `pkg/parity/runner.go`, `pkg/parity/fixtures.go`, `cmd/runzero/parity_cmd.go` | `pkg/parity/parity_test.go`, `cmd/runzero/main_test.go` | ✅ |
 | F-33 | Runner mode: jobs asking for a GitHub-hosted label run on GitHub or run-zero by remaining minutes (`RUNNER_MODE`, `MINUTES_THRESHOLD`, `MINUTES_ON_UNKNOWN`, `MINUTES_MARGIN_PERCENT`, `LEAVE_GRACE`) | R, W | `pkg/routing/routing.go`, `pkg/daemon/routing.go`, `pkg/daemon/coverage.go`, `cmd/runzero/mode_cmd.go`, `web/src/routing.ts` | `pkg/routing/routing_test.go`, `pkg/daemon/routing_test.go`, `pkg/daemon/enforcement_test.go`, `cmd/runzero/mode_cmd_test.go`, `web/src/routing.test.ts` | ⚠️ hosted-label claim unverified on GitHub (see the label-claim runbook) |
 
+### Runner mode and Actions cache in detail
+
+Requirements behind F-16, F-17, F-18, F-33 and F-34. ⚠️ means the code is tested, but against a fake GitHub API,
+a stub or a throwaway server only. What real GitHub does is recorded nowhere yet: it needs a run of the
+[runbook](docs/superpowers/spikes/2026-12-09-label-claim-runbook.md).
+
+| Requirement | Tests | Status |
+|---|---|---|
+| Decision by mode, minutes, visibility and labels; strict match of GitHub's label names | `TestDecide`, `TestHostedLabel` in `pkg/routing/routing_test.go` | ✅ |
+| Hysteresis between threshold and margin | `TestMargin` in `pkg/routing/routing_test.go`, `TestRouteJob_HysteresisRemembersTheLastMinutesDecision` in `pkg/daemon/routing_test.go` | ✅ |
+| Unknown minutes follow `MINUTES_ON_UNKNOWN` | `TestUnknownBillingFollowsOnUnknown` in `pkg/daemon/routing_test.go` | ✅ |
+| Mode and minutes changes apply to queued jobs; busy runners are never stopped by them | `TestQueuedJobsAreRedecidedEveryCycle`, `TestModeChangeNeverStopsBusyRunner` in `pkg/daemon/routing_test.go` | ✅ |
+| A job left to GitHub starts nothing; a taken one gets a runner with its hosted label | `TestScaleUp_LeaveSpawnsNothing`, `TestScaleUp_TakeAddsHostedLabel` in `pkg/daemon/routing_test.go` | ✅ |
+| GitHub hands a hosted-label job to that runner | — | ⚠️ runbook, experiments A–E |
+| `LEAVE_GRACE` takes a waiting job, but never in `github` mode or for a known-public repo | `TestLeaveJobFlipsToTakeAfterGrace`, `TestLeaveGraceNeverOverridesGitHubModeOrPublicRepo`, `TestUnreadableVisibilityIsTakenAfterGraceAndLogged` in `pkg/daemon/routing_test.go` | ✅ |
+| Pre-warmed standby runners claim `ubuntu-latest` before the switch | `TestStandbyIsPrewarmedWithTheHostedLabelBeforeSwitching`, `TestPrewarmPicksReposWhoseJobsWouldBeTaken` in `pkg/daemon/enforcement_test.go` | ✅ |
+| No stale runner: idle ones go after `IDLE_TTL`, busy ones stay, deregistration comes before the stop | `TestIdleHostedRunnerReapedAfterIdleTTL`, `TestBusyRunnerSurvivesIdleTTL` in `pkg/daemon/enforcement_test.go`, `TestReconcile_IdleRunnerIsDeregisteredBeforeItIsStopped` in `pkg/reaper/stale_test.go` | ⚠️ relies on GitHub refusing to deregister a busy runner |
+| No stranded job: one at capacity gets an idle runner's slot, a busy runner does not count as cover | `TestTakenJobAtCapacityEvictsIdleStandby`, `TestQueuedJobIsNotServedByItsSteadilyBusyRunner` in `pkg/daemon/enforcement_test.go` | ✅ |
+| No stale in-progress job: flagged, cancelled and re-run, never while a sibling job is alive, also across a restart | `TestInProgressJobWithoutRunnerIsFlaggedStale` in `pkg/daemon/enforcement_test.go`, `TestRecoverStaleJobs_CancelsThenRerunsOnce`, `TestRecoverStaleJobs_HoldsTheCancelForLiveSiblings`, `TestRecoveriesSurviveARestart` in `pkg/reaper/stale_test.go` | ⚠️ relies on re-running failed jobs to include cancelled ones |
+| Status, CLI and header show the effective destination and never invent minutes | `TestStatusRoutingBlock` in `pkg/api/minutes_test.go`, `TestModeStatusUnknownMinutes` in `cmd/runzero/mode_cmd_test.go`, `web/src/routing.test.ts` | ✅ |
+| Actions cache off by default; stock runner when it is off or the server does not answer | `TestMake_ActionsCacheProfileIsOptIn`, `TestActionsCacheScript_FallsBackToStockRunner` in `docker/actions_cache_test.go`, `TestActionsCacheRunnerEnv` in `pkg/driver/actions_cache_test.go` | ✅ |
+| Cache entries are scoped to the repository; purged files become misses | `TestCacheKeysAreRepoScoped`, `TestPurgedFilesBecomeMisses` in `test/e2e/actionscache/actions_cache_test.go` (manual `make cache-e2e`) | ⚠️ throwaway server, unsigned tokens |
+| A real GitHub job restores from the local server | — | ⚠️ runbook, cache check |
+| A purge that fails says so | `TestPurgeAllReportsWhatItCouldNotDelete` in `pkg/cache/cov_test.go`, `TestHandleCachePurge_ReportsFailures` in `pkg/api/mutation_test.go` | ✅ |
+
 ## Unlinked
 
 ### Advertised but not implemented

@@ -29,10 +29,11 @@
 - [Dashboard Live Contract (State, Retention, Retry)](#-dashboard-live-contract-state-retention-retry)
 - [Repository Structure](#-repository-structure)
 - [Quick Start](#-quick-start)
-- [Automatic Cloud Fallback in Workflows](#-automatic-cloud-fallback-in-workflows)
+- [Runner Mode: GitHub or run-zero by Remaining Minutes](#-runner-mode)
 - [Multi-Architecture Builds (ARM64 vs. AMD64)](#-multi-architecture-builds)
 - [Makefile Commands Reference](#-makefile-commands)
 - [Configuration Reference (`.env`)](#-configuration-reference-env)
+- [Local Actions Cache (experimental)](#-local-actions-cache)
 - [Contributing](#-contributing)
 - [License](#-license)
 
@@ -123,6 +124,72 @@ when it finds:
 
 Plain `docker build` and `docker run --rm image cmd` stay in a container. Each workflow file is
 fetched once per commit and cached, and the log says why a job was sent to a VM.
+
+---
+
+## 🔀 Runner Mode
+
+Jobs with `runs-on: ubuntu-latest` (or another GitHub-hosted label) normally run on GitHub and use up
+your Actions minutes. The runner mode decides where they go. Jobs that ask for `self-hosted` are not
+affected: run-zero always takes them.
+
+> [!WARNING]
+> **The label claim is unverified against real GitHub.** To take a hosted-label job, run-zero registers
+> a self-hosted runner that carries the same label, e.g. `ubuntu-latest`. That GitHub hands such jobs to
+> it, and does so when no minutes are left, has only been tested against a fake GitHub API. Work through the
+> [label-claim runbook](docs/superpowers/spikes/2026-12-09-label-claim-runbook.md) in a throwaway
+> repository before you rely on it.
+
+| Mode | Hosted-label jobs of private repos | Hosted-label jobs of public repos |
+|---|---|---|
+| `auto` (default) | GitHub while minutes remain, run-zero once they are low | GitHub |
+| `zero` | run-zero | run-zero (read the [threat model](SECURITY.md#threat-model--hardening) first) |
+| `github` | GitHub, however long they wait | GitHub |
+
+Change it in the dashboard settings, with `runzero mode auto|zero|github`, or with `RUNNER_MODE` in
+`.env`. A change applies to jobs already queued. A busy runner is never stopped because of it. In every
+mode, run-zero takes a job that also asks for a custom label (`[ubuntu-latest, gpu]`), because no
+GitHub-hosted runner carries one.
+
+How `auto` decides:
+
+- **Threshold:** at or below `MINUTES_THRESHOLD` (50) remaining minutes, run-zero takes the jobs.
+- **Hysteresis:** they go back to GitHub only once more than the threshold plus `MINUTES_MARGIN_PERCENT`
+  (10 %) of the included minutes remain. With 2,000 included minutes: over at 50, back above 250.
+- **Unknown minutes:** if GitHub billing cannot be read, or its last answer is older than three refresh
+  intervals, `MINUTES_ON_UNKNOWN` applies: `take` (default) or `leave`. **Without
+  [billing access](ACTIONS_BILLING_HOWTO.md), the default therefore sends every private hosted-label job
+  to run-zero.**
+- **Grace:** a job left to GitHub that is still queued after `LEAVE_GRACE` (90 s) is taken after all. This
+  also covers a repo whose visibility cannot be read. It never applies to repos known to be public, nor in
+  `github` mode.
+- **Pre-warm:** within the margin, the `MIN_RUNNERS` standby pool already registers with
+  `ubuntu-latest`. With the default `MIN_RUNNERS=0` there is no pre-warm. If GitHub turns out to fail
+  jobs at once when no minutes are left, instead of queueing them, only a pre-warmed runner can catch them.
+
+What run-zero does so that nothing stays stale:
+
+- A runner that is online without a job for `IDLE_TTL` (300 s), for example because GitHub ran its job
+  elsewhere, is deregistered and removed. Busy runners and the standby pool are exempt.
+- An in-progress job whose runner is gone (missing locally and offline or unregistered on GitHub for
+  2 minutes) is marked `STALE`. Its run is cancelled once no other job of that run is still alive, and its
+  failed jobs are then re-run, up to run attempt 3. This survives a daemon restart.
+- Both rely on GitHub behaviour the runbook also checks: that GitHub refuses to deregister a busy
+  runner, and that re-running failed jobs includes cancelled ones.
+
+Limits of the label claim, besides being unverified:
+
+- A run-zero runner is not GitHub's image. Tools that `ubuntu-latest` has preinstalled can be missing.
+- Without an arch label a job runs on the host's architecture. On Apple Silicon, `ubuntu-latest` jobs
+  run on arm64, while GitHub's are x64.
+- Only GitHub's standard label names count (`ubuntu-latest`, `ubuntu-24.04-arm`, `macos-15-xlarge`, …).
+  Names of larger runners you defined yourself, such as `ubuntu-latest-8-cores`, count as custom labels
+  and are always taken by run-zero.
+- While a runner with a hosted label is online, GitHub may give it any matching job of that repo (in org
+  mode, of the org), not only the one it was started for.
+
+`runzero mode status` shows the mode, the remaining minutes and where jobs go now. The dashboard header
+shows the same, and each queued job shows the reason for its routing.
 
 ---
 
@@ -222,7 +289,7 @@ job outright.
    - [Docker Registry Mirror](https://docs.docker.com/docker-hub/mirror/) (`:49502`) for Docker Hub pull-through caching.
    - [devpi](https://devpi.net/) (`:49507`) for pip/uv PyPI pull-through caching.
    - [kellnr](https://kellnr.io/) (`:49506`) for Cargo/crates.io pull-through caching.
-   - [GitHub Actions cache server](https://gha-cache-server.falcondev.io/) (`:49508`) for `actions/cache`, `setup-*` caches and BuildKit `type=gha` (experimental, opt-in), see [Local Actions cache](#local-actions-cache).
+   - [GitHub Actions cache server](https://gha-cache-server.falcondev.io/) (`:49508`) for `actions/cache`, `setup-*` caches and BuildKit `type=gha` (experimental, opt-in), see [Local Actions cache](#-local-actions-cache).
    - Per-VM local disk caches (`~/.npm`, `~/.cache/pip`, `~/go/pkg`, `~/.cargo/registry`, etc.) are real
      even for the OrbStack VM engine, bind-mounted from host storage via OrbStack's automatic `/mnt/mac`
      filesystem share -- see "OrbStack VM Local Disk Caching" below.
@@ -367,21 +434,21 @@ make logs           # Stream live autoscaler logs
 make stop           # (or make down)
 ```
 
-### 6. Enable GitHub Actions Minutes Panel (Optional but Recommended)
-The dashboard has a dedicated `GitHub Actions Minutes` panel. It requires billing API access for the selected owner or org.
+### 6. Give run-zero Access to Your Actions Minutes (Recommended)
+The dashboard's `GitHub Actions Minutes` panel and the default [runner mode](#-runner-mode) `auto` read your remaining minutes. Without billing access they are unknown, and `auto` then sends private hosted-label jobs to run-zero (`MINUTES_ON_UNKNOWN=take`).
 
 1. Configure your scope in `.env`:
 ```env
 OWNER=your-username
 # ORG=your-org-name
 ```
-2. Use `ACCESS_TOKEN` with repository access and billing-read access for that target scope.
+2. Give `ACCESS_TOKEN` billing-read access. For a fine-grained token: *Plan: read* (user permission) for a personal account, *Administration: read* (organization permission) for an organization.
 3. Rebuild/restart:
 ```bash
 docker compose build autoscaler
 make restart
 ```
-4. Open dashboard: `http://localhost:49505` and verify panel status says `Billing synced from GitHub.`
+4. Open dashboard: `http://localhost:49505` and verify panel status says `Live billing synced from GitHub API.` If remaining minutes show `unknown`, set `ACTIONS_INCLUDED_MINUTES` to your plan's allowance.
 
 Full setup guide: [ACTIONS_BILLING_HOWTO.md](ACTIONS_BILLING_HOWTO.md)
 
@@ -450,7 +517,7 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `RUNNER_ARCH` | Runner architectures to spawn (`arm64`, `amd64`, or `both`) | `both` |
 | `PROXIES_ENABLED` | Enable apt-cacher, Verdaccio & Athens proxy registries for runners | `true` |
 | `CACHE_ENABLED` | Enable persistent package/tool caching across runners | `true` |
-| `ACTIONS_CACHE_ENABLED` | **Experimental, opt-in.** Patch runners to use the local `actions/cache` server (see [Local Actions cache](#local-actions-cache)). Not verified with real GitHub jobs; independent of `CACHE_ENABLED` | `false` |
+| `ACTIONS_CACHE_ENABLED` | **Experimental, opt-in.** Patch runners to use the local `actions/cache` server (see [Local Actions cache](#-local-actions-cache)). Not verified with real GitHub jobs; independent of `CACHE_ENABLED` | `false` |
 | `ACTIONS_CACHE_SERVER_URL` | Address of that server as runners and job containers reach it: `http(s)://host[:port]`, no path | `http://host.orb.internal:49508` |
 | `MIN_RUNNERS` | Warm standby pool: idle runners kept ready after queued jobs are served (org scope in ORG mode, else round-robin across tracked repos by priority; capped by `MAX_RUNNERS`; exempt from idle reaping, but an idle one gives way to a waiting job it cannot serve) | `0` |
 | `MAX_RUNNERS` | Maximum concurrent runner instances | `4` |
@@ -494,7 +561,7 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 
 ---
 
-## ⚡ Local Actions cache
+## ⚡ Local Actions Cache
 
 **Experimental, opt-in, off by default. Not verified with real GitHub jobs.** Set
 `ACTIONS_CACHE_ENABLED=true` in `.env` and run `make restart` to try it. Before relying on it, work
@@ -504,6 +571,15 @@ the [spike notes](docs/superpowers/spikes/2026-12-22-actions-cache-server.md) li
 When enabled, jobs run by run-zero read and write `actions/cache`, the `setup-*` caches and BuildKit's
 `type=gha` cache on your machine instead of GitHub's. Workflows stay as they are, and jobs on GitHub's
 own runners keep GitHub's cache.
+
+| | Job on GitHub | Job on run-zero, cache off (default) | Job on run-zero, cache on (unverified) |
+|---|---|---|---|
+| `actions/cache`, `setup-*`, `type=gha` | GitHub's cache | GitHub's cache, over your internet connection | server on your machine |
+| Package downloads, tool and browser caches | downloaded, unless the workflow caches them | proxies and host directories (`PROXIES_ENABLED`, `CACHE_ENABLED`) | same |
+| Artifacts | GitHub | GitHub | GitHub, through the local server |
+
+The two `actions/cache` stores are separate. When `auto` mode moves a repository between GitHub and
+run-zero, the first run on the other side misses the cache and fills it again.
 
 - **Server:** the `actions-cache` compose service. `make start` starts it only when
   `ACTIONS_CACHE_ENABLED=true` is in `.env`; for a bare `docker compose up`, also set
@@ -530,7 +606,7 @@ own runners keep GitHub's cache.
   from `.env`. The files are in `HOST_CACHE_DIR/actions-cache`, so the Cache panel and
   `make cache-size` count them. On macOS, a purge can take a few seconds to reach the server.
   On Linux the files belong to root, so a dashboard purge by an autoscaler running natively as your user
-  (`make start-host`) cannot delete them and currently reports success anyway; use `make clean-cache`.
+  (`make start-host`) cannot delete them and reports an error; use `make clean-cache`.
 - **Address:** the server puts `ACTIONS_CACHE_SERVER_URL` into its upload and download links. OrbStack
   resolves the default everywhere. Where the name does not resolve, a runner maps it to the host in its
   own hosts file, and `container:` jobs and container actions then use GitHub's cache. To avoid that,

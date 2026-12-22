@@ -24,8 +24,8 @@
         </td>
         <td>
           GitHub Personal Access Token (classic with <code>repo</code> scope).
-          For Actions minutes panel, token must also have billing-read access
-          for target owner/org.
+          The Actions minutes panel and runner mode auto also need billing-read
+          access for the target owner/org.
         </td>
       </tr>
       <tr>
@@ -225,9 +225,9 @@
           remaining Actions minutes are low), zero (always run-zero) or github
           (always leave to GitHub). Public repos are left to GitHub except in
           zero mode. Changes apply to queued jobs; busy runners are never
-          stopped. That GitHub hands ubuntu-latest jobs to a self-hosted runner
-          carrying the label is unverified until the label-claim runbook in the
-          repository is run.
+          stopped. See <a href="#runner-mode">Runner Mode</a>. That GitHub hands
+          ubuntu-latest jobs to a self-hosted runner carrying the label is
+          unverified until the label-claim runbook in the repository is run.
         </td>
       </tr>
       <tr>

@@ -21,3 +21,101 @@ jobs:
     runs-on: [ self-hosted, local, browser ]  # Triggers: 'browser', 'e2e', 'lighthouse', 'systemd', 'vm'
     steps:
       - run: npx lhci autorun</code></pre>
+
+<h2 id="runner-mode">Runner Mode: GitHub or RunZero</h2>
+<p>
+  Jobs with <code>runs-on: ubuntu-latest</code>, or another GitHub-hosted label,
+  use up your Actions minutes. The runner mode decides where they go. Jobs that
+  ask for <code>self-hosted</code> always run on RunZero.
+</p>
+<p>
+  <strong>Unverified against real GitHub:</strong> to take such a job, RunZero
+  registers a self-hosted runner that carries the same label. That GitHub hands
+  the job to it, also when no minutes are left, has not been shown yet. Work
+  through the{" "}
+  <a
+    href="https://github.com/el-j/run-zero/blob/develop/docs/superpowers/spikes/2026-12-09-label-claim-runbook.md"
+    target="_blank"
+    rel="noopener"
+  >
+    label-claim runbook
+  </a>{" "}
+  in a throwaway repository before you rely on it.
+</p>
+<div class="table-wrapper">
+  <table class="comparison-table">
+    <thead>
+      <tr>
+        <th>
+          <code>RUNNER_MODE</code>
+        </th>
+        <th>Private repositories</th>
+        <th>Public repositories</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <code>auto</code> (default)
+        </td>
+        <td>GitHub while minutes remain, RunZero once they are low</td>
+        <td>GitHub</td>
+      </tr>
+      <tr>
+        <td>
+          <code>zero</code>
+        </td>
+        <td>RunZero</td>
+        <td>RunZero</td>
+      </tr>
+      <tr>
+        <td>
+          <code>github</code>
+        </td>
+        <td>GitHub, however long the job waits</td>
+        <td>GitHub</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p>
+  Change it in the dashboard settings, with{" "}
+  <code>runzero mode auto|zero|github</code>, or in <code>.env</code>. It
+  applies to jobs already queued and never stops a busy runner. In{" "}
+  <code>auto</code> mode:
+</p>
+<ul>
+  <li>
+    <strong>Threshold and hysteresis:</strong> RunZero takes the jobs at or
+    below <code>MINUTES_THRESHOLD</code> (50) remaining minutes. They go back to
+    GitHub only above the threshold plus <code>MINUTES_MARGIN_PERCENT</code>{" "}
+    (10%) of the included minutes.
+  </li>
+  <li>
+    <strong>Unknown minutes:</strong> <code>MINUTES_ON_UNKNOWN</code> applies.
+    The default <code>take</code> means that without{" "}
+    <a href="#actions-billing-setup">billing access</a> every private
+    hosted-label job goes to RunZero.
+  </li>
+  <li>
+    <strong>Grace:</strong> a private job GitHub has not started within{" "}
+    <code>LEAVE_GRACE</code> (90 s) is taken after all. This does not happen in{" "}
+    <code>github</code> mode.
+  </li>
+  <li>
+    <strong>Pre-warm:</strong> shortly above the threshold, the{" "}
+    <code>MIN_RUNNERS</code> standby pool already registers with{" "}
+    <code>ubuntu-latest</code>. With the default of 0 there is no pre-warm.
+  </li>
+</ul>
+<p>
+  A runner that stays online without a job for <code>IDLE_TTL</code> (300 s) is
+  removed; busy runners and the standby pool are exempt.
+</p>
+<p>
+  <strong>Limits:</strong> a RunZero runner is not GitHub's image, so
+  preinstalled tools can be missing. Without an arch label the job runs on the
+  host's architecture, which is arm64 on Apple Silicon while GitHub's{" "}
+  <code>ubuntu-latest</code> is x64. GitHub may give a runner with a hosted
+  label any matching job of its repository, not only the one it was started for.
+</p>

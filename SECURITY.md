@@ -49,6 +49,9 @@ Consequences:
   keep self-hosted runners on private repositories only.
 - Treat anyone with write access to a monitored repository as having local code
   execution on the runner host.
+- `RUNNER_MODE=zero` also takes `ubuntu-latest` jobs of public repositories. In `auto` mode run-zero leaves
+  them to GitHub, except in a repository whose visibility it cannot read: after `LEAVE_GRACE` it takes
+  that repository's jobs too.
 
 ### Credentials and where they flow
 
@@ -59,8 +62,9 @@ Consequences:
 | `RUNZERO_BRIDGE_TOKEN` | autoscaler and Host VM Bridge (`.env`, launchd plist `0600`) | No. |
 
 Use a fine-grained PAT scoped to exactly the repositories you monitor, with *Administration:
-read & write* (for runner registration) and *Actions: read*. `make env` writes `.env` with
-mode `0600`.
+read & write* (for runner registration) and *Actions: read & write* (reading the queue, cancelling and
+re-running runs). Runner mode `auto` also reads your Actions minutes, see
+[ACTIONS_BILLING_HOWTO.md](ACTIONS_BILLING_HOWTO.md). `make env` writes `.env` with mode `0600`.
 
 **Static compose runners** (the opt-in `profiles:` services) register themselves, so they
 receive a credential directly. Prefer giving them `RUNNER_TOKEN` (a registration token) over

@@ -196,10 +196,58 @@ const markerExample = `- uses: actions/cache@v4
 
 <h2 id="local-actions-cache">Local Actions Cache (Experimental, Opt-In)</h2>
 <p>
-  <strong>Off by default and not verified with real GitHub jobs.</strong> With
+  <strong>Off by default and not verified with real GitHub jobs.</strong> With{" "}
   <code>ACTIONS_CACHE_ENABLED=true</code> in <code>.env</code>, jobs run by
   RunZero keep <code>actions/cache</code> entries on your machine, with no
-  workflow change. Jobs on GitHub's own runners are unaffected.
+  workflow change. Jobs on GitHub's own runners are unaffected. The{" "}
+  <a
+    href="https://github.com/el-j/run-zero/blob/develop/docs/superpowers/spikes/2026-12-09-label-claim-runbook.md#cache-check-task-8"
+    target="_blank"
+    rel="noopener"
+  >
+    checklist
+  </a>{" "}
+  lists what is still to be checked.
+</p>
+<div class="table-wrapper">
+  <table class="comparison-table">
+    <thead>
+      <tr>
+        <th>What</th>
+        <th>Job on GitHub</th>
+        <th>Job on RunZero, cache off (default)</th>
+        <th>Job on RunZero, cache on (unverified)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>
+          <code>actions/cache</code>, <code>setup-*</code>,{" "}
+          <code>type=gha</code>
+        </td>
+        <td>GitHub's cache</td>
+        <td>GitHub's cache, over your internet connection</td>
+        <td>Server on your machine</td>
+      </tr>
+      <tr>
+        <td>Package downloads, tools, browsers</td>
+        <td>Downloaded, unless the workflow caches them</td>
+        <td>Proxies and host directories</td>
+        <td>Proxies and host directories</td>
+      </tr>
+      <tr>
+        <td>Artifacts</td>
+        <td>GitHub</td>
+        <td>GitHub</td>
+        <td>GitHub, through the local server</td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+<p>
+  The two <code>actions/cache</code> stores are separate: when a repository
+  moves between GitHub and RunZero, the first run on the other side misses the
+  cache and fills it again.
 </p>
 <ul>
   <li>
@@ -217,7 +265,7 @@ const markerExample = `- uses: actions/cache@v4
     starts, that runner stays stock and uses GitHub's cache.
   </li>
   <li>
-    <strong>Reachability:</strong> the port is published on
+    <strong>Reachability:</strong> the port is published on{" "}
     <code>127.0.0.1</code>, which OrbStack containers and VMs reach. For other
     engines this is unverified, and their runners fall back as above;{" "}
     <code>ACTIONS_CACHE_PUBLISH_ADDR</code> changes the address.
