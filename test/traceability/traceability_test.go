@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -96,6 +97,55 @@ func TestConfigVarsOnWebsite(t *testing.T) {
 	for _, v := range configVars(t) {
 		if !regexp.MustCompile(`\b` + v + `\b`).MatchString(page) {
 			t.Errorf("pkg/config reads %s, but the website's environment reference does not mention it", v)
+		}
+	}
+}
+
+// notInCompose are the settings the containerised autoscaler does not take
+// from the host's environment, and why.
+var notInCompose = map[string]string{
+	"GITHUB_TOKEN": "alias of ACCESS_TOKEN",
+	"REPO":         "alias of REPOS, whose default it is",
+
+	"DASHBOARD_HOST":   "fixed to all interfaces of the container",
+	"PROVIDERS_CONFIG": "a file on the host the container cannot see",
+	"MULTIPASS_IMAGE":  "read by the Host VM Bridge",
+	"WSL_BASE_TARBALL": "read by the Host VM Bridge",
+	"WSL_DISTRO_BASE":  "read by the Host VM Bridge",
+	"WSL_RUNNER_DIR":   "read by the Host VM Bridge",
+}
+
+// TestComposePassesSettingsToAutoscaler fails when a setting of pkg/config, or
+// of the routing section of .env.example, set in .env never reaches the
+// containerised autoscaler, or when its default there is not .env.example's.
+func TestComposePassesSettingsToAutoscaler(t *testing.T) {
+	_, svc, found := strings.Cut(read(t, "docker-compose.yml"), "\n  autoscaler:\n")
+	if !found {
+		t.Fatal("docker-compose.yml has no autoscaler service")
+	}
+	svc, _, _ = strings.Cut(svc, "\n    volumes:\n")
+	passed := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?m)^      - ([A-Z0-9_]+)=(.*)$`).FindAllStringSubmatch(svc, -1) {
+		passed[m[1]] = m[2]
+	}
+	for _, v := range configVars(t) {
+		if _, ok := passed[v]; !ok && notInCompose[v] == "" {
+			t.Errorf("pkg/config reads %s, but docker-compose.yml does not pass it to the autoscaler", v)
+		}
+	}
+
+	_, routing, found := strings.Cut(read(t, ".env.example"), "\n# Minutes-aware routing")
+	if !found {
+		t.Fatal(".env.example has no routing section")
+	}
+	routing, _, _ = strings.Cut(routing, "\n# Proxy Registries")
+	keys := regexp.MustCompile(`(?m)^(?:# )?([A-Z][A-Z0-9_]+)=(\S*)$`).FindAllStringSubmatch(routing, -1)
+	if len(keys) < 7 {
+		t.Fatalf("found only %d routing settings in .env.example", len(keys))
+	}
+	for _, m := range keys {
+		if want := "${" + m[1] + ":-" + m[2] + "}"; passed[m[1]] != want {
+			t.Errorf("docker-compose.yml passes %s=%q to the autoscaler, want %q", m[1], passed[m[1]], want)
 		}
 	}
 }
