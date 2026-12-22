@@ -25,6 +25,7 @@ jobs:
         with:
           node-version: 24
 
+      # Hits GitHub's cache unless ACTIONS_CACHE_ENABLED=true (experimental) on the run-zero host.
       # Saved after the first run, restored by the second. A hit alone does not prove the
       # local server was used: also compare its cache_requests_total before and after
       # (curl http://localhost:49508/metrics on the host).

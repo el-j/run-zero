@@ -47,7 +47,7 @@ func loadRunnerOptions(env EnvLookup) (*runnerOptions, error) {
 	if err != nil {
 		return nil, err
 	}
-	actionsCache, err := parseBool(env, "ACTIONS_CACHE_ENABLED", cache)
+	actionsCache, err := parseBool(env, "ACTIONS_CACHE_ENABLED", false)
 	if err != nil {
 		return nil, err
 	}

@@ -5,11 +5,11 @@ AUTOSCALER_PID_FILE := .autoscaler.pid
 AUTOSCALER_LOG_FILE := .autoscaler.log
 BRIDGE_LOG_FILE := .bridge.log
 
-# ACTIONS_CACHE_ENABLED, else CACHE_ENABLED, from the environment or .env (default: on).
+# The local actions/cache server is experimental and opt-in: on only when
+# ACTIONS_CACHE_ENABLED is true in the environment or .env.
 # Settings saved in the dashboard are not visible here.
 dotenv_value = $(or $($(1)),$(shell sed -n 's/^$(1)=//p' .env 2>/dev/null | tail -1))
-actions_cache_setting := $(or $(call dotenv_value,ACTIONS_CACHE_ENABLED),$(call dotenv_value,CACHE_ENABLED),true)
-ACTIONS_CACHE_ON := $(shell printf '%s' '$(subst ',,$(actions_cache_setting))' | tr -d '" \r' | grep -Eiqx 'false|0|no|off' || echo 1)
+ACTIONS_CACHE_ON := $(shell printf '%s' '$(subst ',,$(call dotenv_value,ACTIONS_CACHE_ENABLED))' | tr -d '" \r' | grep -Eiqx 'true|1|yes|on' && echo 1)
 # Compose flags for commands that start services; commands that stop them always name the profile.
 COMPOSE_CACHE_PROFILE := $(if $(ACTIONS_CACHE_ON),--profile actions-cache)
 

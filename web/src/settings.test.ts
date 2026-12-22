@@ -49,6 +49,17 @@ describe("openSettingsModal", () => {
     expect(dom.settingsModal!.open).toBe(true);
   });
 
+  it("labels the local Actions cache as experimental and leaves it off by default", async () => {
+    stubFetch(() => jsonResponse({}));
+    await openSettingsModal();
+    const box = document.getElementById("checkbox-actions-cache-enabled") as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(box.closest("label")!.textContent).toContain("EXPERIMENTAL, OPT-IN");
+    const help = document.getElementById(box.getAttribute("aria-describedby")!)!.textContent!;
+    expect(help).toContain("patches the runner");
+    expect(help).toContain("not verified");
+  });
+
   it("applies defaults for an empty config", async () => {
     stubFetch(() => jsonResponse({}));
     await openSettingsModal();

@@ -103,9 +103,9 @@ unauthenticated pull-through caches on published ports. A job can read anything 
 pulled through them. Do not use them for private packages that must stay isolated between
 repositories.
 
-### Local Actions cache server
+### Local Actions cache server (experimental, opt-in)
 
-`actions-cache` (port 49508) checks the signature of GitHub's job token on every cache lookup and
+Off unless `ACTIONS_CACHE_ENABLED=true`. `actions-cache` (port 49508) checks the signature of GitHub's job token on every cache lookup and
 save and scopes entries to the repository and branches in it. `/metrics` and `/health` are open. It
 receives the job token over plain HTTP and forwards artifact requests with it to GitHub, so keep the
 port inside a network you trust. A job can write any entry in its own branch scope: do not let

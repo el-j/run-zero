@@ -13,26 +13,27 @@ import (
 
 // SettingsPayload is the JSON body of POST /api/settings; nil fields are left unchanged.
 type SettingsPayload struct {
-	AccessTokenConfigured  *bool   `json:"access_token_configured,omitempty"`
-	AccessToken            *string `json:"access_token,omitempty"`
-	Owner                  *string `json:"owner,omitempty"`
-	Org                    *string `json:"org,omitempty"`
-	AutoDiscover           *bool   `json:"auto_discover,omitempty"`
-	ActiveDays             *int    `json:"active_days,omitempty"`
-	RunnerBackend          *string `json:"runner_backend,omitempty"`
-	AutoRouteVM            *bool   `json:"auto_route_vm,omitempty"`
-	RunnerArch             *string `json:"runner_arch,omitempty"`
-	MinRunners             *int    `json:"min_runners,omitempty"`
-	MaxRunners             *int    `json:"max_runners,omitempty"`
-	MaxRunnersMacOS        *int    `json:"max_runners_macos,omitempty"`
-	MaxRunnersWindows      *int    `json:"max_runners_windows,omitempty"`
-	RunnerCPUs             *int    `json:"runner_cpus,omitempty"`
-	RunnerMemory           *string `json:"runner_memory,omitempty"`
-	RepoPriority           *string `json:"repo_priority,omitempty"`
-	PollInterval           *int    `json:"poll_interval,omitempty"`
-	DiscoveryInterval      *int    `json:"discovery_interval,omitempty"`
-	ProxiesEnabled         *bool   `json:"proxies_enabled,omitempty"`
-	CacheEnabled           *bool   `json:"cache_enabled,omitempty"`
+	AccessTokenConfigured *bool   `json:"access_token_configured,omitempty"`
+	AccessToken           *string `json:"access_token,omitempty"`
+	Owner                 *string `json:"owner,omitempty"`
+	Org                   *string `json:"org,omitempty"`
+	AutoDiscover          *bool   `json:"auto_discover,omitempty"`
+	ActiveDays            *int    `json:"active_days,omitempty"`
+	RunnerBackend         *string `json:"runner_backend,omitempty"`
+	AutoRouteVM           *bool   `json:"auto_route_vm,omitempty"`
+	RunnerArch            *string `json:"runner_arch,omitempty"`
+	MinRunners            *int    `json:"min_runners,omitempty"`
+	MaxRunners            *int    `json:"max_runners,omitempty"`
+	MaxRunnersMacOS       *int    `json:"max_runners_macos,omitempty"`
+	MaxRunnersWindows     *int    `json:"max_runners_windows,omitempty"`
+	RunnerCPUs            *int    `json:"runner_cpus,omitempty"`
+	RunnerMemory          *string `json:"runner_memory,omitempty"`
+	RepoPriority          *string `json:"repo_priority,omitempty"`
+	PollInterval          *int    `json:"poll_interval,omitempty"`
+	DiscoveryInterval     *int    `json:"discovery_interval,omitempty"`
+	ProxiesEnabled        *bool   `json:"proxies_enabled,omitempty"`
+	CacheEnabled          *bool   `json:"cache_enabled,omitempty"`
+	// ActionsCacheEnabled is experimental and opt-in: it patches new runners.
 	ActionsCacheEnabled    *bool   `json:"actions_cache_enabled,omitempty"`
 	HostCacheDir           *string `json:"host_cache_dir,omitempty"`
 	NativeArchOverride     *string `json:"native_arch_override,omitempty"`

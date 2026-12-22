@@ -2,7 +2,7 @@
 
 Date: 2026-12-22 · Input for Task 8 of `docs/superpowers/plans/2026-12-09-minutes-fallback-and-actions-cache.md`.
 
-**Status: works without GitHub in the loop; not yet run in a real GitHub job.** The open points are at the end.
+**Status: experimental, opt-in (`ACTIONS_CACHE_ENABLED=false` by default). Works without GitHub in the loop; not yet run in a real GitHub job.** The open points are at the end.
 
 ## Choice
 

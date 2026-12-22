@@ -16,7 +16,8 @@ type Config struct {
 	ProxiesEnabled    bool
 	CacheEnabled      bool
 	HostCacheDir      string
-	// ActionsCacheEnabled points runners at the local actions/cache server (default: CacheEnabled).
+	// ActionsCacheEnabled points runners at the local actions/cache server, which patches
+	// the runner binary: experimental, off unless asked for, independent of CacheEnabled.
 	ActionsCacheEnabled bool
 	// ActionsCacheServerURL is the server's address as runners reach it, without a trailing slash.
 	ActionsCacheServerURL         string

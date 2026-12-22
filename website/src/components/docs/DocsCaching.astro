@@ -163,7 +163,8 @@ const markerExample = `- uses: actions/cache@v4
             >
               GitHub Actions Cache Server
             </a>
-          </strong>
+          </strong>{" "}
+          (experimental, opt-in)
         </td>
         <td>
           <code>actions/cache</code>, <code>setup-*</code> caches, BuildKit{" "}
@@ -193,17 +194,33 @@ const markerExample = `- uses: actions/cache@v4
   wherever the index isn't reached via <code>localhost</code>.
 </p>
 
-<h2 id="local-actions-cache">Local Actions Cache</h2>
+<h2 id="local-actions-cache">Local Actions Cache (Experimental, Opt-In)</h2>
 <p>
-  Jobs run by RunZero keep <code>actions/cache</code> entries on your machine,
-  scoped to their repository, with no workflow change. Jobs on GitHub's own
-  runners are unaffected. The stock runner overwrites the cache address for
-  every job, so RunZero changes one variable name in the runner binary when a
-  runner starts, which GitHub does not support. If the server does not answer,
-  the runner stays stock and uses GitHub's cache. Turn it off with
-  <code>ACTIONS_CACHE_ENABLED=false</code>. This has not yet been confirmed in a
-  real GitHub job: run the cache canary workflow twice and look for
-  <code>actions_cache_hit=true</code>.
+  <strong>Off by default and not verified with real GitHub jobs.</strong> With
+  <code>ACTIONS_CACHE_ENABLED=true</code> in <code>.env</code>, jobs run by
+  RunZero keep <code>actions/cache</code> entries on your machine, scoped to
+  their repository, with no workflow change. Jobs on GitHub's own runners are
+  unaffected.
+</p>
+<ul>
+  <li>
+    <strong>Patched runner:</strong> the stock runner overwrites the cache
+    address for every job, so RunZero changes one variable name in the runner
+    binary when a runner starts. GitHub does not support this.
+  </li>
+  <li>
+    <strong>Artifacts too:</strong> artifact requests also go through the
+    server, which forwards them to GitHub. If it goes down in the middle of a
+    job, cache and artifact steps of that job can fail.
+  </li>
+  <li>
+    <strong>Fallback:</strong> if the server does not answer when a runner
+    starts, that runner stays stock and uses GitHub's cache.
+  </li>
+</ul>
+<p>
+  To check it, run the cache canary workflow twice and look for
+  <code>actions_cache_hit=true</code> in the second run.
 </p>
 
 <h2 id="orbstack-vm-disk-caching">OrbStack VM Local Disk Caching</h2>

@@ -396,11 +396,13 @@
           <code>ACTIONS_CACHE_ENABLED</code>
         </td>
         <td>
-          same as <code>CACHE_ENABLED</code>
+          <code>false</code>
         </td>
         <td>
-          Point runners at the local <code>actions/cache</code> server. When it
-          does not answer, runners keep GitHub's cache.
+          <strong>Experimental, opt-in.</strong> Patch runners to use the local{" "}
+          <code>actions/cache</code> server. Not verified with real GitHub jobs.
+          If the server does not answer when a runner starts, that runner uses
+          GitHub's cache.
         </td>
       </tr>
       <tr>

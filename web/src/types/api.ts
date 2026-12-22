@@ -636,6 +636,7 @@ export interface components {
             discovery_interval?: number;
             proxies_enabled?: boolean;
             cache_enabled?: boolean;
+            /** @description Experimental, opt-in (default false): patch new runners to use the local actions/cache server. Not verified with real GitHub jobs; artifact requests go through the server too. */
             actions_cache_enabled?: boolean;
             host_cache_dir?: string;
             native_arch_override?: string;

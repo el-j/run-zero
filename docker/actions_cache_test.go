@@ -174,3 +174,60 @@ func TestCompose_ActionsCacheIsPinnedOptionalAndVerifiesTokens(t *testing.T) {
 		t.Error("token validation must stay on")
 	}
 }
+
+// `make start` must not start the server unless ACTIONS_CACHE_ENABLED says so.
+func TestMake_ActionsCacheProfileIsOptIn(t *testing.T) {
+	common, err := filepath.Abs("../mk/common.mk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, env, dotenv string
+		on                bool
+	}{
+		{"default", "", "", false},
+		{"CACHE_ENABLED alone", "", "CACHE_ENABLED=true\n", false},
+		{"commented out", "", "# ACTIONS_CACHE_ENABLED=true\n", false},
+		{"off in .env", "", "ACTIONS_CACHE_ENABLED=false\n", false},
+		{"not a boolean", "", "ACTIONS_CACHE_ENABLED=maybe\n", false},
+		{"on in .env", "", "CACHE_ENABLED=false\nACTIONS_CACHE_ENABLED=\"True\"\n", true},
+		{"environment wins", "ACTIONS_CACHE_ENABLED=off", "ACTIONS_CACHE_ENABLED=true\n", false},
+		{"on in the environment", "ACTIONS_CACHE_ENABLED=1", "", true},
+	} {
+		dir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dir, ".env"), []byte(tc.dotenv), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		makefile := "show:\n\t@echo 'profile=[$(COMPOSE_CACHE_PROFILE)]'\ninclude " + common + "\n"
+		if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(makefile), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("make", "-s", "-C", dir, "show")
+		cmd.Env = append(os.Environ(), "CACHE_ENABLED=", "ACTIONS_CACHE_ENABLED=")
+		if tc.env != "" {
+			cmd.Env = append(cmd.Env, tc.env)
+		}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", tc.name, err, out)
+		}
+		want := "profile=[]"
+		if tc.on {
+			want = "profile=[--profile actions-cache]"
+		}
+		if !strings.Contains(string(out), want) {
+			t.Errorf("%s: want %s, got %s", tc.name, want, out)
+		}
+	}
+}
+
+// Static runners self-start from compose, so nothing else would hold the URL back.
+func TestCompose_StaticRunnersGetNoCacheURLByDefault(t *testing.T) {
+	data, err := os.ReadFile("../docker-compose.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(data), "- RUNZERO_ACTIONS_CACHE_URL="); n != strings.Count(string(data), "- RUNZERO_ACTIONS_CACHE_URL=${RUNZERO_ACTIONS_CACHE_URL:-}\n") || n != 2 {
+		t.Errorf("want 2 static runners with an empty default, got %d entries", n)
+	}
+}

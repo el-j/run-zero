@@ -222,7 +222,7 @@ job outright.
    - [Docker Registry Mirror](https://docs.docker.com/docker-hub/mirror/) (`:49502`) for Docker Hub pull-through caching.
    - [devpi](https://devpi.net/) (`:49507`) for pip/uv PyPI pull-through caching.
    - [kellnr](https://kellnr.io/) (`:49506`) for Cargo/crates.io pull-through caching.
-   - [GitHub Actions cache server](https://gha-cache-server.falcondev.io/) (`:49508`) for `actions/cache`, `setup-*` caches and BuildKit `type=gha`, see [Local Actions cache](#local-actions-cache).
+   - [GitHub Actions cache server](https://gha-cache-server.falcondev.io/) (`:49508`) for `actions/cache`, `setup-*` caches and BuildKit `type=gha` (experimental, opt-in), see [Local Actions cache](#local-actions-cache).
    - Per-VM local disk caches (`~/.npm`, `~/.cache/pip`, `~/go/pkg`, `~/.cargo/registry`, etc.) are real
      even for the OrbStack VM engine, bind-mounted from host storage via OrbStack's automatic `/mnt/mac`
      filesystem share -- see "OrbStack VM Local Disk Caching" below.
@@ -450,7 +450,7 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `RUNNER_ARCH` | Runner architectures to spawn (`arm64`, `amd64`, or `both`) | `both` |
 | `PROXIES_ENABLED` | Enable apt-cacher, Verdaccio & Athens proxy registries for runners | `true` |
 | `CACHE_ENABLED` | Enable persistent package/tool caching across runners | `true` |
-| `ACTIONS_CACHE_ENABLED` | Point runners at the local `actions/cache` server (see [Local Actions cache](#local-actions-cache)); unset = same as `CACHE_ENABLED` | `true` |
+| `ACTIONS_CACHE_ENABLED` | **Experimental, opt-in.** Patch runners to use the local `actions/cache` server (see [Local Actions cache](#local-actions-cache)). Not verified with real GitHub jobs; independent of `CACHE_ENABLED` | `false` |
 | `ACTIONS_CACHE_SERVER_URL` | Address of that server as runners and job containers reach it: `http(s)://host[:port]`, no path | `http://host.orb.internal:49508` |
 | `MIN_RUNNERS` | Warm standby pool: idle runners kept ready after queued jobs are served (org scope in ORG mode, else round-robin across tracked repos by priority; capped by `MAX_RUNNERS`; exempt from idle reaping, but an idle one gives way to a waiting job it cannot serve) | `0` |
 | `MAX_RUNNERS` | Maximum concurrent runner instances | `4` |
@@ -496,21 +496,27 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 
 ## ⚡ Local Actions cache
 
-Jobs run by run-zero read and write `actions/cache`, the `setup-*` caches and BuildKit's `type=gha`
-cache on your machine instead of GitHub's. Workflows stay as they are, and jobs on GitHub's own
-runners keep GitHub's cache. The [spike notes](docs/superpowers/spikes/2026-12-22-actions-cache-server.md)
-list what was checked and what was not.
+**Experimental, opt-in, off by default. Not verified with real GitHub jobs.** Set
+`ACTIONS_CACHE_ENABLED=true` in `.env` and run `make restart` to try it. Before relying on it, work
+through the [checklist](docs/superpowers/spikes/2026-12-09-label-claim-runbook.md#cache-check-task-8);
+the [spike notes](docs/superpowers/spikes/2026-12-22-actions-cache-server.md) list what was checked.
 
-- **Server:** the `actions-cache` compose service, started by `make start` unless `ACTIONS_CACHE_ENABLED`
-  (default: `CACHE_ENABLED`) is false in `.env`. For a bare `docker compose up`, set
+When enabled, jobs run by run-zero read and write `actions/cache`, the `setup-*` caches and BuildKit's
+`type=gha` cache on your machine instead of GitHub's. Workflows stay as they are, and jobs on GitHub's
+own runners keep GitHub's cache.
+
+- **Server:** the `actions-cache` compose service. `make start` starts it only when
+  `ACTIONS_CACHE_ENABLED=true` is in `.env`; for a bare `docker compose up`, also set
   `COMPOSE_PROFILES=actions-cache`. The dashboard switch applies to new runners only; it does not
   start or stop the server.
 - **Runners are patched.** The stock runner overwrites the cache address for every job, so run-zero
   changes one variable name in the runner's `Runner.Worker.dll` when a runner starts. GitHub does not
-  support this. If the server does not answer or a runner version cannot be patched, the runner stays
-  stock and uses GitHub's cache; its log says so.
-- **While a runner is alive it depends on the server**, which also forwards artifact requests to GitHub.
-  If the server goes down in the middle of a job, cache and artifact steps of that job can fail.
+  support this.
+- **Artifact traffic also goes through the server**, which forwards those requests to GitHub. If the
+  server goes down in the middle of a job, cache and artifact steps of that job can fail.
+- **Fallback:** if the server does not answer when a runner starts, or the runner version cannot be
+  patched, the runner stays stock and uses GitHub's cache; its log says so. This check happens only at
+  runner start.
 - **Isolation:** entries are scoped to the repository and branches in the job's signed token.
 - **Eviction:** least recently used entries go once the total exceeds `ACTIONS_CACHE_MAX_SIZE_BYTES`
   (20 GiB); entries unused for `ACTIONS_CACHE_MAX_AGE_DAYS` (30) are deleted. Both are read by compose
@@ -521,7 +527,7 @@ list what was checked and what was not.
   own hosts file, and `container:` jobs and container actions then use GitHub's cache. To avoid that,
   set an address that resolves in every container.
 
-`make cache-smoke` checks that the server is reachable, and `make cache-e2e` saves and restores through
+When enabled, `make cache-smoke` checks that the server is reachable; `make cache-e2e` saves and restores through
 it. To check a real job, run the [canary workflow](examples/workflows/runzero-cache-canary.yml) twice:
 the second run should print `actions_cache_hit=true`.
 

@@ -119,7 +119,7 @@ cache-smoke: ## Validate proxy caches are reachable from host and runner-network
 		name=$${e%%|*}; url=$${e#*|}; \
 		if docker run --rm --network runner-network curlimages/curl:8.10.1 -fsS "$$url" >/dev/null; then echo "  ✓ $$name (runner-network): $$url"; else echo "  ✗ $$name runner-network endpoint unavailable"; fail=1; fi; \
 	done; [ $$fail -eq 0 ]
-	$(if $(ACTIONS_CACHE_ON),$(smoke_actions_cache),@echo "  - Actions cache server is off (ACTIONS_CACHE_ENABLED / CACHE_ENABLED)")
+	$(if $(ACTIONS_CACHE_ON),$(smoke_actions_cache),@echo "  - Actions cache server is off (experimental, opt-in: ACTIONS_CACHE_ENABLED=true)")
 	@echo "$(CYAN)Inspecting host Docker daemon registry mirrors...$(RESET)"
 	@mirrors=$$(docker info --format '{{json .RegistryConfig.Mirrors}}' 2>/dev/null || echo '[]'); \
 		echo "  Mirrors: $$mirrors"; \

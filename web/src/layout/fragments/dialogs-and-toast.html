@@ -261,9 +261,17 @@
               type="checkbox"
               id="checkbox-actions-cache-enabled"
               name="actions_cache_enabled"
+              aria-describedby="actions-cache-help"
             />
-            <span>LOCAL ACTIONS/CACHE SERVER (new runners; `make restart` starts the server)</span>
+            <span>LOCAL ACTIONS CACHE (EXPERIMENTAL, OPT-IN)</span>
           </label>
+          <small id="actions-cache-help" class="modal-desc"
+            >Serves actions/cache from this machine. It patches the runner binary, which GitHub does not
+            support, and is not verified with real GitHub jobs. Artifact requests go through the server
+            too. If the server does not answer when a runner starts, that runner uses GitHub's cache.
+            Applies to new runners; the server itself starts only with ACTIONS_CACHE_ENABLED=true in
+            .env.</small
+          >
         </div>
         <div class="form-group">
           <label class="checkbox-label font-mono">

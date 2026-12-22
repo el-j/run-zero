@@ -5,17 +5,19 @@ import (
 	"testing"
 )
 
-func TestActionsCacheEnabledFollowsCacheEnabled(t *testing.T) {
+// The local cache patches the runner binary, so it is off unless asked for by name.
+func TestActionsCacheIsOptIn(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		env  MapEnv
 		want bool
 	}{
-		{"default on", MapEnv{}, true},
-		{"off with caching off", MapEnv{"CACHE_ENABLED": "false"}, false},
-		{"blank counts as unset", MapEnv{"CACHE_ENABLED": "false", "ACTIONS_CACHE_ENABLED": ""}, false},
+		{"off by default", MapEnv{}, false},
+		{"not implied by CACHE_ENABLED", MapEnv{"CACHE_ENABLED": "true"}, false},
+		{"blank counts as unset", MapEnv{"CACHE_ENABLED": "true", "ACTIONS_CACHE_ENABLED": ""}, false},
 		{"explicitly off", MapEnv{"ACTIONS_CACHE_ENABLED": "no"}, false},
-		{"explicitly on", MapEnv{"CACHE_ENABLED": "false", "ACTIONS_CACHE_ENABLED": "1"}, true},
+		{"explicitly on", MapEnv{"ACTIONS_CACHE_ENABLED": "1"}, true},
+		{"on without the package caches", MapEnv{"CACHE_ENABLED": "false", "ACTIONS_CACHE_ENABLED": "true"}, true},
 	} {
 		cfg, err := LoadConfig(tc.env)
 		if err != nil {

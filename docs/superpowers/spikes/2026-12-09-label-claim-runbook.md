@@ -44,9 +44,19 @@ run-zero assumes both of these; neither has been verified. Record the answers wi
    `gh api -X POST repos/<owner>/runzero-spike/actions/runs/<run>/rerun-failed-jobs -i`.
    Expected: HTTP 201 and the cancelled job runs again as attempt 2. If not, stale jobs are cancelled but not re-run: use "Re-run" in the dashboard and report it.
 
-## Cache check (Task 8 input)
+## Cache check (Task 8)
 
-Setting `ACTIONS_RESULTS_URL` in the runner's `.env` does not work: the runner overwrites it. See `2026-12-22-actions-cache-server.md` for how run-zero does it and for the check to run on a real job.
+The local Actions cache is experimental and stays opt-in until every box is ticked. Background: `2026-12-22-actions-cache-server.md`. Setting `ACTIONS_RESULTS_URL` in the runner's `.env` does not work, because the runner overwrites it; run-zero patches the runner instead.
+
+Set `ACTIONS_CACHE_ENABLED=true` in `.env`, run `make restart`, and use the throwaway repo.
+
+- [ ] **Real GitHub job.** Run `examples/workflows/runzero-cache-canary.yml` twice. The second run prints `actions_cache_hit=true`, and `cache_requests_total` at `http://localhost:49508/metrics` rises during both runs (this also shows that GitHub's job token is accepted). Upload and download an artifact from a normal job and from a `container:` job.
+- [ ] **Real `actions/cache` client.** The canary covers `actions/cache@v4`. Also run one `setup-*` action with `cache:` set, twice.
+- [ ] **Compose service and smoke test.** `make start` starts `local-runner-actions-cache`, and `make cache-smoke` passes its three Actions cache checks. With the setting off, the service does not start.
+- [ ] **Other backends.** Repeat the canary on each one you use: Windows (its patch has never been executed), Multipass, WSL2, Tart, Linux Docker Engine. The runner log says `Actions cache server connected`, or that it fell back to GitHub's cache.
+- [ ] **Rebuilt images.** Rebuild the runner image and the golden VMs with the current `docker/actions-cache.sh` and `docker/start.sh`, then run the canary on both.
+
+Then stop the server (`docker stop local-runner-actions-cache`) and run the canary again: new runners must use GitHub's cache and the job must pass.
 
 ## Decision
 
