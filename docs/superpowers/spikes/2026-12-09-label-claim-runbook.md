@@ -54,6 +54,7 @@ Set `ACTIONS_CACHE_ENABLED=true` in `.env`, run `make restart`, and use the thro
 - [ ] **Real `actions/cache` client.** The canary covers `actions/cache@v4`. Also run one `setup-*` action with `cache:` set, twice.
 - [ ] **Compose service and smoke test.** `make start` starts `local-runner-actions-cache`, and `make cache-smoke` passes its three Actions cache checks. With the setting off, the service does not start.
 - [ ] **Other backends.** Repeat the canary on each one you use: Windows (its patch has never been executed), Multipass, WSL2, Tart, Linux Docker Engine. The runner log says `Actions cache server connected`, or that it fell back to GitHub's cache.
+- [ ] **Loopback reachability.** The port is published on `127.0.0.1`. On OrbStack, containers, VMs and containers inside VMs reached a loopback-bound port on 2026-12-22. For every other engine this is unverified: if its runner log shows the fallback, set `ACTIONS_CACHE_PUBLISH_ADDR` to the address of the bridge it uses, run `make restart` and repeat the canary. Until then those runners stay stock, which is safe but uses GitHub's cache.
 - [ ] **Rebuilt images.** Rebuild the runner image and the golden VMs with the current `docker/actions-cache.sh` and `docker/start.sh`, then run the canary on both.
 
 Then stop the server (`docker stop local-runner-actions-cache`) and run the canary again: new runners must use GitHub's cache and the job must pass.

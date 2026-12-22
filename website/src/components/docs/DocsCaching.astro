@@ -198,9 +198,8 @@ const markerExample = `- uses: actions/cache@v4
 <p>
   <strong>Off by default and not verified with real GitHub jobs.</strong> With
   <code>ACTIONS_CACHE_ENABLED=true</code> in <code>.env</code>, jobs run by
-  RunZero keep <code>actions/cache</code> entries on your machine, scoped to
-  their repository, with no workflow change. Jobs on GitHub's own runners are
-  unaffected.
+  RunZero keep <code>actions/cache</code> entries on your machine, with no
+  workflow change. Jobs on GitHub's own runners are unaffected.
 </p>
 <ul>
   <li>
@@ -216,6 +215,17 @@ const markerExample = `- uses: actions/cache@v4
   <li>
     <strong>Fallback:</strong> if the server does not answer when a runner
     starts, that runner stays stock and uses GitHub's cache.
+  </li>
+  <li>
+    <strong>Reachability:</strong> the port is published on
+    <code>127.0.0.1</code>, which OrbStack containers and VMs reach. For other
+    engines this is unverified, and their runners fall back as above;{" "}
+    <code>ACTIONS_CACHE_PUBLISH_ADDR</code> changes the address.
+  </li>
+  <li>
+    <strong>Isolation:</strong> repositories are separated only through the
+    server's API. Jobs that reach the host filesystem or the Docker socket can
+    read and change every cached file.
   </li>
 </ul>
 <p>

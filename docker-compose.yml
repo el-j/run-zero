@@ -255,8 +255,11 @@ services:
       - actions-cache
     networks:
       - runner-network
+    mem_limit: ${ACTIONS_CACHE_MEM_LIMIT:-1g}
     ports:
-      - "49508:3000"
+      # Loopback only. OrbStack containers and VMs still reach it; for other engines see
+      # ACTIONS_CACHE_PUBLISH_ADDR in .env.example.
+      - "${ACTIONS_CACHE_PUBLISH_ADDR:-127.0.0.1}:49508:3000"
     environment:
       # Upload and download URLs start with this, so it must be the address runners use.
       - API_BASE_URL=${ACTIONS_CACHE_SERVER_URL:-http://host.orb.internal:49508}

@@ -6,6 +6,15 @@ import "github.com/el-j/run-zero/docker"
 // It is set only when ACTIONS_CACHE_ENABLED; docker/start.sh reads it in containers.
 const ActionsCacheEnv = "RUNZERO_ACTIONS_CACHE_URL"
 
+// ActionsCacheRunnerEnv is the RunnerSpec.Env that points a new runner at the cache
+// server; nil when the cache is off.
+func ActionsCacheRunnerEnv(enabled bool, serverURL string) map[string]string {
+	if !enabled {
+		return nil
+	}
+	return map[string]string{ActionsCacheEnv: serverURL}
+}
+
 // actionsCacheSetup returns the bash that points the runner in the current directory
 // at the cache server, to be run before config.sh; empty when the cache is off.
 func actionsCacheSetup(spec RunnerSpec) string {
@@ -30,8 +39,10 @@ func winActionsCacheSetup(spec RunnerSpec) string {
 		`if ((Invoke-RestMethod -TimeoutSec 5 ($rzUrl + 'health')) -ne 'healthy') { throw 'server not healthy' }; ` +
 		`$rzDll = Join-Path (Get-Location).Path 'bin\Runner.Worker.dll'; $rzRaw = [Text.Encoding]::GetEncoding(28591); ` +
 		`$rzOld = $rzRaw.GetString([IO.File]::ReadAllBytes($rzDll)); ` +
-		`$rzNew = $rzOld.Replace($rzRaw.GetString([Text.Encoding]::Unicode.GetBytes('ACTIONS_RESULTS_URL')), $rzRaw.GetString([Text.Encoding]::Unicode.GetBytes('ACTIONS_RESULTS_ORL'))); ` +
-		`if ($rzNew -ceq $rzOld) { throw 'runner version not supported' }; ` +
-		`[IO.File]::WriteAllBytes($rzDll, $rzRaw.GetBytes($rzNew)); $env:ACTIONS_RESULTS_URL = $rzUrl ` +
+		`$rzFrom = [char]39 + $rzRaw.GetString([Text.Encoding]::Unicode.GetBytes('ACTIONS_RESULTS_URL')) + [char]0; ` +
+		`$rzTo = [char]39 + $rzRaw.GetString([Text.Encoding]::Unicode.GetBytes('ACTIONS_RESULTS_ORL')) + [char]0; ` +
+		`if ([regex]::Matches($rzOld, [regex]::Escape($rzFrom)).Count -ne 1) { throw 'runner version not supported' }; ` +
+		`[IO.File]::WriteAllBytes($rzDll + '.runzero', $rzRaw.GetBytes($rzOld.Replace($rzFrom, $rzTo))); ` +
+		`Move-Item -Force -ErrorAction Stop ($rzDll + '.runzero') $rzDll; $env:ACTIONS_RESULTS_URL = $rzUrl ` +
 		`} catch { Write-Host ('Actions cache server not used: ' + $_) }; `
 }

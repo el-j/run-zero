@@ -427,9 +427,7 @@ func (s *Scaler) runnerSpec(repo, targetArch, backend string, job *state.QueuedJ
 		CacheDir: cfg.HostCacheDir,
 		Network:  "host",
 		Proxies:  cfg.ProxiesEnabled,
-	}
-	if cfg.ActionsCacheEnabled {
-		spec.Env = map[string]string{driver.ActionsCacheEnv: cfg.ActionsCacheServerURL}
+		Env:      driver.ActionsCacheRunnerEnv(cfg.ActionsCacheEnabled, cfg.ActionsCacheServerURL),
 	}
 	scope := repo + "_standby"
 	if job != nil {

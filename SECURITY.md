@@ -105,9 +105,20 @@ repositories.
 
 ### Local Actions cache server (experimental, opt-in)
 
-Off unless `ACTIONS_CACHE_ENABLED=true`. `actions-cache` (port 49508) checks the signature of GitHub's job token on every cache lookup and
-save and scopes entries to the repository and branches in it. `/metrics` and `/health` are open. It
-receives the job token over plain HTTP and forwards artifact requests with it to GitHub, so keep the
-port inside a network you trust. A job can write any entry in its own branch scope: do not let
-untrusted pull requests share a repository's runners with trusted jobs. Runners pointed at it run
+Off unless `ACTIONS_CACHE_ENABLED=true`. Port 49508 is published on `127.0.0.1` unless
+`ACTIONS_CACHE_PUBLISH_ADDR` says otherwise; any other address opens it to that network.
+
+- **Isolation holds only through the server's API.** It checks the signature of GitHub's job token on
+  every cache lookup and save and scopes entries to the repository and branches in it. The cache files
+  sit in `HOST_CACHE_DIR/actions-cache`: a job that reaches the host filesystem, through the Docker
+  socket or `/mnt/mac` in an OrbStack VM, can read and change the entries of every repository. That
+  matches the trust boundary above: every job is trusted code.
+- **Upload and download URLs work without the job token** for whoever holds them. Treat them like
+  credentials, and do not publish logs that contain them.
+- `/metrics` and `/health` are open. The server receives the job token over plain HTTP and forwards
+  artifact requests with it to GitHub, so only publish the port on a network you trust.
+- A job can write any entry in its own branch scope: do not let untrusted pull requests share a
+  repository's runners with trusted jobs.
+
+Runners pointed at it run
 with a one-byte change to `Runner.Worker.dll` (`docker/actions-cache.sh`).

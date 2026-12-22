@@ -513,15 +513,24 @@ own runners keep GitHub's cache.
   changes one variable name in the runner's `Runner.Worker.dll` when a runner starts. GitHub does not
   support this.
 - **Artifact traffic also goes through the server**, which forwards those requests to GitHub. If the
-  server goes down in the middle of a job, cache and artifact steps of that job can fail.
+  server goes down in the middle of a job, cache and artifact steps of that job can fail. `make restart`,
+  `make stop` and `make clean-cache` all take it down, so run them when no jobs are running.
 - **Fallback:** if the server does not answer when a runner starts, or the runner version cannot be
   patched, the runner stays stock and uses GitHub's cache; its log says so. This check happens only at
   runner start.
-- **Isolation:** entries are scoped to the repository and branches in the job's signed token.
+- **Isolation holds only through the server's API**, which scopes entries to the repository and branches
+  in the job's signed token. The cache files sit unencrypted in `HOST_CACHE_DIR/actions-cache`, and jobs
+  that reach the host filesystem (the Docker socket, or `/mnt/mac` in OrbStack VMs) can read or change
+  the entries of every repository. Jobs are trusted code here, see [SECURITY.md](SECURITY.md#trust-boundaries).
+- **Reachability:** port 49508 is published on `127.0.0.1` only. OrbStack containers and VMs reach it
+  there. For other engines this is unverified: runners that cannot reach it stay stock and use GitHub's
+  cache. `ACTIONS_CACHE_PUBLISH_ADDR` in `.env` changes the address, e.g. to the engine's bridge address.
 - **Eviction:** least recently used entries go once the total exceeds `ACTIONS_CACHE_MAX_SIZE_BYTES`
   (20 GiB); entries unused for `ACTIONS_CACHE_MAX_AGE_DAYS` (30) are deleted. Both are read by compose
   from `.env`. The files are in `HOST_CACHE_DIR/actions-cache`, so the Cache panel and
   `make cache-size` count them. On macOS, a purge can take a few seconds to reach the server.
+  On Linux the files belong to root, so a dashboard purge by an autoscaler running natively as your user
+  (`make start-host`) cannot delete them and currently reports success anyway; use `make clean-cache`.
 - **Address:** the server puts `ACTIONS_CACHE_SERVER_URL` into its upload and download links. OrbStack
   resolves the default everywhere. Where the name does not resolve, a runner maps it to the host in its
   own hosts file, and `container:` jobs and container actions then use GitHub's cache. To avoid that,

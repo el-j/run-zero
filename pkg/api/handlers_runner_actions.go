@@ -240,6 +240,7 @@ func buildManualSpec(live *config.Config, payload RunnerActionPayload, repo, arc
 		MemoryMB: 4096,
 		Network:  "host",
 		CacheDir: cfg.HostCacheDir,
+		Env:      driver.ActionsCacheRunnerEnv(cfg.ActionsCacheEnabled, cfg.ActionsCacheServerURL),
 	}
 	if payload.CPUs > 0 {
 		spec.CPUs = payload.CPUs

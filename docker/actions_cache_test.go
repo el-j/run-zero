@@ -20,6 +20,11 @@ func utf16le(s string) []byte {
 	return b
 }
 
+// userString is s as a string literal in a .NET assembly: length, UTF-16, flag byte.
+func userString(s string) []byte {
+	return append(append([]byte{byte(2*len(s) + 1)}, utf16le(s)...), 0)
+}
+
 // cacheRig is a fake runner directory plus stubs for the commands the setup calls.
 type cacheRig struct {
 	dir, bin, worker, hosts string
@@ -41,7 +46,11 @@ func newCacheRig(t *testing.T, server, literal string) cacheRig {
 			t.Fatal(err)
 		}
 	}
-	write(r.worker, "\x00MZ\xff"+string(utf16le(literal))+"\x00\xfe tail")
+	var literals []byte
+	for _, l := range strings.Fields(literal) {
+		literals = append(literals, userString(l)...)
+	}
+	write(r.worker, "\x00MZ\xff"+string(literals)+"\xfe tail")
 	write(r.hosts, "127.0.0.1 localhost\n")
 	write(filepath.Join(r.bin, "sudo"), "#!/bin/bash\nexec \"$@\"\n")
 	write(filepath.Join(r.bin, "docker"), "#!/bin/bash\nprintf '[%s]' \"$@\"\n")
@@ -74,10 +83,10 @@ func (r cacheRig) patched(t *testing.T) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(data, []byte("\x00MZ\xff")) || !bytes.HasSuffix(data, []byte("\x00\xfe tail")) {
+	if !bytes.HasPrefix(data, []byte("\x00MZ\xff")) || !bytes.HasSuffix(data, []byte("\xfe tail")) {
 		t.Fatalf("bytes around the variable name changed: %q", data)
 	}
-	return bytes.Contains(data, utf16le("ACTIONS_RESULTS_ORL"))
+	return bytes.Contains(data, userString("ACTIONS_RESULTS_ORL"))
 }
 
 const cacheURL = "http://cache.lan:49508"
@@ -130,6 +139,8 @@ func TestActionsCacheScript_FallsBackToStockRunner(t *testing.T) {
 		"down after patched run":  {"down", cacheURL, "ACTIONS_RESULTS_ORL"},
 		"disabled after patch":    {"direct", "", "ACTIONS_RESULTS_ORL"},
 		"runner without the name": {"direct", cacheURL, "SOMETHING_ELSE"},
+		"only a longer name":      {"direct", cacheURL, "ACTIONS_RESULTS_URL_V2"},
+		"name occurs twice":       {"direct", cacheURL, "ACTIONS_RESULTS_URL ACTIONS_RESULTS_URL"},
 	} {
 		r := newCacheRig(t, tc.server, tc.literal)
 		out := r.run(t, tc.url, `echo "URL=$ACTIONS_RESULTS_URL"; command -v docker`)
@@ -139,6 +150,48 @@ func TestActionsCacheScript_FallsBackToStockRunner(t *testing.T) {
 		if tc.url != "" && !strings.Contains(out, "GitHub's cache") {
 			t.Errorf("%s: fallback is silent:\n%s", name, out)
 		}
+	}
+}
+
+func TestActionsCacheScript_LeavesLongerNamesAlone(t *testing.T) {
+	r := newCacheRig(t, "direct", "ACTIONS_RESULTS_URL_V2 ACTIONS_RESULTS_URL X_ACTIONS_RESULTS_URL")
+	r.run(t, cacheURL, "")
+	data, err := os.ReadFile(r.worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.patched(t) || !bytes.Contains(data, userString("ACTIONS_RESULTS_URL_V2")) || !bytes.Contains(data, userString("X_ACTIONS_RESULTS_URL")) {
+		t.Errorf("want only the exact name replaced, got %q", data)
+	}
+}
+
+// A worker that stays patched gets no address from GitHub, so the script has to say
+// so and supply GitHub's address, whether or not the cache server is up.
+func TestActionsCacheScript_FailedRestoreUsesGitHub(t *testing.T) {
+	const github = "https://results-receiver.actions.githubusercontent.com/"
+	for name, url := range map[string]string{"enabled": cacheURL, "disabled": ""} {
+		r := newCacheRig(t, "direct", "ACTIONS_RESULTS_ORL")
+		// The new worker cannot be written: its temporary name is taken by a directory.
+		if err := os.Mkdir(r.worker+".runzero", 0o755); err != nil {
+			t.Fatal(err)
+		}
+		out := r.run(t, url, `echo "URL=$ACTIONS_RESULTS_URL"; ACTIONS_RESULTS_ORL=https://job.example/ docker exec -e ACTIONS_RESULTS_ORL id`)
+		for _, want := range []string{"could not be restored", "URL=" + github + "\n", "[-e][ACTIONS_RESULTS_URL=https://job.example/][id]"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("%s: output lacks %q:\n%s", name, want, out)
+			}
+		}
+	}
+}
+
+// Without the docker wrapper container jobs would lose the address, so no patch then.
+func TestActionsCacheScript_NoWrapperNoPatch(t *testing.T) {
+	r := newCacheRig(t, "direct", "ACTIONS_RESULTS_URL")
+	if err := os.WriteFile(filepath.Join(r.dir, ".runzero-bin"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := r.run(t, cacheURL, `echo "URL=$ACTIONS_RESULTS_URL"`); r.patched(t) || !strings.Contains(out, "URL=\n") || !strings.Contains(out, "GitHub's cache") {
+		t.Errorf("not a stock runner (patched=%v):\n%s", r.patched(t), out)
 	}
 }
 
@@ -165,7 +218,7 @@ func TestCompose_ActionsCacheIsPinnedOptionalAndVerifiesTokens(t *testing.T) {
 		t.Fatal("no actions-cache service")
 	}
 	svc, _, _ = strings.Cut(svc, "\n  # =====")
-	for _, want := range []string{"github-actions-cache-server:10.1.0@sha256:", "profiles:\n      - actions-cache\n", "}/actions-cache:/data/storage", "CACHE_MAX_SIZE_BYTES=", "CACHE_CLEANUP_OLDER_THAN_DAYS="} {
+	for _, want := range []string{"github-actions-cache-server:10.1.0@sha256:", "profiles:\n      - actions-cache\n", "}/actions-cache:/data/storage", `"${ACTIONS_CACHE_PUBLISH_ADDR:-127.0.0.1}:49508:3000"`, "mem_limit: ", "CACHE_MAX_SIZE_BYTES=", "CACHE_CLEANUP_OLDER_THAN_DAYS="} {
 		if !strings.Contains(svc, want) {
 			t.Errorf("actions-cache service lacks %q", want)
 		}
@@ -192,6 +245,9 @@ func TestMake_ActionsCacheProfileIsOptIn(t *testing.T) {
 		{"not a boolean", "", "ACTIONS_CACHE_ENABLED=maybe\n", false},
 		{"on in .env", "", "CACHE_ENABLED=false\nACTIONS_CACHE_ENABLED=\"True\"\n", true},
 		{"environment wins", "ACTIONS_CACHE_ENABLED=off", "ACTIONS_CACHE_ENABLED=true\n", false},
+		{"on with a comment", "", "ACTIONS_CACHE_ENABLED=true # try it\n", true},
+		{"quoted with a comment", "", "ACTIONS_CACHE_ENABLED=\"true\"   # try it\n", true},
+		{"off with a comment", "", "ACTIONS_CACHE_ENABLED=false # not true\n", false},
 		{"on in the environment", "ACTIONS_CACHE_ENABLED=1", "", true},
 	} {
 		dir := t.TempDir()

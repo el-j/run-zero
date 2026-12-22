@@ -59,6 +59,15 @@ func TestVMRunnersSetUpActionsCacheBeforeConfig(t *testing.T) {
 	}
 }
 
+func TestActionsCacheRunnerEnv(t *testing.T) {
+	if env := ActionsCacheRunnerEnv(false, testCacheURL); env != nil {
+		t.Errorf("disabled: env = %v", env)
+	}
+	if env := ActionsCacheRunnerEnv(true, testCacheURL); len(env) != 1 || env[ActionsCacheEnv] != testCacheURL {
+		t.Errorf("enabled: env = %v", env)
+	}
+}
+
 func TestWindowsRunnerSetsUpActionsCacheOnlyWhenEnabled(t *testing.T) {
 	spec := vmSpec()
 	if s := winGuestScript(spec, "vm-1"); strings.Contains(s, "ACTIONS_RESULTS_URL") {
@@ -66,6 +75,11 @@ func TestWindowsRunnerSetsUpActionsCacheOnlyWhenEnabled(t *testing.T) {
 	}
 	spec.Env = map[string]string{ActionsCacheEnv: testCacheURL}
 	s := winGuestScript(spec, "vm-1")
+	// Exactly one match, and never a half-written worker.
+	count, temp, move := strings.Index(s, ".Count -ne 1"), strings.Index(s, "WriteAllBytes($rzDll + '.runzero'"), strings.Index(s, "Move-Item -Force")
+	if count < 0 || temp < count || move < temp {
+		t.Errorf("want count < temporary file < move, got %d, %d, %d:\n%s", count, temp, move, s)
+	}
 	cd, patch, config := strings.Index(s, `Set-Location C:\actions-runner`), strings.Index(s, "$env:ACTIONS_RESULTS_URL"), strings.Index(s, `.\config.cmd`)
 	if cd < 0 || patch < cd || config < patch {
 		t.Errorf("want cd < setup < config, got %d, %d, %d:\n%s", cd, patch, config, s)

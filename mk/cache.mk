@@ -38,8 +38,9 @@ endef
 # Checks the server from the host and from a plain container, there also at the address
 # runners are given (API_BASE_URL).
 define smoke_actions_cache
-@url="$$(docker compose --profile actions-cache config 2>/dev/null | sed -n 's/^ *API_BASE_URL: *//p' | tr -d '"')"; fail=0; \
-	if curl -fsS http://localhost:49508/health >/dev/null; then echo "  ✓ Actions cache (host): http://localhost:49508/health"; else echo "  ✗ Actions cache host endpoint unavailable"; fail=1; fi; \
+@host="$$(docker compose --profile actions-cache port actions-cache 3000 2>/dev/null)"; host="http://$${host:-localhost:49508}/health"; \
+	url="$$(docker compose --profile actions-cache config 2>/dev/null | sed -n 's/^ *API_BASE_URL: *//p' | tr -d '"')"; fail=0; \
+	if curl -fsS "$$host" >/dev/null; then echo "  ✓ Actions cache (host): $$host"; else echo "  ✗ Actions cache host endpoint unavailable"; fail=1; fi; \
 	for u in http://actions-cache:3000 "$$url"; do \
 		if docker run --rm --network runner-network curlimages/curl:8.10.1 -fsS "$$u/health" >/dev/null; then echo "  ✓ Actions cache (runner-network): $$u/health"; else echo "  ✗ Actions cache not reachable from runner-network at $$u"; fail=1; fi; \
 	done; [ $$fail -eq 0 ]
