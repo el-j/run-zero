@@ -23,4 +23,8 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # devpi-init is a one-shot "create the serverdir + default root/pypi mirror index if it
 # doesn't already exist" step; re-running it against an already-initialized --serverdir is a
 # no-op error we deliberately ignore so container restarts don't fail.
-ENTRYPOINT ["sh", "-c", "devpi-init --serverdir /data 2>/dev/null; exec devpi-server --serverdir /data --host 0.0.0.0 --port 3141"]
+#
+# --request-timeout: before serving any package, devpi fetches PyPI's full project list
+# (~48 MB, around 5s or more). Whenever that exceeds devpi's default 5s limit and no list is
+# cached, lookups return 404 "project does not exist" while /+api still reports healthy.
+ENTRYPOINT ["sh", "-c", "devpi-init --serverdir /data 2>/dev/null; exec devpi-server --serverdir /data --host 0.0.0.0 --port 3141 --request-timeout 30"]
