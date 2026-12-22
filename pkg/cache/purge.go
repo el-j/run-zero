@@ -1,10 +1,31 @@
 package cache
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+// ActionsCacheDir is the storage directory of the actions/cache server, below the
+// host cache directory.
+const ActionsCacheDir = "actions-cache"
+
+// removeCategory deletes one cache category. The actions/cache server has its
+// directory bind-mounted, so only the contents go; the server drops the entries
+// whose files are missing.
+func removeCategory(hostCacheDir, category string) error {
+	target := filepath.Join(hostCacheDir, category)
+	if category != ActionsCacheDir {
+		return os.RemoveAll(target)
+	}
+	entries, _ := os.ReadDir(target) // not created yet: nothing to remove
+	var errs []error
+	for _, e := range entries {
+		errs = append(errs, os.RemoveAll(filepath.Join(target, e.Name())))
+	}
+	return errors.Join(errs...)
+}
 
 // Purge removes cached files based on category, repo scope, or entire host cache directory.
 func Purge(hostCacheDir string, category, repo string, all bool) error {
@@ -19,14 +40,13 @@ func Purge(hostCacheDir string, category, repo string, all bool) error {
 			return err
 		}
 		for _, e := range entries {
-			_ = os.RemoveAll(filepath.Join(hostCacheDir, e.Name()))
+			_ = removeCategory(hostCacheDir, e.Name())
 		}
 		return nil
 	}
 
 	if category != "" {
-		target := filepath.Join(hostCacheDir, category)
-		return os.RemoveAll(target)
+		return removeCategory(hostCacheDir, category)
 	}
 
 	if repo != "" {

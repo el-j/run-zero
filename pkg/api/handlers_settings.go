@@ -33,6 +33,7 @@ type SettingsPayload struct {
 	DiscoveryInterval      *int    `json:"discovery_interval,omitempty"`
 	ProxiesEnabled         *bool   `json:"proxies_enabled,omitempty"`
 	CacheEnabled           *bool   `json:"cache_enabled,omitempty"`
+	ActionsCacheEnabled    *bool   `json:"actions_cache_enabled,omitempty"`
 	HostCacheDir           *string `json:"host_cache_dir,omitempty"`
 	NativeArchOverride     *string `json:"native_arch_override,omitempty"`
 	RunnerMode             *string `json:"runner_mode,omitempty"`
@@ -67,6 +68,7 @@ func handleSettings(live *config.Config, st *state.State) http.HandlerFunc {
 				"discovery_interval":       cfg.DiscoveryInterval,
 				"proxies_enabled":          cfg.ProxiesEnabled,
 				"cache_enabled":            cfg.CacheEnabled,
+				"actions_cache_enabled":    cfg.ActionsCacheEnabled,
 				"host_cache_dir":           cfg.HostCacheDir,
 				"native_arch_override":     cfg.NativeArchOverride,
 				"runner_mode":              cfg.RunnerMode,

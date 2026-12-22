@@ -182,6 +182,7 @@ model SystemSettings {
   discovery_interval?: int32;
   proxies_enabled?: boolean;
   cache_enabled?: boolean;
+  actions_cache_enabled?: boolean;
   host_cache_dir?: string;
   native_arch_override?: string;
   runner_mode?: "auto" | "zero" | "github";

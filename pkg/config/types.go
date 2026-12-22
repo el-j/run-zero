@@ -2,20 +2,24 @@ package config
 
 // Config holds the validated configuration for the RunZero daemon engine.
 type Config struct {
-	AccessToken                   string
-	Owner                         string
-	Org                           string
-	ReposConfig                   string
-	AutoDiscover                  bool
-	ActiveDays                    int
-	DiscoveryInterval             int
-	RunnerBackend                 string
-	AutoRouteVM                   bool
-	VMTriggerLabels               []string
-	RunnerArch                    string
-	ProxiesEnabled                bool
-	CacheEnabled                  bool
-	HostCacheDir                  string
+	AccessToken       string
+	Owner             string
+	Org               string
+	ReposConfig       string
+	AutoDiscover      bool
+	ActiveDays        int
+	DiscoveryInterval int
+	RunnerBackend     string
+	AutoRouteVM       bool
+	VMTriggerLabels   []string
+	RunnerArch        string
+	ProxiesEnabled    bool
+	CacheEnabled      bool
+	HostCacheDir      string
+	// ActionsCacheEnabled points runners at the local actions/cache server (default: CacheEnabled).
+	ActionsCacheEnabled bool
+	// ActionsCacheServerURL is the server's address as runners reach it, without a trailing slash.
+	ActionsCacheServerURL         string
 	MinRunners                    int
 	MaxRunners                    int
 	MaxRunnersMacOS               int

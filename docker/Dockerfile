@@ -103,6 +103,7 @@ RUN case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
 WORKDIR /home/runner/actions-runner
 
 COPY start.sh start.sh
+COPY --chown=runner:runner actions-cache.sh actions-cache.sh
 RUN chmod +x start.sh && chown runner:runner start.sh
 
 USER runner

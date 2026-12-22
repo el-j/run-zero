@@ -1,6 +1,6 @@
 # Shell scripts, .env wizard and git hooks
 
-SHELL_SCRIPTS := docker/start.sh docker/provision-toolchain.sh scripts/setup_env.sh \
+SHELL_SCRIPTS := docker/start.sh docker/actions-cache.sh docker/provision-toolchain.sh scripts/setup_env.sh \
 	scripts/pre-commit.sh scripts/pre-push.sh scripts/bridge_supervisor.sh
 
 ##@ Scripts, env & git hooks

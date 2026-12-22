@@ -46,7 +46,7 @@ run-zero assumes both of these; neither has been verified. Record the answers wi
 
 ## Cache check (Task 8 input)
 
-On the spike runner, before `./run.sh`, set `ACTIONS_RESULTS_URL` / `ACTIONS_CACHE_URL` to a local cache server (candidate: an open-source `actions/cache`-compatible server) in the runner's `.env` file and run a workflow with `actions/cache@v4` twice. Record whether the second run reports a cache hit from the local server and whether the runner honoured the override.
+Setting `ACTIONS_RESULTS_URL` in the runner's `.env` does not work: the runner overwrites it. See `2026-12-22-actions-cache-server.md` for how run-zero does it and for the check to run on a real job.
 
 ## Decision
 

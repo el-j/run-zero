@@ -1,0 +1,176 @@
+package docker_test
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/el-j/run-zero/docker"
+)
+
+// utf16le encodes an ASCII string the way .NET stores string literals.
+func utf16le(s string) []byte {
+	var b []byte
+	for i := 0; i < len(s); i++ {
+		b = append(b, s[i], 0)
+	}
+	return b
+}
+
+// cacheRig is a fake runner directory plus stubs for the commands the setup calls.
+type cacheRig struct {
+	dir, bin, worker, hosts string
+}
+
+// newCacheRig stubs curl so that the server answers directly ("direct"), only
+// through an address given with --resolve ("mapped"), or not at all ("down").
+func newCacheRig(t *testing.T, server, literal string) cacheRig {
+	t.Helper()
+	root := t.TempDir()
+	r := cacheRig{dir: filepath.Join(root, "runner"), bin: filepath.Join(root, "bin"), hosts: filepath.Join(root, "hosts")}
+	r.worker = filepath.Join(r.dir, "bin", "Runner.Worker.dll")
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(r.worker, "\x00MZ\xff"+string(utf16le(literal))+"\x00\xfe tail")
+	write(r.hosts, "127.0.0.1 localhost\n")
+	write(filepath.Join(r.bin, "sudo"), "#!/bin/bash\nexec \"$@\"\n")
+	write(filepath.Join(r.bin, "docker"), "#!/bin/bash\nprintf '[%s]' \"$@\"\n")
+	// Once the hosts file maps the name, a direct request works too.
+	write(filepath.Join(r.bin, "curl"), `#!/bin/bash
+case "`+server+`" in
+  direct) echo healthy ;;
+  mapped) if [[ "$*" == *"--resolve cache.lan:49508:"* ]] || grep -q 'cache.lan' "$RUNZERO_HOSTS_FILE"; then echo healthy; else exit 6; fi ;;
+  *) exit 7 ;;
+esac
+`)
+	return r
+}
+
+// run sources the script, sets up the cache and then runs more bash.
+func (r cacheRig) run(t *testing.T, url, after string) string {
+	t.Helper()
+	cmd := exec.Command("bash", "-c", docker.ActionsCacheScript+"\nset -e\nrunzero_use_actions_cache "+r.dir+" || true\n"+after)
+	cmd.Env = append(os.Environ(), "PATH="+r.bin+":"+os.Getenv("PATH"), "RUNZERO_ACTIONS_CACHE_URL="+url, "RUNZERO_HOSTS_FILE="+r.hosts, "ACTIONS_RESULTS_URL=")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("script failed: %v\n%s", err, out)
+	}
+	return string(out)
+}
+
+func (r cacheRig) patched(t *testing.T) bool {
+	t.Helper()
+	data, err := os.ReadFile(r.worker)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.HasPrefix(data, []byte("\x00MZ\xff")) || !bytes.HasSuffix(data, []byte("\x00\xfe tail")) {
+		t.Fatalf("bytes around the variable name changed: %q", data)
+	}
+	return bytes.Contains(data, utf16le("ACTIONS_RESULTS_ORL"))
+}
+
+const cacheURL = "http://cache.lan:49508"
+
+func TestActionsCacheScript_PointsRunnerAtServer(t *testing.T) {
+	r := newCacheRig(t, "direct", "ACTIONS_RESULTS_URL")
+	out := r.run(t, cacheURL, `echo "URL=$ACTIONS_RESULTS_URL"`)
+	// @actions/cache concatenates the service path, so the slash is required.
+	if !strings.Contains(out, "URL="+cacheURL+"/\n") || !r.patched(t) {
+		t.Errorf("runner not pointed at the cache (patched=%v):\n%s", r.patched(t), out)
+	}
+}
+
+// Jobs in containers get only variables the runner names on the docker command
+// line; without the wrapper ACTIONS_RESULTS_URL would be missing there and
+// artifact uploads would fail.
+func TestActionsCacheScript_DockerWrapper(t *testing.T) {
+	call := `ACTIONS_RESULTS_ORL=https://github.example/ docker exec -e ACTIONS_RESULTS_ORL -e 'ACTIONS_RESULTS_ORL=https://github.example/' -e "A=b c" id sh -c 'echo ACTIONS_RESULTS_ORL here'`
+	for server, want := range map[string]string{"direct": cacheURL + "/", "mapped": "https://github.example/"} {
+		out := newCacheRig(t, server, "ACTIONS_RESULTS_URL").run(t, cacheURL, call)
+		wantArgs := "[exec][-e][ACTIONS_RESULTS_URL=" + want + "][-e][ACTIONS_RESULTS_URL=" + want + "][-e][A=b c][id][sh][-c][echo ACTIONS_RESULTS_ORL here]"
+		if !strings.Contains(out, wantArgs) {
+			t.Errorf("%s: want %s\ngot %s", server, wantArgs, out)
+		}
+	}
+}
+
+func TestActionsCacheScript_MapsUnresolvableHost(t *testing.T) {
+	r := newCacheRig(t, "mapped", "ACTIONS_RESULTS_URL")
+	r.run(t, cacheURL, "")
+	r.run(t, cacheURL, "") // a second start must not add a second line
+	hosts, err := os.ReadFile(r.hosts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "127.0.0.1 cache.lan # runzero-actions-cache\n127.0.0.1 localhost\n"; string(hosts) != want {
+		t.Errorf("hosts = %q, want %q", hosts, want)
+	}
+	if !r.patched(t) {
+		t.Error("runner not patched")
+	}
+}
+
+// Without a usable server the runner must behave like a stock one, also when an
+// earlier start of the same container patched it.
+func TestActionsCacheScript_FallsBackToStockRunner(t *testing.T) {
+	for name, tc := range map[string]struct{ server, url, literal string }{
+		"server down":             {"down", cacheURL, "ACTIONS_RESULTS_URL"},
+		"disabled":                {"direct", "", "ACTIONS_RESULTS_URL"},
+		"down after patched run":  {"down", cacheURL, "ACTIONS_RESULTS_ORL"},
+		"disabled after patch":    {"direct", "", "ACTIONS_RESULTS_ORL"},
+		"runner without the name": {"direct", cacheURL, "SOMETHING_ELSE"},
+	} {
+		r := newCacheRig(t, tc.server, tc.literal)
+		out := r.run(t, tc.url, `echo "URL=$ACTIONS_RESULTS_URL"; command -v docker`)
+		if r.patched(t) || !strings.Contains(out, "URL=\n") || !strings.Contains(out, r.bin+"/docker") {
+			t.Errorf("%s: not a stock runner (patched=%v):\n%s", name, r.patched(t), out)
+		}
+		if tc.url != "" && !strings.Contains(out, "GitHub's cache") {
+			t.Errorf("%s: fallback is silent:\n%s", name, out)
+		}
+	}
+}
+
+// config.sh records PATH for the runner, so the setup has to come first.
+func TestStartScript_SetsUpActionsCacheBeforeConfig(t *testing.T) {
+	script, err := os.ReadFile("start.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup, config := bytes.Index(script, []byte("runzero_use_actions_cache .")), bytes.Index(script, []byte("./config.sh \"${CONFIG_ARGS[@]}\""))
+	if setup < 0 || config < setup {
+		t.Errorf("setup at %d, config.sh at %d", setup, config)
+	}
+}
+
+// The server must verify job tokens: they carry the repository that scopes keys.
+func TestCompose_ActionsCacheIsPinnedOptionalAndVerifiesTokens(t *testing.T) {
+	data, err := os.ReadFile("../docker-compose.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, svc, found := strings.Cut(string(data), "\n  actions-cache:\n")
+	if !found {
+		t.Fatal("no actions-cache service")
+	}
+	svc, _, _ = strings.Cut(svc, "\n  # =====")
+	for _, want := range []string{"github-actions-cache-server:10.1.0@sha256:", "profiles:\n      - actions-cache\n", "}/actions-cache:/data/storage", "CACHE_MAX_SIZE_BYTES=", "CACHE_CLEANUP_OLDER_THAN_DAYS="} {
+		if !strings.Contains(svc, want) {
+			t.Errorf("actions-cache service lacks %q", want)
+		}
+	}
+	if strings.Contains(svc, "SKIP_TOKEN_VALIDATION") {
+		t.Error("token validation must stay on")
+	}
+}

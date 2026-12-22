@@ -5,6 +5,14 @@ AUTOSCALER_PID_FILE := .autoscaler.pid
 AUTOSCALER_LOG_FILE := .autoscaler.log
 BRIDGE_LOG_FILE := .bridge.log
 
+# ACTIONS_CACHE_ENABLED, else CACHE_ENABLED, from the environment or .env (default: on).
+# Settings saved in the dashboard are not visible here.
+dotenv_value = $(or $($(1)),$(shell sed -n 's/^$(1)=//p' .env 2>/dev/null | tail -1))
+actions_cache_setting := $(or $(call dotenv_value,ACTIONS_CACHE_ENABLED),$(call dotenv_value,CACHE_ENABLED),true)
+ACTIONS_CACHE_ON := $(shell printf '%s' '$(subst ',,$(actions_cache_setting))' | tr -d '" \r' | grep -Eiqx 'false|0|no|off' || echo 1)
+# Compose flags for commands that start services; commands that stop them always name the profile.
+COMPOSE_CACHE_PROFILE := $(if $(ACTIONS_CACHE_ON),--profile actions-cache)
+
 # Baked into the autoscaler image so it can tell when the bridge runs other code (#72).
 export RUNZERO_GIT_SHA := $(shell git rev-parse --short=12 HEAD 2>/dev/null)
 

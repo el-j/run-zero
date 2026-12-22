@@ -21,6 +21,7 @@ const full = {
   poll_interval: 20,
   discovery_interval: 600,
   cache_enabled: true,
+  actions_cache_enabled: true,
   proxies_enabled: true,
   host_cache_dir: "/c",
 };

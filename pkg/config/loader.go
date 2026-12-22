@@ -12,6 +12,7 @@ type runnerOptions struct {
 	arch               string
 	proxies            bool
 	cache              bool
+	actionsCache       bool
 	hostCache          string
 	minRunners         int
 	maxRunners         int
@@ -43,6 +44,10 @@ func loadRunnerOptions(env EnvLookup) (*runnerOptions, error) {
 		return nil, err
 	}
 	cache, err := parseBool(env, "CACHE_ENABLED", true)
+	if err != nil {
+		return nil, err
+	}
+	actionsCache, err := parseBool(env, "ACTIONS_CACHE_ENABLED", cache)
 	if err != nil {
 		return nil, err
 	}
@@ -89,6 +94,7 @@ func loadRunnerOptions(env EnvLookup) (*runnerOptions, error) {
 		arch:               arch,
 		proxies:            proxies,
 		cache:              cache,
+		actionsCache:       actionsCache,
 		hostCache:          strings.TrimSpace(hostCache),
 		minRunners:         minRunners,
 		maxRunners:         maxRunners,

@@ -222,6 +222,7 @@ job outright.
    - [Docker Registry Mirror](https://docs.docker.com/docker-hub/mirror/) (`:49502`) for Docker Hub pull-through caching.
    - [devpi](https://devpi.net/) (`:49507`) for pip/uv PyPI pull-through caching.
    - [kellnr](https://kellnr.io/) (`:49506`) for Cargo/crates.io pull-through caching.
+   - [GitHub Actions cache server](https://gha-cache-server.falcondev.io/) (`:49508`) for `actions/cache`, `setup-*` caches and BuildKit `type=gha`, see [Local Actions cache](#local-actions-cache).
    - Per-VM local disk caches (`~/.npm`, `~/.cache/pip`, `~/go/pkg`, `~/.cargo/registry`, etc.) are real
      even for the OrbStack VM engine, bind-mounted from host storage via OrbStack's automatic `/mnt/mac`
      filesystem share -- see "OrbStack VM Local Disk Caching" below.
@@ -313,7 +314,7 @@ support endpoints.
 │   ├── index.html                         #    Compiled Hero Landing Page
 │   ├── docs/index.html                    #    Compiled Dedicated Documentation Page
 │   └── versions/index.html                #    Compiled Release Version Archive Page
-├── docker-compose.yml                     # 🚀 Orchestration (apt-cacher + Verdaccio + Athens + Docker Mirror + devpi + kellnr)
+├── docker-compose.yml                     # 🚀 Orchestration (apt-cacher + Verdaccio + Athens + Docker Mirror + devpi + kellnr + Actions cache)
 ├── Makefile                               # 🛠️ Unified management commands
 ├── .env.example                           # ⚙️ Configuration template
 ├── CONTRIBUTING.md                        # 🤝 Contributor guidelines & Git-Flow guide
@@ -428,6 +429,7 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `make install-hooks` | Install pre-commit and pre-push guards into `.git/hooks/` |
 | `make website-dev` / `make website-build` | Astro docs dev server / build and sync to `docs/` |
 | `make cache-smoke` / `make cache-size` / `make info` | Validate proxies / cache disk usage / total disk usage |
+| `make cache-e2e` | Save and restore through the pinned Actions cache server in a throwaway container |
 | `make clean-caches` / `make clean-all` | Clear all caches / full reset |
 | `make help` | Show all available Makefile commands |
 
@@ -448,6 +450,8 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `RUNNER_ARCH` | Runner architectures to spawn (`arm64`, `amd64`, or `both`) | `both` |
 | `PROXIES_ENABLED` | Enable apt-cacher, Verdaccio & Athens proxy registries for runners | `true` |
 | `CACHE_ENABLED` | Enable persistent package/tool caching across runners | `true` |
+| `ACTIONS_CACHE_ENABLED` | Point runners at the local `actions/cache` server (see [Local Actions cache](#local-actions-cache)); unset = same as `CACHE_ENABLED` | `true` |
+| `ACTIONS_CACHE_SERVER_URL` | Address of that server as runners and job containers reach it: `http(s)://host[:port]`, no path | `http://host.orb.internal:49508` |
 | `MIN_RUNNERS` | Warm standby pool: idle runners kept ready after queued jobs are served (org scope in ORG mode, else round-robin across tracked repos by priority; capped by `MAX_RUNNERS`; exempt from idle reaping, but an idle one gives way to a waiting job it cannot serve) | `0` |
 | `MAX_RUNNERS` | Maximum concurrent runner instances | `4` |
 | `MAX_RUNNERS_MACOS` | Maximum concurrent macOS VM runners (hard-capped at 2 per Apple Virtualization framework limit) | `2` |
@@ -487,6 +491,39 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `WSL_DISTRO_BASE` | WSL2 distro that runs jobs when no `WSL_BASE_TARBALL` is set (needs a `runner` user with passwordless sudo) | `Ubuntu-24.04` |
 | `WSL_BASE_TARBALL` | Root filesystem tarball imported as a fresh WSL2 distro per job (recommended; distros are unregistered after the job) | *None* |
 | `WSL_RUNNER_DIR` | Where per-job WSL2 distros are installed | `<state dir>/wsl` |
+
+---
+
+## ⚡ Local Actions cache
+
+Jobs run by run-zero read and write `actions/cache`, the `setup-*` caches and BuildKit's `type=gha`
+cache on your machine instead of GitHub's. Workflows stay as they are, and jobs on GitHub's own
+runners keep GitHub's cache. The [spike notes](docs/superpowers/spikes/2026-12-22-actions-cache-server.md)
+list what was checked and what was not.
+
+- **Server:** the `actions-cache` compose service, started by `make start` unless `ACTIONS_CACHE_ENABLED`
+  (default: `CACHE_ENABLED`) is false in `.env`. For a bare `docker compose up`, set
+  `COMPOSE_PROFILES=actions-cache`. The dashboard switch applies to new runners only; it does not
+  start or stop the server.
+- **Runners are patched.** The stock runner overwrites the cache address for every job, so run-zero
+  changes one variable name in the runner's `Runner.Worker.dll` when a runner starts. GitHub does not
+  support this. If the server does not answer or a runner version cannot be patched, the runner stays
+  stock and uses GitHub's cache; its log says so.
+- **While a runner is alive it depends on the server**, which also forwards artifact requests to GitHub.
+  If the server goes down in the middle of a job, cache and artifact steps of that job can fail.
+- **Isolation:** entries are scoped to the repository and branches in the job's signed token.
+- **Eviction:** least recently used entries go once the total exceeds `ACTIONS_CACHE_MAX_SIZE_BYTES`
+  (20 GiB); entries unused for `ACTIONS_CACHE_MAX_AGE_DAYS` (30) are deleted. Both are read by compose
+  from `.env`. The files are in `HOST_CACHE_DIR/actions-cache`, so the Cache panel and
+  `make cache-size` count them. On macOS, a purge can take a few seconds to reach the server.
+- **Address:** the server puts `ACTIONS_CACHE_SERVER_URL` into its upload and download links. OrbStack
+  resolves the default everywhere. Where the name does not resolve, a runner maps it to the host in its
+  own hosts file, and `container:` jobs and container actions then use GitHub's cache. To avoid that,
+  set an address that resolves in every container.
+
+`make cache-smoke` checks that the server is reachable, and `make cache-e2e` saves and restores through
+it. To check a real job, run the [canary workflow](examples/workflows/runzero-cache-canary.yml) twice:
+the second run should print `actions_cache_hit=true`.
 
 ---
 

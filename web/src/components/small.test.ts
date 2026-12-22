@@ -42,6 +42,7 @@ describe("CachePanelComponent", () => {
     const c = el();
     new CachePanelComponent(c).render();
     expect(c.textContent).toContain("hostedtoolcache");
+    expect(c.querySelector('[data-purge-category="actions-cache"]')).not.toBeNull();
     expect(c.textContent).toContain("0 MB");
   });
 

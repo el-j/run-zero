@@ -12,7 +12,7 @@ let routingBaseline: SystemSettings | null = null;
  * Loads the settings into the form inputs and opens the settings dialog.
  */
 export async function openSettingsModal() {
-  const { settingsModal, inputMaxRunners, inputMinRunners, inputRunnerCpus, inputRunnerMemory, selectRunnerBackend, selectRunnerArch, checkboxAutoRouteVm, selectNativeOverride, inputPollInterval, inputDiscoveryInterval, checkboxCacheEnabled, checkboxProxiesEnabled, inputCacheDir } = dom;
+  const { settingsModal, inputMaxRunners, inputMinRunners, inputRunnerCpus, inputRunnerMemory, selectRunnerBackend, selectRunnerArch, checkboxAutoRouteVm, selectNativeOverride, inputPollInterval, inputDiscoveryInterval, checkboxCacheEnabled, checkboxActionsCacheEnabled, checkboxProxiesEnabled, inputCacheDir } = dom;
   if (!settingsModal) return;
   showToast("Loading configuration...");
   setSettingsError();
@@ -33,6 +33,7 @@ export async function openSettingsModal() {
     if (inputPollInterval) inputPollInterval.value = String(s.poll_interval ?? 10);
     if (inputDiscoveryInterval) inputDiscoveryInterval.value = String(s.discovery_interval ?? 300);
     if (checkboxCacheEnabled) checkboxCacheEnabled.checked = Boolean(s.cache_enabled);
+    if (checkboxActionsCacheEnabled) checkboxActionsCacheEnabled.checked = Boolean(s.actions_cache_enabled);
     if (checkboxProxiesEnabled) checkboxProxiesEnabled.checked = Boolean(s.proxies_enabled);
     if (inputCacheDir) inputCacheDir.value = s.host_cache_dir || "";
     fillRoutingControls(s);
@@ -93,7 +94,7 @@ function fillRoutingControls(s: SystemSettings) {
  * Submits the settings form to the API, then refreshes settings and fleet state.
  */
 export async function saveSettings() {
-  const { settingsModal, inputMaxRunners, inputMinRunners, inputRunnerCpus, inputRunnerMemory, selectRunnerBackend, selectRunnerArch, checkboxAutoRouteVm, selectNativeOverride, inputPollInterval, inputDiscoveryInterval, checkboxCacheEnabled, checkboxProxiesEnabled, inputCacheDir } = dom;
+  const { settingsModal, inputMaxRunners, inputMinRunners, inputRunnerCpus, inputRunnerMemory, selectRunnerBackend, selectRunnerArch, checkboxAutoRouteVm, selectNativeOverride, inputPollInterval, inputDiscoveryInterval, checkboxCacheEnabled, checkboxActionsCacheEnabled, checkboxProxiesEnabled, inputCacheDir } = dom;
   if (!settingsModal) return;
   if (!inputMaxRunners || !inputMinRunners) return;
 
@@ -111,6 +112,7 @@ export async function saveSettings() {
       ? parseInt(inputDiscoveryInterval.value, 10)
       : undefined,
     cache_enabled: checkboxCacheEnabled ? checkboxCacheEnabled.checked : undefined,
+    actions_cache_enabled: checkboxActionsCacheEnabled ? checkboxActionsCacheEnabled.checked : undefined,
     proxies_enabled: checkboxProxiesEnabled ? checkboxProxiesEnabled.checked : undefined,
     host_cache_dir: inputCacheDir ? inputCacheDir.value.trim() : undefined,
   };

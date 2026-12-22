@@ -428,6 +428,9 @@ func (s *Scaler) runnerSpec(repo, targetArch, backend string, job *state.QueuedJ
 		Network:  "host",
 		Proxies:  cfg.ProxiesEnabled,
 	}
+	if cfg.ActionsCacheEnabled {
+		spec.Env = map[string]string{driver.ActionsCacheEnv: cfg.ActionsCacheServerURL}
+	}
 	scope := repo + "_standby"
 	if job != nil {
 		spec.Platform = scheduling.JobPlatform(job.Labels)

@@ -48,6 +48,17 @@ The harness needs Go (`go run -tags e2e ./test/e2e/harness`; the `e2e` build tag
 keeps it out of `go test ./...`). Playwright starts it on port 49515 with the
 fake GitHub API and its scenario controls on 49599.
 
+## Actions cache server
+
+`make cache-e2e` runs [`test/e2e/actionscache`](./test/e2e/actionscache/actions_cache_test.go) against the
+cache server image pinned in `docker-compose.yml`, in a throwaway container: a second run hits, two
+repositories with the same key do not see each other's entries, and purged files become misses. It
+needs Docker, so `go test ./...` and CI skip it.
+
+It does not cover a real runner. Job tokens are unsigned and signature checks are off in the throwaway
+server. That a GitHub job reaches the server, and that its token is accepted, is only shown by running
+[`runzero-cache-canary.yml`](./examples/workflows/runzero-cache-canary.yml) twice.
+
 ## CI enforcement
 
 GitHub Actions runs E2E in the `validate-dashboard-e2e` CI job

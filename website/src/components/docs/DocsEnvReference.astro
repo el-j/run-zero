@@ -393,6 +393,30 @@
       </tr>
       <tr>
         <td>
+          <code>ACTIONS_CACHE_ENABLED</code>
+        </td>
+        <td>
+          same as <code>CACHE_ENABLED</code>
+        </td>
+        <td>
+          Point runners at the local <code>actions/cache</code> server. When it
+          does not answer, runners keep GitHub's cache.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>ACTIONS_CACHE_SERVER_URL</code>
+        </td>
+        <td>
+          <code>http://host.orb.internal:49508</code>
+        </td>
+        <td>
+          Address of that server as runners and job containers reach it: scheme,
+          host and port only.
+        </td>
+      </tr>
+      <tr>
+        <td>
           <code>DASHBOARD_ENABLED</code>
         </td>
         <td>

@@ -1,10 +1,20 @@
 package config
 
 import (
+	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/el-j/run-zero/pkg/routing"
 )
+
+// DefaultActionsCacheServerURL reaches the actions-cache compose service. OrbStack
+// resolves the name in containers, in VMs and in containers inside VMs; elsewhere the
+// runner bootstrap maps it to the host.
+const DefaultActionsCacheServerURL = "http://host.orb.internal:49508"
+
+// The URL ends up in guest scripts and hosts files: a plain host and port only.
+var actionsCacheServerURL = regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(:[0-9]+)?$`)
 
 // LoadConfig parses and validates daemon settings from an EnvLookup source.
 // Settings are validated in a fixed order, so the first invalid one is reported.
@@ -16,6 +26,7 @@ func LoadConfig(env EnvLookup) (*Config, error) {
 	for _, load := range []func(EnvLookup, *Config) error{
 		loadGitHubSettings,
 		loadRunnerSettings,
+		loadActionsCacheSettings,
 		loadIntervalSettings,
 		loadRoutingSettings,
 		loadDashboardSettings,
@@ -74,6 +85,7 @@ func loadRunnerSettings(env EnvLookup, cfg *Config) error {
 	cfg.RunnerArch = opts.arch
 	cfg.ProxiesEnabled = opts.proxies
 	cfg.CacheEnabled = opts.cache
+	cfg.ActionsCacheEnabled = opts.actionsCache
 	cfg.HostCacheDir = opts.hostCache
 	cfg.MinRunners = opts.minRunners
 	cfg.MaxRunners = opts.maxRunners
@@ -86,6 +98,17 @@ func loadRunnerSettings(env EnvLookup, cfg *Config) error {
 	cfg.RunnerMemory = opts.runnerMemory
 	cfg.RunnerSizing, err = parseChoice(env, "RUNNER_SIZING", "auto", map[string]bool{"auto": true, "unlimited": true})
 	return err
+}
+
+func loadActionsCacheSettings(env EnvLookup, cfg *Config) error {
+	cfg.ActionsCacheServerURL = strings.TrimSuffix(lookupTrimmed(env, "ACTIONS_CACHE_SERVER_URL"), "/")
+	if cfg.ActionsCacheServerURL == "" {
+		cfg.ActionsCacheServerURL = DefaultActionsCacheServerURL
+	}
+	if !actionsCacheServerURL.MatchString(cfg.ActionsCacheServerURL) {
+		return &ConfigError{Message: fmt.Sprintf("ACTIONS_CACHE_SERVER_URL='%s' must be http(s)://host[:port]", cfg.ActionsCacheServerURL)}
+	}
+	return nil
 }
 
 func loadIntervalSettings(env EnvLookup, cfg *Config) error {

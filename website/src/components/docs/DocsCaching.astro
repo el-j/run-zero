@@ -153,6 +153,29 @@ const markerExample = `- uses: actions/cache@v4
           <code>http://localhost:49506</code>
         </td>
       </tr>
+      <tr>
+        <td>
+          <strong>
+            <a
+              href="https://gha-cache-server.falcondev.io/"
+              target="_blank"
+              rel="noopener"
+            >
+              GitHub Actions Cache Server
+            </a>
+          </strong>
+        </td>
+        <td>
+          <code>actions/cache</code>, <code>setup-*</code> caches, BuildKit{" "}
+          <code>type=gha</code>
+        </td>
+        <td>
+          <code>:49508</code>
+        </td>
+        <td>
+          <code>http://localhost:49508/health</code>
+        </td>
+      </tr>
     </tbody>
   </table>
 </div>
@@ -168,6 +191,19 @@ const markerExample = `- uses: actions/cache@v4
   trusted via <code>PIP_TRUSTED_HOST</code>, which both engines set
   automatically alongside <code>PIP_INDEX_URL</code>
   wherever the index isn't reached via <code>localhost</code>.
+</p>
+
+<h2 id="local-actions-cache">Local Actions Cache</h2>
+<p>
+  Jobs run by RunZero keep <code>actions/cache</code> entries on your machine,
+  scoped to their repository, with no workflow change. Jobs on GitHub's own
+  runners are unaffected. The stock runner overwrites the cache address for
+  every job, so RunZero changes one variable name in the runner binary when a
+  runner starts, which GitHub does not support. If the server does not answer,
+  the runner stays stock and uses GitHub's cache. Turn it off with
+  <code>ACTIONS_CACHE_ENABLED=false</code>. This has not yet been confirmed in a
+  real GitHub job: run the cache canary workflow twice and look for
+  <code>actions_cache_hit=true</code>.
 </p>
 
 <h2 id="orbstack-vm-disk-caching">OrbStack VM Local Disk Caching</h2>

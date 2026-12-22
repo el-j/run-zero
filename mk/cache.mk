@@ -26,13 +26,32 @@ define clean_cache_dir
 @echo "$(GREEN)$(2) cache cleared.$(RESET)"
 endef
 
+# The actions/cache server bind-mounts $(CACHE_DIR)/actions-cache; recreate that
+# directory and restart the server after `clean-cache`, or it keeps writing to the
+# deleted one.
+define restart_actions_cache
+@if [ -n "$$(docker compose --profile actions-cache ps -q actions-cache 2>/dev/null)" ]; then \
+	mkdir -p "$(CACHE_DIR)/actions-cache" && docker compose --profile actions-cache restart actions-cache; \
+fi
+endef
+
+# Checks the server from the host and from a plain container, there also at the address
+# runners are given (API_BASE_URL).
+define smoke_actions_cache
+@url="$$(docker compose --profile actions-cache config 2>/dev/null | sed -n 's/^ *API_BASE_URL: *//p' | tr -d '"')"; fail=0; \
+	if curl -fsS http://localhost:49508/health >/dev/null; then echo "  ✓ Actions cache (host): http://localhost:49508/health"; else echo "  ✗ Actions cache host endpoint unavailable"; fail=1; fi; \
+	for u in http://actions-cache:3000 "$$url"; do \
+		if docker run --rm --network runner-network curlimages/curl:8.10.1 -fsS "$$u/health" >/dev/null; then echo "  ✓ Actions cache (runner-network): $$u/health"; else echo "  ✗ Actions cache not reachable from runner-network at $$u"; fail=1; fi; \
+	done; [ $$fail -eq 0 ]
+endef
+
 PROXY_VOLUMES := verdaccio-storage athens-storage docker-mirror-storage apt-cacher-storage devpi-storage kellnr-storage
 
 ##@ Caches & disk usage
 
 .PHONY: init-cache
 init-cache: ## Initialize host cache directories
-	@mkdir -p $(addprefix $(CACHE_DIR)/,toolcache npm yarn pnpm pip uv go-mod go-build cargo-registry)
+	@mkdir -p $(addprefix $(CACHE_DIR)/,toolcache npm yarn pnpm pip uv go-mod go-build cargo-registry actions-cache)
 
 .PHONY: info
 info: ## Show disk usage of everything run-zero manages (cache dir, volumes, images, VMs)
@@ -100,6 +119,7 @@ cache-smoke: ## Validate proxy caches are reachable from host and runner-network
 		name=$${e%%|*}; url=$${e#*|}; \
 		if docker run --rm --network runner-network curlimages/curl:8.10.1 -fsS "$$url" >/dev/null; then echo "  ✓ $$name (runner-network): $$url"; else echo "  ✗ $$name runner-network endpoint unavailable"; fail=1; fi; \
 	done; [ $$fail -eq 0 ]
+	$(if $(ACTIONS_CACHE_ON),$(smoke_actions_cache),@echo "  - Actions cache server is off (ACTIONS_CACHE_ENABLED / CACHE_ENABLED)")
 	@echo "$(CYAN)Inspecting host Docker daemon registry mirrors...$(RESET)"
 	@mirrors=$$(docker info --format '{{json .RegistryConfig.Mirrors}}' 2>/dev/null || echo '[]'); \
 		echo "  Mirrors: $$mirrors"; \
@@ -107,6 +127,10 @@ cache-smoke: ## Validate proxy caches are reachable from host and runner-network
 			echo "  ✓ Host Docker daemon mirror includes run-zero docker-mirror" || \
 			echo "  ⚠ Host Docker daemon mirror does not include run-zero docker-mirror (Docker-backend pulls may bypass cache)"
 	@echo "$(GREEN)Cache smoke test complete.$(RESET)"
+
+.PHONY: cache-e2e
+cache-e2e: ## Save and restore through the pinned actions/cache server in a throwaway container (needs Docker)
+	RUNZERO_E2E_DOCKER=1 go test -count=1 -v ./test/e2e/actionscache
 
 .PHONY: clean-caches
 clean-caches: clean-cache clean-verdaccio clean-athens clean-docker-mirror clean-apt-cacher clean-devpi clean-kellnr ## Clear EVERY cache: host cache dir + all proxy volumes (not images/VMs)
@@ -116,6 +140,7 @@ clean-caches: clean-cache clean-verdaccio clean-athens clean-docker-mirror clean
 clean-cache: ## Clear the host package/tool cache dir only (see clean-caches for everything)
 	@echo "$(YELLOW)Clearing local runner caches at $(CACHE_DIR)...$(RESET)"
 	$(call clean_cache_dir,,Runner)
+	$(restart_actions_cache)
 
 # Individual host cache subdirectories
 .PHONY: clean-npm clean-yarn clean-pnpm clean-pip clean-uv clean-go-mod clean-go-build clean-cargo-registry clean-toolcache

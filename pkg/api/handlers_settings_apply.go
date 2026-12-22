@@ -56,6 +56,7 @@ func applySettingsFields(u map[string]string, cfg *config.Config, p *SettingsPay
 	applyBool(u, "AUTO_ROUTE_VM", &cfg.AutoRouteVM, p.AutoRouteVM)
 	applyBool(u, "PROXIES_ENABLED", &cfg.ProxiesEnabled, p.ProxiesEnabled)
 	applyBool(u, "CACHE_ENABLED", &cfg.CacheEnabled, p.CacheEnabled)
+	applyBool(u, "ACTIONS_CACHE_ENABLED", &cfg.ActionsCacheEnabled, p.ActionsCacheEnabled)
 	applyString(u, "RUNNER_BACKEND", &cfg.RunnerBackend, p.RunnerBackend)
 	applyString(u, "RUNNER_ARCH", &cfg.RunnerArch, p.RunnerArch)
 	applyString(u, "NATIVE_ARCH_OVERRIDE", &cfg.NativeArchOverride, p.NativeArchOverride)

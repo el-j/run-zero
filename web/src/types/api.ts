@@ -636,6 +636,7 @@ export interface components {
             discovery_interval?: number;
             proxies_enabled?: boolean;
             cache_enabled?: boolean;
+            actions_cache_enabled?: boolean;
             host_cache_dir?: string;
             native_arch_override?: string;
             /** @enum {string} */
