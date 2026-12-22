@@ -3,6 +3,7 @@ package api
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/el-j/run-zero/pkg/cache"
@@ -53,7 +54,12 @@ func handleCachePurge(cfg *config.Config, st *state.State) http.HandlerFunc {
 		}
 
 		dir := cfg.Snapshot().HostCacheDir
-		if err := cache.Purge(dir, payload.Category, payload.Repo, payload.All); err != nil {
+		err := cache.Purge(dir, payload.Category, payload.Repo, payload.All)
+		if errors.Is(err, cache.ErrInvalidScope) {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if err != nil {
 			st.AppendLog("[Go Engine] ⚠️ Cache purge failed: " + label + ": " + err.Error())
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return

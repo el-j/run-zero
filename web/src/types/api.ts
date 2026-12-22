@@ -343,6 +343,7 @@ export interface components {
         };
         /** @description Cache purge request */
         CachePurgeRequest: {
+            /** @description One of the known cache directories, e.g. npm; anything else is rejected with 400 */
             category?: string;
             repo?: string;
             all?: boolean;

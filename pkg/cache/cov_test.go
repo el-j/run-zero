@@ -84,3 +84,107 @@ func TestPurgeAllReportsWhatItCouldNotDelete(t *testing.T) {
 		}
 	}
 }
+
+func TestPurgeRejectsWhatIsNotACacheCategory(t *testing.T) {
+	outside := t.TempDir()
+	dir := filepath.Join(outside, "cache")
+	keep := filepath.Join(outside, "x", "keep")
+	for _, d := range []string{keep, filepath.Join(dir, "npm"), filepath.Join(dir, "other"), filepath.Join(dir, "build-cache", "o_r")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, category := range []string{"../x", "..", ".", "/", keep, "npm/../../x", "npm/", "NPM", "other", "a\x00b", " "} {
+		if err := Purge(dir, category, "", false); !errors.Is(err, ErrInvalidScope) {
+			t.Errorf("category %q: got %v, want ErrInvalidScope", category, err)
+		}
+	}
+	// These would name build-cache itself, the caches of every repo.
+	for _, repo := range []string{"..", "/", "___"} {
+		if err := Purge(dir, "", repo, false); !errors.Is(err, ErrInvalidScope) {
+			t.Errorf("repo %q: got %v, want ErrInvalidScope", repo, err)
+		}
+	}
+	for _, d := range []string{keep, filepath.Join(dir, "npm"), filepath.Join(dir, "other"), filepath.Join(dir, "build-cache", "o_r")} {
+		if _, err := os.Stat(d); err != nil {
+			t.Errorf("%s must survive: %v", d, err)
+		}
+	}
+}
+
+func TestPurgeDoesNotFollowSymlinksOutOfTheCache(t *testing.T) {
+	outside, dir := t.TempDir(), t.TempDir()
+	file := filepath.Join(outside, "o_r", "keep")
+	if err := os.MkdirAll(file, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []string{"npm", ActionsCacheDir, "build-cache"} {
+		if err := os.Symlink(outside, filepath.Join(dir, c)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, purge := range map[string]func() error{
+		"category":      func() error { return Purge(dir, "npm", "", false) },
+		"actions cache": func() error { return Purge(dir, ActionsCacheDir, "", false) },
+		"repo":          func() error { return Purge(dir, "", "o/r", false) },
+		"all":           func() error { return Purge(dir, "", "", true) },
+	} {
+		if err := purge(); err == nil || !strings.Contains(err.Error(), "outside the cache directory") {
+			t.Errorf("%s: got %v", name, err)
+		}
+		if _, err := os.Stat(file); err != nil {
+			t.Fatalf("%s deleted files outside the cache directory: %v", name, err)
+		}
+	}
+}
+
+func TestPurgeReportsAnUnresolvableLink(t *testing.T) {
+	dir := t.TempDir()
+	loop := filepath.Join(dir, "npm")
+	if err := os.Symlink(loop, loop); err != nil {
+		t.Fatal(err)
+	}
+	if err := Purge(dir, "npm", "", false); err == nil {
+		t.Error("a link that cannot be resolved must be reported")
+	}
+}
+
+func TestPurgeWorksWhenTheCacheDirItselfIsALink(t *testing.T) {
+	real := t.TempDir()
+	link := filepath.Join(t.TempDir(), "cache")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(real, "npm", "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := Purge(link, "npm", "", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(real, "npm")); !os.IsNotExist(err) {
+		t.Error("npm must be purged")
+	}
+	if err := Purge(filepath.Join(real, "gone"), "npm", "", false); err == nil {
+		t.Error("a missing cache directory must be reported")
+	}
+}
+
+// Every directory runners and `make init-cache` create can be purged by name.
+func TestCategoriesCoverEveryCacheDirectory(t *testing.T) {
+	dir := t.TempDir()
+	InitCacheDirs(dir, "arm64", true, "")
+	InitCacheDirs(dir, "arm64", true, "o/r")
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{"toolcache", "go-mod", "cargo-registry", ActionsCacheDir}
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	for _, name := range names {
+		if err := Purge(dir, name, "", false); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

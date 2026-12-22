@@ -208,6 +208,7 @@ model CacheStats {
 
 /** Cache purge request */
 model CachePurgeRequest {
+  /** One of the known cache directories, e.g. npm; anything else is rejected with 400 */
   category?: string;
   repo?: string;
   all?: boolean;

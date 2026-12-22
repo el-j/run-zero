@@ -58,12 +58,20 @@ func TestHandleCachePurge_PurgesTheRequestedCategoryOfTheConfiguredDir(t *testin
 }
 
 func TestHandleCachePurge_ReportsFailures(t *testing.T) {
+	linked := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(linked, "npm")); err != nil {
+		t.Fatal(err)
+	}
 	for name, tc := range map[string]struct {
 		dir, body string
 		status    int
 		message   string
 	}{
-		"category cannot be deleted": {t.TempDir(), `{"category":"a\u0000b"}`, http.StatusInternalServerError, "invalid argument"},
+		"category cannot be deleted": {linked, `{"category":"npm"}`, http.StatusInternalServerError, "outside the cache directory"},
+		"path traversal":             {t.TempDir(), `{"category":"../x"}`, http.StatusBadRequest, "unknown cache"},
+		"absolute path":              {t.TempDir(), `{"category":"/etc"}`, http.StatusBadRequest, "unknown cache"},
+		"empty category":             {t.TempDir(), `{"category":""}`, http.StatusBadRequest, "category, repo or all"},
+		"repo without a name":        {t.TempDir(), `{"repo":".."}`, http.StatusBadRequest, "unknown cache"},
 		"cache directory is missing": {filepath.Join(t.TempDir(), "gone"), `{"all":true}`, http.StatusInternalServerError, "gone"},
 		"malformed body":             {t.TempDir(), `{"all":`, http.StatusBadRequest, "Invalid JSON"},
 		"no scope":                   {t.TempDir(), `{}`, http.StatusBadRequest, "category, repo or all"},
