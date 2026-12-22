@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -40,7 +41,7 @@ func (b *GoldenBuilder) BuildBaseImage(ctx context.Context, arch string) (bool, 
 	createArgs = append(createArgs, b.cfg.Distro, stagingName)
 
 	createCtx, cancelCreate := context.WithTimeout(ctx, orbctlCreateTimeout)
-	_, err := b.exec.Run(createCtx, "orbctl", createArgs...)
+	out, err := b.exec.Run(createCtx, "orbctl", createArgs...)
 	timedOut := errors.Is(createCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil
 	cancelCreate()
 	if timedOut {
@@ -50,13 +51,15 @@ func (b *GoldenBuilder) BuildBaseImage(ctx context.Context, arch string) (bool, 
 		return false, errors.New(msg)
 	}
 	if err != nil {
-		b.EmitEvent(StatusFailed, arch, fmt.Sprintf("Failed creating VM %s: %v", stagingName, err))
-		return false, fmt.Errorf("failed creating staging VM %s: %w", stagingName, err)
+		detail := execOutputSuffix(out)
+		b.EmitEvent(StatusFailed, arch, fmt.Sprintf("Failed creating VM %s: %v%s", stagingName, err, detail))
+		return false, fmt.Errorf("failed creating staging VM %s: %w%s", stagingName, err, detail)
 	}
 
-	if _, err := b.exec.Run(ctx, "orb", "-m", stagingName, "-u", "runner", "bash", "-c", fullScript); err != nil {
-		b.EmitEvent(StatusFailed, arch, fmt.Sprintf("Provisioning failed on %s: %v", stagingName, err))
-		return false, fmt.Errorf("provisioning failed on %s: %w", stagingName, err)
+	if out, err := b.exec.Run(ctx, "orb", "-m", stagingName, "-u", "runner", "bash", "-c", fullScript); err != nil {
+		detail := execOutputSuffix(out)
+		b.EmitEvent(StatusFailed, arch, fmt.Sprintf("Provisioning failed on %s: %v%s", stagingName, err, detail))
+		return false, fmt.Errorf("provisioning failed on %s: %w%s", stagingName, err, detail)
 	}
 
 	if err := b.PromoteStaging(ctx, stagingName, baseName); err != nil {
@@ -70,4 +73,12 @@ func (b *GoldenBuilder) BuildBaseImage(ctx context.Context, arch string) (bool, 
 	_ = b.WriteStamp(arch)
 	b.EmitEvent(StatusReady, arch, "Build succeeded.")
 	return true, nil
+}
+
+func execOutputSuffix(out []byte) string {
+	s := strings.TrimSpace(string(out))
+	if s == "" {
+		return ""
+	}
+	return ": " + s
 }
