@@ -2,14 +2,17 @@ package api
 
 import (
 	"fmt"
+	"maps"
 	"strconv"
 
 	"github.com/el-j/run-zero/pkg/config"
 	"github.com/el-j/run-zero/pkg/state"
 )
 
+// prepareSettingsUpdate returns the settings to save for p. It refuses what the
+// daemon would not load at its next start.
 func prepareSettingsUpdate(cfg *config.Config, p *SettingsPayload) (map[string]string, error) {
-	if err := validateSettings(cfg.MaxRunners, p); err != nil {
+	if err := validateSettings(p); err != nil {
 		return nil, err
 	}
 	if err := config.ValidateRouting(p.RunnerMode, p.MinutesThreshold, p.MinutesOnUnknown, p.ActionsIncludedMinutes); err != nil {
@@ -19,6 +22,14 @@ func prepareSettingsUpdate(cfg *config.Config, p *SettingsPayload) (map[string]s
 	u := make(map[string]string)
 	next := *cfg
 	applySettingsFields(u, &next, p)
+
+	env := config.MapEnv(maps.Clone(u))
+	if p.MinRunners != nil || p.MaxRunners != nil { // one may clash with the other's current value
+		env["MIN_RUNNERS"], env["MAX_RUNNERS"] = strconv.Itoa(next.MinRunners), strconv.Itoa(next.MaxRunners)
+	}
+	if _, err := config.LoadConfig(env); err != nil {
+		return nil, err
+	}
 	return u, nil
 }
 
@@ -66,22 +77,13 @@ func applySettingsFields(u map[string]string, cfg *config.Config, p *SettingsPay
 	applyString(u, "ACCESS_TOKEN", &cfg.AccessToken, nonEmpty(p.AccessToken))
 }
 
-// validateSettings checks the payload's runner bounds against the current
-// maxRunners (or the new one, when the payload changes it).
-func validateSettings(maxRunners int, p *SettingsPayload) error {
-	if p.MaxRunners != nil {
-		if *p.MaxRunners < 1 {
-			return fmt.Errorf("max_runners must be >= 1")
-		}
-		maxRunners = *p.MaxRunners
+// validateSettings checks each number in the payload on its own.
+func validateSettings(p *SettingsPayload) error {
+	if p.MaxRunners != nil && *p.MaxRunners < 1 {
+		return fmt.Errorf("max_runners must be >= 1")
 	}
-	if p.MinRunners != nil {
-		if *p.MinRunners < 0 {
-			return fmt.Errorf("min_runners must be >= 0")
-		}
-		if *p.MinRunners > maxRunners {
-			return fmt.Errorf("min_runners cannot exceed max_runners")
-		}
+	if p.MinRunners != nil && *p.MinRunners < 0 {
+		return fmt.Errorf("min_runners must be >= 0")
 	}
 	if p.RunnerCPUs != nil && *p.RunnerCPUs < 0 {
 		return fmt.Errorf("runner_cpus must be >= 0")

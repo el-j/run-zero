@@ -131,3 +131,31 @@ func TestServer_Settings(t *testing.T) {
 		t.Errorf("expected 405 on DELETE, got %d", respDel.StatusCode)
 	}
 }
+
+// Settings the daemon would refuse to start with are neither saved nor applied,
+// also when they only clash with a value the payload does not carry.
+func TestSettings_RejectsWhatTheDaemonWouldNotLoad(t *testing.T) {
+	t.Setenv("RUNZERO_STATE_DIR", t.TempDir())
+	cfg := &config.Config{MinRunners: 3, MaxRunners: 4}
+	h := handleSettings(cfg, state.NewState(4, "t", nil))
+	for body, want := range map[string]string{
+		`{"max_runners":2}`:                   "MIN_RUNNERS=3 cannot exceed MAX_RUNNERS=2",
+		`{"min_runners":5}`:                   "MIN_RUNNERS=5 cannot exceed MAX_RUNNERS=4",
+		`{"min_runners":6,"max_runners":5}`:   "MIN_RUNNERS=6 cannot exceed MAX_RUNNERS=5",
+		`{"runner_backend":"floppy"}`:         "RUNNER_BACKEND",
+		`{"poll_interval":0,"max_runners":9}`: "poll_interval",
+	} {
+		rec := do(h, http.MethodPost, "/", body)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), want) {
+			t.Errorf("%s: %d %s, want 400 with %q", body, rec.Code, rec.Body.String(), want)
+		}
+		if _, err := os.Stat(config.SettingsOverridesPath()); err == nil {
+			t.Fatalf("%s: saved", body)
+		}
+		if cfg.MinRunners != 3 || cfg.MaxRunners != 4 || cfg.RunnerBackend != "" {
+			t.Fatalf("%s: applied: %+v", body, cfg)
+		}
+	}
+	expectCode(t, do(h, http.MethodPost, "/", `{"min_runners":2,"max_runners":2}`), http.StatusOK)
+	expectCode(t, do(h, http.MethodPost, "/", `{"max_runners":3}`), http.StatusOK)
+}
