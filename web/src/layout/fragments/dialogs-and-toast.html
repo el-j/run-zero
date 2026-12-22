@@ -112,7 +112,8 @@
             id="input-runner-cpus"
             name="runner_cpus"
             class="form-input font-mono"
-            min="1"
+            title="0 = an equal share of the host's CPUs"
+            min="0"
             max="16"
           />
         </div>
@@ -123,7 +124,8 @@
             id="input-runner-memory"
             name="runner_memory"
             class="form-input font-mono"
-            placeholder="4G"
+            title="Empty = an equal share of the host's memory"
+            placeholder="auto"
           />
         </div>
 
@@ -167,6 +169,63 @@
           </select>
         </div>
 
+        <div class="settings-section-title font-mono">💶 Runner Mode &amp; Actions Minutes</div>
+        <div class="form-group" style="grid-column: 1 / -1">
+          <div
+            class="mode-radio-row font-mono"
+            role="radiogroup"
+            aria-label="Runner mode"
+            aria-describedby="runner-mode-help runner-mode-note"
+          >
+            <label class="checkbox-label"
+              ><input type="radio" name="runner_mode" value="auto" /><span>Auto</span></label
+            >
+            <label class="checkbox-label"
+              ><input type="radio" name="runner_mode" value="zero" /><span>Always run-zero</span></label
+            >
+            <label class="checkbox-label"
+              ><input type="radio" name="runner_mode" value="github" /><span>Always GitHub</span></label
+            >
+          </div>
+          <p id="runner-mode-help" class="modal-desc"></p>
+          <p id="runner-mode-note" class="modal-desc"></p>
+        </div>
+        <div class="form-group">
+          <label class="form-label font-mono" for="input-minutes-threshold"
+            >SWITCH TO RUN-ZERO BELOW (MINUTES)</label
+          >
+          <input
+            type="number"
+            id="input-minutes-threshold"
+            name="minutes_threshold"
+            class="form-input font-mono"
+            min="0"
+            step="1"
+            aria-describedby="minutes-threshold-note"
+          />
+          <small id="minutes-threshold-note" class="modal-desc" hidden>Only used in Auto mode</small>
+        </div>
+        <div class="form-group">
+          <label class="form-label font-mono" for="select-minutes-on-unknown">IF MINUTES ARE UNKNOWN</label>
+          <select id="select-minutes-on-unknown" name="minutes_on_unknown" class="form-select font-mono">
+            <option value="take">take (run on run-zero)</option>
+            <option value="leave">leave (let GitHub run it)</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label font-mono" for="input-actions-included"
+            >PLAN ALLOWANCE (MINUTES, OPTIONAL)</label
+          >
+          <input
+            type="number"
+            id="input-actions-included"
+            name="actions_included_minutes"
+            class="form-input font-mono"
+            min="0"
+            step="1"
+          />
+        </div>
+
         <div class="settings-section-title font-mono">⏱️ Polling &amp; Discovery Timing</div>
         <div class="form-group">
           <label class="form-label font-mono">ACTIONS POLL INTERVAL (SEC)</label>
@@ -200,6 +259,24 @@
         </div>
         <div class="form-group">
           <label class="checkbox-label font-mono">
+            <input
+              type="checkbox"
+              id="checkbox-actions-cache-enabled"
+              name="actions_cache_enabled"
+              aria-describedby="actions-cache-help"
+            />
+            <span>LOCAL ACTIONS CACHE (EXPERIMENTAL, OPT-IN)</span>
+          </label>
+          <small id="actions-cache-help" class="modal-desc"
+            >Serves actions/cache from this machine. It patches the runner binary, which GitHub does not
+            support, and is not verified with real GitHub jobs. Artifact requests go through the server
+            too. If the server does not answer when a runner starts, that runner uses GitHub's cache.
+            Applies to new runners; the server itself starts only with ACTIONS_CACHE_ENABLED=true in
+            .env.</small
+          >
+        </div>
+        <div class="form-group">
+          <label class="checkbox-label font-mono">
             <input type="checkbox" id="checkbox-proxies-enabled" name="proxies_enabled" />
             <span>CACHING PROXIES (Verdaccio/Athens/Apt)</span>
           </label>
@@ -223,6 +300,7 @@
           </select>
         </div>
       </form>
+      <div id="settings-error" class="settings-error font-mono" role="alert" hidden></div>
     </div>
     <div class="modal-footer">
       <button id="settings-modal-cancel" class="btn btn-secondary">Cancel</button>

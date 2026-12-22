@@ -188,7 +188,7 @@ func runnerEnv(spec RunnerSpec, name string) map[string]string {
 	setDefault("RUNNER_TOKEN", spec.Token)
 	setDefault("RUNNER_NAME", name)
 	setDefault("REPO", spec.Repo)
-	setDefault("RUNNER_LABELS", strings.Join(spec.Labels, ","))
+	setDefault("RUNNER_LABELS", strings.Join(spec.RegistrationLabels(), ","))
 	setDefault("EPHEMERAL", "true")
 	setDefault("RUNNER_WORKDIR", "_work")
 	return env

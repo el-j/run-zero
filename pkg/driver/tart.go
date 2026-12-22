@@ -264,7 +264,7 @@ if [ ! -f ./config.sh ]; then
   curl -fsSL -O %[2]s
   tar xzf %[3]s && rm %[3]s
 fi
-./config.sh --unattended --ephemeral --replace --url %[4]s --token %[5]s --name %[6]s --labels %[7]s --work _work
+%[9]s./config.sh --unattended --ephemeral --replace --url %[4]s --token %[5]s --name %[6]s --labels %[7]s --work _work
 timeout 6h ./run.sh || true
 %[8]s
 `,
@@ -275,7 +275,8 @@ timeout 6h ./run.sh || true
 		shellQuote(g.Spec.Token),
 		shellQuote(g.Name),
 		shellQuote(runnerLabels(g.Spec)),
-		g.Finish)
+		g.Finish,
+		actionsCacheSetup(g.Spec))
 	return b.String()
 }
 

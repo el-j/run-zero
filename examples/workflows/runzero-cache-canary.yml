@@ -25,6 +25,23 @@ jobs:
         with:
           node-version: 24
 
+      # Hits GitHub's cache unless ACTIONS_CACHE_ENABLED=true (experimental) on the run-zero host.
+      # Saved after the first run, restored by the second. A hit alone does not prove the
+      # local server was used: also compare its cache_requests_total before and after
+      # (curl http://localhost:49508/metrics on the host).
+      - name: Restore from actions/cache
+        id: actions-cache
+        uses: actions/cache@v4
+        with:
+          path: actions-cache-canary
+          key: runzero-canary-${{ runner.os }}-${{ runner.arch }}
+
+      - name: Report the actions/cache result
+        run: |
+          echo "RUNZERO_CANARY actions_cache_hit=${{ steps.actions-cache.outputs.cache-hit || 'false' }}"
+          echo "RUNZERO_CANARY actions_cache_url=${ACTIONS_RESULTS_URL:-github}"
+          mkdir -p actions-cache-canary && echo canary > actions-cache-canary/marker
+
       - uses: pnpm/action-setup@v4
         with:
           version: 11

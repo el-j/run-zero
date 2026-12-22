@@ -68,3 +68,36 @@ func TestLoadConfig_Booleans(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateRouting(t *testing.T) {
+	str := func(v string) *string { return &v }
+	num := func(v int) *int { return &v }
+	if err := ValidateRouting(nil, nil, nil, nil); err != nil {
+		t.Fatalf("all nil: %v", err)
+	}
+	if err := ValidateRouting(str("auto"), num(0), str("take"), num(0)); err != nil {
+		t.Fatalf("valid: %v", err)
+	}
+	if !ValidRunnerMode("zero") || ValidRunnerMode("bogus") || !ValidMinutesOnUnknown("leave") || ValidMinutesOnUnknown("x") {
+		t.Fatal("validators wrong")
+	}
+	bad := []struct {
+		name string
+		mode *string
+		thr  *int
+		unk  *string
+		inc  *int
+		want string
+	}{
+		{"mode", str("x"), nil, nil, nil, "runner_mode must be one of auto, zero, github"},
+		{"threshold", nil, num(-1), nil, nil, "minutes_threshold must be >= 0"},
+		{"unknown", nil, nil, str("x"), nil, "minutes_on_unknown must be one of take, leave"},
+		{"included", nil, nil, nil, num(-1), "actions_included_minutes must be >= 0"},
+	}
+	for _, c := range bad {
+		err := ValidateRouting(c.mode, c.thr, c.unk, c.inc)
+		if err == nil || err.Error() != c.want {
+			t.Errorf("%s: got %v want %q", c.name, err, c.want)
+		}
+	}
+}

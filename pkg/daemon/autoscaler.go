@@ -50,6 +50,8 @@ type Scaler struct {
 	historyFetcher     *github.HistoryFetcher
 	lastDiscovery      time.Time
 	lastBilling        time.Time
+	billingRetryAt     time.Time     // no billing request before this, after a failure
+	billingRetryDelay  time.Duration // the current backoff; 0 after a success
 	lastRateLimit      time.Time
 	standbyCursor      int
 	pacing             bool             // polling is currently slowed by a low API quota
@@ -61,11 +63,17 @@ type Scaler struct {
 	historyRunning     atomic.Bool
 	// runnersFinished is set when a runner's job ended, so the finished job
 	// shows up in history without waiting for the 5-minute sweep.
-	runnersFinished atomic.Bool
-	imageBuilder    ImageBuilder
-	providerMgr     *provider.Manager
-	spawnBackoff    map[string]spawnBackoff
-	firstSeen       map[string]time.Time
+	runnersFinished  atomic.Bool
+	imageBuilder     ImageBuilder
+	providerMgr      *provider.Manager
+	spawnBackoff     map[string]spawnBackoff
+	firstSeen        map[string]time.Time
+	routes           map[int64]jobRoute   // routing memory by job ID
+	visibility       map[string]bool      // repo -> private, once known
+	visibilityLogged map[string]time.Time // repo -> last logged lookup failure
+	spawnLabels      map[string][]string  // runner name -> labels it registers with
+	tokens           map[string]string    // repo -> token held for this cycle's evictions, "" when refused
+	claimed          map[string]bool      // names of the runners queued jobs count on this cycle
 }
 
 // ImageBuilder rebuilds runner images; satisfied by *builder.BuildManager.
@@ -93,6 +101,9 @@ func (s *Scaler) SetImageBuilder(b ImageBuilder) { s.imageBuilder = b }
 
 // SetProviderManager sets the multi-provider orchestrator manager.
 func (s *Scaler) SetProviderManager(mgr *provider.Manager) { s.providerMgr = mgr }
+
+// conf returns the settings in effect; the dashboard may change them any time.
+func (s *Scaler) conf() config.Config { return s.cfg.Snapshot() }
 
 // spawnBlocked reports whether spawns for key (backend/arch) are backing off
 // after a failure. Checked before requesting a registration token, so a
@@ -150,29 +161,40 @@ func NewScaler(
 	rp *reaper.Reaper,
 ) *Scaler {
 	override, _ := arch.NewNativeArchOverride(cfg.NativeArchOverride, hostCPU)
-	return &Scaler{
-		cfg:            cfg,
-		state:          st,
-		driver:         drv,
-		ghClient:       gh,
-		priorityMgr:    pm,
-		reconciler:     rec,
-		poller:         poller,
-		reaper:         rp,
-		archOverride:   override,
-		historyFetcher: github.NewHistoryFetcher(gh),
-		host:           sizing.DetectHostCapacity(),
-		firstSeen:      make(map[string]time.Time),
+	s := &Scaler{
+		cfg:              cfg,
+		state:            st,
+		driver:           drv,
+		ghClient:         gh,
+		priorityMgr:      pm,
+		reconciler:       rec,
+		poller:           poller,
+		reaper:           rp,
+		archOverride:     override,
+		historyFetcher:   github.NewHistoryFetcher(gh),
+		host:             sizing.DetectHostCapacity(),
+		firstSeen:        make(map[string]time.Time),
+		routes:           make(map[int64]jobRoute),
+		visibility:       make(map[string]bool),
+		visibilityLogged: make(map[string]time.Time),
+		spawnLabels:      make(map[string][]string),
 	}
+	if rp != nil {
+		rp.Now = s.clock
+	}
+	return s
+}
+
+// clock returns the current time on the scaler's clock.
+func (s *Scaler) clock() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now()
 }
 
 // since returns the time elapsed since t on the scaler's clock.
-func (s *Scaler) since(t time.Time) time.Duration {
-	if s.now != nil {
-		return s.now().Sub(t)
-	}
-	return time.Since(t)
-}
+func (s *Scaler) since(t time.Time) time.Duration { return s.clock().Sub(t) }
 
 // logSizing reports the per-runner size and any host oversubscription once at
 // startup, in the log the dashboard shows.
@@ -190,15 +212,15 @@ func (s *Scaler) DiscoverAndSync(ctx context.Context) {
 		return
 	}
 
-	needsDiscovery := s.lastDiscovery.IsZero() || s.since(s.lastDiscovery) >= time.Duration(s.cfg.DiscoveryInterval)*time.Second
-	if needsDiscovery && (s.cfg.AutoDiscover || s.cfg.ReposConfig != "") {
+	needsDiscovery := s.lastDiscovery.IsZero() || s.since(s.lastDiscovery) >= time.Duration(s.conf().DiscoveryInterval)*time.Second
+	if needsDiscovery && (s.conf().AutoDiscover || s.conf().ReposConfig != "") {
 		discovered, err := s.ghClient.DiscoverRepositories(
 			ctx,
-			s.cfg.Owner,
-			s.cfg.Org,
-			s.cfg.ActiveDays,
-			s.cfg.AutoDiscover,
-			s.cfg.ReposConfig,
+			s.conf().Owner,
+			s.conf().Org,
+			s.conf().ActiveDays,
+			s.conf().AutoDiscover,
+			s.conf().ReposConfig,
 		)
 		if err == nil && len(discovered) > 0 {
 			s.lastDiscovery = time.Now()
@@ -220,7 +242,7 @@ func (s *Scaler) DiscoverAndSync(ctx context.Context) {
 
 	// Refresh Rate Limit: every response updates it from headers; the explicit
 	// refresh also catches an early reset while requests are held back.
-	if s.since(s.lastRateLimit) >= time.Duration(s.cfg.RateLimitRefreshInterval)*time.Second {
+	if s.since(s.lastRateLimit) >= time.Duration(s.conf().RateLimitRefreshInterval)*time.Second {
 		if err := s.ghClient.RefreshRateLimit(ctx); err == nil {
 			s.lastRateLimit = time.Now()
 		}
@@ -232,14 +254,7 @@ func (s *Scaler) DiscoverAndSync(ctx context.Context) {
 		s.state.SetRateLimit(&rem, &lim)
 	}
 
-	// Refresh Actions Billing
-	needsBilling := s.lastBilling.IsZero() || s.since(s.lastBilling) >= time.Duration(s.cfg.ActionsBillingRefreshInterval)*time.Second
-	if needsBilling {
-		if billing, err := s.ghClient.GetActionsBilling(ctx, s.cfg.Owner, s.cfg.Org); err == nil {
-			s.lastBilling = time.Now()
-			s.state.SetActionsBilling(billing)
-		}
-	}
+	s.refreshBilling(ctx)
 }
 
 // isStartingStatus reports whether a runner is still coming up (e.g. an OrbStack VM

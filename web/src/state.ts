@@ -2,6 +2,7 @@ import type {
   CacheStats,
   CompletedJob,
   QueuedJob,
+  RoutingStatus,
   RunnerInfo,
   SystemSettings,
 } from "./api/client";
@@ -34,12 +35,16 @@ export interface DashboardState {
   lastUptimeSeconds: number;
   currentViewMode: ViewMode;
   currentGroupingMode: GroupingMode;
+  /** Sections the runner, queue and history views by project (repo), on top of the Jobs/Runs mode. */
+  groupByProject: boolean;
   showGitHubHosted: boolean;
   expandedRunIds: Set<number>;
   currentTab: TabName;
   terminalExpanded: boolean;
   totalLogLines: number;
   latestSettings: SystemSettings | null;
+  /** Last routing block seen; kept when a snapshot comes without one. */
+  latestRouting: RoutingStatus | null;
   latestCacheStats: CacheStats | null;
   terminalHeightPx: number;
   currentRunnersOrigin: string;
@@ -74,12 +79,14 @@ export function createState(): DashboardState {
     lastUptimeSeconds: 0,
     currentViewMode: (localStorage.getItem("runzero_display_mode") as ViewMode) || "cards",
     currentGroupingMode: (localStorage.getItem("runzero_grouping_mode") as GroupingMode) || "jobs",
+    groupByProject: localStorage.getItem("runzero_group_by_project") === "true",
     showGitHubHosted: localStorage.getItem("runzero_show_github_hosted") === "true",
     expandedRunIds: new Set<number>(),
     currentTab: "runners",
     terminalExpanded: false,
     totalLogLines: 0,
     latestSettings: null,
+    latestRouting: null,
     latestCacheStats: null,
     terminalHeightPx: Number(localStorage.getItem("runzero_terminal_height_px") || "180"),
     currentRunnersOrigin: "all",

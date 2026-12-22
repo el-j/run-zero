@@ -10,6 +10,9 @@ export default defineConfig({
       },
     },
   },
+  // `vite preview` would inherit the proxy above and pass API calls the e2e tests
+  // forgot to stub on to a RunZero stack running on this machine.
+  preview: { proxy: {} },
   base: "./",
   build: {
     outDir: "dist",

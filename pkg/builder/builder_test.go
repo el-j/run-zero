@@ -97,7 +97,7 @@ func TestTemplates(t *testing.T) {
 	}
 
 	runnerArm := RunnerDownloadSnippet("arm64", "")
-	if !strings.Contains(runnerArm, "actions-runner-linux-arm64-2.337.0.tar.gz") {
+	if !strings.Contains(runnerArm, "actions-runner-linux-arm64-"+DefaultRunnerVersion+".tar.gz") {
 		t.Fatalf("unexpected arm64 snippet: %s", runnerArm)
 	}
 

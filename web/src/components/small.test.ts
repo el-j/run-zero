@@ -3,34 +3,10 @@ import { jsonResponse, stubFetch } from "../../test/helpers";
 import type { FleetState } from "../api/client";
 import { CachePanelComponent } from "./CachePanel";
 import { CapacityMeterComponent } from "./CapacityMeter";
-import { HeaderComponent } from "./Header";
 import { PriorityManagerComponent } from "./PriorityManager";
 
 const el = () => document.body.appendChild(document.createElement("div"));
 const flush = () => new Promise((r) => setTimeout(r, 0));
-
-describe("HeaderComponent", () => {
-  it("renders quota and billing when available", () => {
-    const c = el();
-    new HeaderComponent(c).render({
-      rate_limit_limit: 100,
-      rate_limit_remaining: 40,
-      actions_billing: { total_minutes_used: 12 },
-    } as FleetState);
-    expect(c.textContent).toContain("40/100");
-    expect(c.textContent).toContain("12m");
-    expect(c.innerHTML).toContain("var(--accent-emerald)");
-  });
-
-  it("renders placeholders when disconnected and empty", () => {
-    const c = el();
-    new HeaderComponent(c).render(undefined, false);
-    expect(c.textContent).toContain("—");
-    expect(c.innerHTML).toContain("var(--accent-amber)");
-    new HeaderComponent(c).render({ rate_limit_limit: 5 } as FleetState);
-    expect(c.textContent).toContain("—");
-  });
-});
 
 describe("CapacityMeterComponent", () => {
   it("renders busy and free slots", () => {
@@ -66,6 +42,7 @@ describe("CachePanelComponent", () => {
     const c = el();
     new CachePanelComponent(c).render();
     expect(c.textContent).toContain("hostedtoolcache");
+    expect(c.querySelector('[data-purge-category="actions-cache"]')).not.toBeNull();
     expect(c.textContent).toContain("0 MB");
   });
 

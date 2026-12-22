@@ -1,6 +1,6 @@
 FROM ubuntu:24.04
 
-ARG RUNNER_VERSION="2.337.0"
+ARG RUNNER_VERSION="2.339.1"
 ARG TARGETARCH
 
 # Prevents debconf from prompting during installation
@@ -103,6 +103,7 @@ RUN case "${TARGETARCH:-$(dpkg --print-architecture)}" in \
 WORKDIR /home/runner/actions-runner
 
 COPY start.sh start.sh
+COPY --chown=runner:runner actions-cache.sh actions-cache.sh
 RUN chmod +x start.sh && chown runner:runner start.sh
 
 USER runner

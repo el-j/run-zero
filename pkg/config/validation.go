@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/el-j/run-zero/pkg/routing"
 )
 
 // ConfigError indicates an invalid configuration value.
@@ -45,6 +47,20 @@ var validBackends = map[string]bool{
 	"multipass":           true,
 	"canonical-multipass": true,
 }
+
+var validRunnerModes = map[string]bool{
+	string(routing.ModeAuto):   true,
+	string(routing.ModeZero):   true,
+	string(routing.ModeGitHub): true,
+}
+
+var validOnUnknown = map[string]bool{"take": true, "leave": true}
+
+// ValidRunnerMode reports whether m is a known RUNNER_MODE value.
+func ValidRunnerMode(m string) bool { return validRunnerModes[m] }
+
+// ValidMinutesOnUnknown reports whether v is a known MINUTES_ON_UNKNOWN value.
+func ValidMinutesOnUnknown(v string) bool { return validOnUnknown[v] }
 
 var archAliases = map[string]string{
 	"both":    "both",
@@ -117,4 +133,22 @@ func parseArch(env EnvLookup, name string, defaultValue string) (string, error) 
 		return "", &ConfigError{Message: fmt.Sprintf("%s='%s' must be one of: both, arm64, amd64, x64, x86_64, aarch64", name, strings.TrimSpace(raw))}
 	}
 	return canonical, nil
+}
+
+// ValidateRouting checks the runtime-settable routing fields (nil = unchanged)
+// and returns a message naming the offending field.
+func ValidateRouting(mode *string, threshold *int, onUnknown *string, included *int) error {
+	if mode != nil && !ValidRunnerMode(*mode) {
+		return fmt.Errorf("runner_mode must be one of auto, zero, github")
+	}
+	if threshold != nil && *threshold < 0 {
+		return fmt.Errorf("minutes_threshold must be >= 0")
+	}
+	if onUnknown != nil && !ValidMinutesOnUnknown(*onUnknown) {
+		return fmt.Errorf("minutes_on_unknown must be one of take, leave")
+	}
+	if included != nil && *included < 0 {
+		return fmt.Errorf("actions_included_minutes must be >= 0")
+	}
+	return nil
 }

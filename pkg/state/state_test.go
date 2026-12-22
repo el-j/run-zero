@@ -1,6 +1,8 @@
 package state
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -142,5 +144,35 @@ func TestState_PlatformLimitsAndDrivers(t *testing.T) {
 	}
 	if snap.PlatformDrivers["macos"] != "tart" || snap.PlatformDrivers["windows"] != "utm" {
 		t.Fatalf("expected platform drivers, got %+v", snap.PlatformDrivers)
+	}
+}
+
+func TestQueuedJobRouteReasonJSON(t *testing.T) {
+	b, err := json.Marshal(QueuedJob{RouteReason: "minutes-low"})
+	if err != nil || !strings.Contains(string(b), `"route_reason":"minutes-low"`) {
+		t.Fatalf("route_reason missing: %s %v", b, err)
+	}
+	b, _ = json.Marshal(QueuedJob{})
+	if strings.Contains(string(b), "route_reason") {
+		t.Fatalf("empty route_reason must be omitted: %s", b)
+	}
+}
+
+func TestIdleRunnersAreNotBusy(t *testing.T) {
+	s := NewState(3, "t", nil)
+	s.UpdateFleet([]RunnerInfo{{ID: "a", State: "running"}, {ID: "b", State: "running", Idle: true}}, nil)
+	if snap := s.GetSnapshot(); snap.BusyRunners != 1 || snap.FreeSlots != 2 {
+		t.Fatalf("busy %d, free %d", snap.BusyRunners, snap.FreeSlots)
+	}
+}
+
+func TestRoutedToZero(t *testing.T) {
+	s := NewState(1, "t", nil)
+	if s.RoutedToZero() {
+		t.Fatal("starts on GitHub's side")
+	}
+	s.SetRoutedToZero(true)
+	if !s.RoutedToZero() {
+		t.Fatal("not recorded")
 	}
 }

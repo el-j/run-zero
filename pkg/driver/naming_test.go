@@ -57,3 +57,16 @@ func TestResolveRepoFromMachineName_RecoversLossyOrbStackRepo(t *testing.T) {
 		t.Errorf("expected no match for untracked repo, got %q", got)
 	}
 }
+
+func TestStandbyRunnerName(t *testing.T) {
+	name := StandbyRunnerName("el-j/run-zero", "arm64", "abc123")
+	if name != "runzero-standby-arm64-el-j__run-zero-abc123" || IsManualRunner(name) || !IsManualRunner(ManualRunnerName("o/r", "arm64", "x")) {
+		t.Fatalf("name %q", name)
+	}
+	if got := ResolveRepoFromMachineName(orbstackMachineName(name), []string{"o/r", "el-j/run-zero"}); got != "el-j/run-zero" {
+		t.Errorf("repo %q", got)
+	}
+	if r := orbstackRunnerFromName(name); r.ID != "abc123" || r.TargetArch != "arm64" || r.TargetRepo != "el-j/run-zero" || r.JobID != nil {
+		t.Errorf("parsed %+v", r)
+	}
+}

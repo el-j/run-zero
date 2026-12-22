@@ -15,7 +15,6 @@ import (
 	"github.com/el-j/run-zero/pkg/gitlab"
 	"github.com/el-j/run-zero/pkg/provider"
 	"github.com/el-j/run-zero/pkg/reaper"
-	"github.com/el-j/run-zero/pkg/settings"
 	"github.com/el-j/run-zero/pkg/state"
 )
 
@@ -29,7 +28,6 @@ type Daemon struct {
 	poller        *github.Poller
 	instanceStore *driver.InstanceStore
 	driver        driver.RunnerDriver
-	settingsMgr   *settings.Manager
 	reaper        *reaper.Reaper
 	scaler        *Scaler
 	buildMgr      *builder.BuildManager
@@ -63,6 +61,9 @@ func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *D
 	rec := github.NewReconciler(pm)
 	reaperInst := initReaper(cfg, runnerDriver, ghClient)
 	reaperInst.Logf = func(format string, args ...any) { st.AppendLog(fmt.Sprintf(format, args...)) }
+	if err := reaperInst.LoadRecoveries(filepath.Join(stateDir(), "recoveries.json")); err != nil {
+		st.AppendLog(fmt.Sprintf("[Reaper] ⚠️ Could not read the pending re-runs of the last session: %v", err))
+	}
 	scaler := NewScaler(cfg, st, runnerDriver, ghClient, pm, rec, poller, reaperInst)
 	// One build manager per process: builds started by the scaler, the startup
 	// check or the dashboard all show up in the dashboard and never overlap.
@@ -114,7 +115,6 @@ func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *D
 		poller:        poller,
 		instanceStore: instStore,
 		driver:        runnerDriver,
-		settingsMgr:   initSettings(cfg),
 		reaper:        reaperInst,
 		scaler:        scaler,
 		buildMgr:      buildMgr,
@@ -153,9 +153,6 @@ func (d *Daemon) InstanceStore() *driver.InstanceStore { return d.instanceStore 
 // Driver returns the runner driver router.
 func (d *Daemon) Driver() driver.RunnerDriver { return d.driver }
 
-// SettingsManager returns the dynamic settings manager.
-func (d *Daemon) SettingsManager() *settings.Manager { return d.settingsMgr }
-
 // Reaper returns the runner reaper instance.
 func (d *Daemon) Reaper() *reaper.Reaper { return d.reaper }
 
@@ -180,7 +177,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return err
 	}
 	if d.buildMgr != nil && d.inspector != nil {
-		go startupReconcile(ctx, d.buildMgr, d.inspector, d.cfg.RunnerArch)
+		go startupReconcile(ctx, d.buildMgr, d.inspector, d.cfg.Snapshot().RunnerArch)
 	}
 	if d.scaler != nil {
 		go d.scaler.Start(ctx)

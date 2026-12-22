@@ -1,5 +1,6 @@
 import { type CompletedJob, type QueuedJob } from "../api/client";
 import { escapeHtml, formatDuration } from "../format";
+import { routeReasonBadge, staleBadge } from "../routing";
 
 /** A workflow run grouping containing multiple jobs. */
 export interface GroupedRun<T> {
@@ -14,11 +15,20 @@ export interface GroupedRun<T> {
 
 /**
  * Detects whether a job is executed on GitHub-hosted runners rather than self-hosted runners.
+ * Its label alone does not tell: run-zero also takes jobs asking for a hosted label. Those run
+ * on a runzero-* runner, or hold a queue position (jobs left to GitHub have none).
  */
-export function isGitHubHostedJob(job: { labels?: string[]; runner_name?: string }): boolean {
+export function isGitHubHostedJob(job: {
+  labels?: string[];
+  runner_name?: string;
+  route_reason?: string;
+  queue_position?: number | null;
+}): boolean {
+  if (job.runner_name?.startsWith("runzero-")) return false;
   if (job.runner_name && /github actions|hosted/i.test(job.runner_name)) {
     return true;
   }
+  if (!job.runner_name && job.route_reason && job.queue_position) return false;
   const labels = job.labels ?? [];
   return labels.some(
     (l) =>
@@ -38,6 +48,8 @@ export function groupJobsByRun<
     head_branch?: string;
     labels?: string[];
     runner_name?: string;
+    route_reason?: string;
+    queue_position?: number | null;
     run_url?: string;
   },
 >(jobs: T[]): GroupedRun<T>[] {
@@ -129,6 +141,7 @@ export function renderGroupedQueueCards(runs: GroupedRun<QueuedJob>[]): string {
                 </a>
                 ${j.queue_position ? `<span class="priority-rank-badge font-mono" style="font-size: 10px;">#${j.queue_position}</span>` : ""}
                 ${j.waiting_reason ? `<span style="font-size: 10px; color: var(--solar); font-family: var(--font-mono);">⏱ ${escapeHtml(j.waiting_reason)}</span>` : ""}
+                ${staleBadge(j.stale_reason)}${routeReasonBadge(j.route_reason)}
               </div>
               <div style="display: flex; align-items: center; gap: 8px;">
                 ${labels ? `<div>${labels}</div>` : ""}
@@ -201,6 +214,7 @@ export function renderGroupedQueueTable(runs: GroupedRun<QueuedJob>[]): string {
                 <a href="${escapeHtml(j.html_url)}" target="_blank" rel="noopener noreferrer" style="color: var(--text-main); font-weight: 500;">
                   ${escapeHtml(j.name)} ↗
                 </a>
+                ${staleBadge(j.stale_reason)}${routeReasonBadge(j.route_reason)}
               </div>
               <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="${escapeHtml(j.repo)}" data-run-id="${j.run_id}" title="Prioritize job" style="padding: 1px 5px; font-size: 10px;">⚡</button>
             </div>
@@ -284,6 +298,7 @@ export function renderGroupedCompletedCards(runs: GroupedRun<CompletedJob>[]): s
                   <a href="${escapeHtml(j.html_url || run.runUrl)}" target="_blank" rel="noopener noreferrer" style="font-size: 13px; font-weight: 600; color: var(--text-main); text-decoration: none;">
                     ${escapeHtml(j.name)} ↗
                   </a>
+                  ${routeReasonBadge(j.route_reason)}
                 </div>
                 ${j.duration_sec !== undefined ? `<span class="font-mono" style="font-size: 11px; color: var(--text-muted);">${j.duration_sec}s</span>` : ""}
               </div>
@@ -356,6 +371,7 @@ export function renderGroupedCompletedTable(runs: GroupedRun<CompletedJob>[]): s
                 <a href="${escapeHtml(j.html_url || run.runUrl)}" target="_blank" rel="noopener noreferrer" style="color: var(--text-main);">
                   ${escapeHtml(j.name)} ↗
                 </a>
+                ${routeReasonBadge(j.route_reason)}
               </div>
               ${j.duration_sec !== undefined ? `<span class="font-mono" style="font-size: 10px; color: var(--text-muted);">${j.duration_sec}s</span>` : ""}
             </div>

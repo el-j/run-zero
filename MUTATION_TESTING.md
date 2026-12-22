@@ -81,10 +81,11 @@ TypeScript 7 no longer ships, and our tsconfig has nothing to rewrite.
 Every module the dashboard uses scores **100%**. The whole of `web/src`
 scores about **94%** (first run: 72.47%), and the `break` threshold is 93.
 
-The remaining survivors (213) are all in seven components that nothing in
-the app imports: `Header`, `CapacityMeter`, `CachePanel`, `PriorityManager`,
-`QueueView`, `RunnerFleet` and `SettingsPanel` in `web/src/components/`. The
-`render/` modules and `settings.ts` replaced them. Only `BuildImagesModal` is
+The remaining survivors (213 at that run, which still included the since
+deleted `Header` and `SettingsPanel`) are all in components that nothing in
+the app imports: `CapacityMeter`, `CachePanel`, `PriorityManager`,
+`QueueView` and `RunnerFleet` in `web/src/components/`. The
+`render/` modules replaced them. Only `BuildImagesModal` is
 used, and it scores 100%.
 
 How the live code got there:

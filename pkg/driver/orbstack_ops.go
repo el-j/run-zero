@@ -157,8 +157,8 @@ func orbstackRunnerFromName(name string) state.RunnerInfo {
 	if trimmed, ok := strings.CutPrefix(name, "runzero-"); ok {
 		parts := strings.Split(trimmed, "-")
 		r.ID = trimmed
-		if len(parts) >= 4 && parts[0] == "manual" {
-			// Expected format: runzero-manual-<arch>-<owner__repo>-<id>
+		if len(parts) >= 4 && (parts[0] == "manual" || parts[0] == "standby") {
+			// Expected format: runzero-manual-<arch>-<owner__repo>-<id>, or -standby-
 			r.TargetArch = parts[1]
 			r.ID = parts[len(parts)-1]
 			r.TargetRepo = parseRepoToken(strings.Join(parts[2:len(parts)-1], "-"))

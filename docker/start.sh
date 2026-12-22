@@ -106,23 +106,23 @@ use_npm_registry() {
 }
 if [ -n "${NPM_CONFIG_REGISTRY:-}" ]; then
   use_npm_registry "${NPM_CONFIG_REGISTRY}" "configured from env"
-elif curl -s --connect-timeout 1 http://localhost:49501/ >/dev/null 2>&1; then
+elif curl -s --connect-timeout 1 --max-time 3 http://localhost:49501/ >/dev/null 2>&1; then
   use_npm_registry "http://localhost:49501/" connected
-elif curl -s --connect-timeout 1 http://verdaccio:4873/ >/dev/null 2>&1; then
+elif curl -s --connect-timeout 1 --max-time 3 http://verdaccio:4873/ >/dev/null 2>&1; then
   use_npm_registry "http://verdaccio:4873/" connected
-elif curl -s --connect-timeout 1 http://host.orb.internal:49501/ >/dev/null 2>&1; then
+elif curl -s --connect-timeout 1 --max-time 3 http://host.orb.internal:49501/ >/dev/null 2>&1; then
   use_npm_registry "http://host.orb.internal:49501/" connected
 fi
 
 if [ -n "${GOPROXY:-}" ]; then
   echo "⚡ Athens Go proxy configured from env: ${GOPROXY}"
-elif curl -s --connect-timeout 1 http://localhost:49500/ >/dev/null 2>&1; then
+elif curl -s --connect-timeout 1 --max-time 3 http://localhost:49500/ >/dev/null 2>&1; then
   export GOPROXY="http://localhost:49500,https://proxy.golang.org,direct"
   echo "⚡ Athens Go proxy connected: http://localhost:49500"
-elif curl -s --connect-timeout 1 http://athens:3000/ >/dev/null 2>&1; then
+elif curl -s --connect-timeout 1 --max-time 3 http://athens:3000/ >/dev/null 2>&1; then
   export GOPROXY="http://athens:3000,https://proxy.golang.org,direct"
   echo "⚡ Athens Go proxy connected: http://athens:3000"
-elif curl -s --connect-timeout 1 http://host.orb.internal:49500/ >/dev/null 2>&1; then
+elif curl -s --connect-timeout 1 --max-time 3 http://host.orb.internal:49500/ >/dev/null 2>&1; then
   export GOPROXY="http://host.orb.internal:49500,https://proxy.golang.org,direct"
   echo "⚡ Athens Go proxy connected: http://host.orb.internal:49500"
 fi
@@ -133,18 +133,18 @@ if [ -n "${PIP_INDEX_URL:-}" ]; then
   export UV_INDEX_URL="${UV_INDEX_URL:-${PIP_INDEX_URL}}"
   pip config set global.index-url "${PIP_INDEX_URL}" 2>/dev/null || true
   echo "⚡ devpi PyPI proxy configured from env: ${PIP_INDEX_URL}"
-elif curl -s --connect-timeout 1 http://localhost:49507/root/pypi/+simple/ >/dev/null 2>&1; then
+elif curl -fsS --connect-timeout 1 --max-time 3 http://localhost:49507/+api >/dev/null 2>&1; then
   export PIP_INDEX_URL="http://localhost:49507/root/pypi/+simple/"
   export UV_INDEX_URL="${PIP_INDEX_URL}"
   pip config set global.index-url "${PIP_INDEX_URL}" 2>/dev/null || true
   echo "⚡ devpi PyPI proxy connected: ${PIP_INDEX_URL}"
-elif curl -s --connect-timeout 1 http://devpi:3141/root/pypi/+simple/ >/dev/null 2>&1; then
+elif curl -fsS --connect-timeout 1 --max-time 3 http://devpi:3141/+api >/dev/null 2>&1; then
   export PIP_INDEX_URL="http://devpi:3141/root/pypi/+simple/"
   export UV_INDEX_URL="${PIP_INDEX_URL}"
   pip config set global.index-url "${PIP_INDEX_URL}" 2>/dev/null || true
   export PIP_TRUSTED_HOST="${PIP_TRUSTED_HOST:-devpi}"
   echo "⚡ devpi PyPI proxy connected: ${PIP_INDEX_URL}"
-elif curl -s --connect-timeout 1 http://host.orb.internal:49507/root/pypi/+simple/ >/dev/null 2>&1; then
+elif curl -fsS --connect-timeout 1 --max-time 3 http://host.orb.internal:49507/+api >/dev/null 2>&1; then
   export PIP_INDEX_URL="http://host.orb.internal:49507/root/pypi/+simple/"
   export UV_INDEX_URL="${PIP_INDEX_URL}"
   pip config set global.index-url "${PIP_INDEX_URL}" 2>/dev/null || true
@@ -174,11 +174,11 @@ fi
 # resolves correctly from every context this stack runs runners in -- verified live from
 # a real OrbStack VM, a --network host container, and a plain bridge-network container.
 KELLNR_REGISTRY_URL=""
-if curl -fsS --connect-timeout 1 http://host.orb.internal:49506/api/v1/cratesio/config.json >/dev/null 2>&1; then
+if curl -fsS --connect-timeout 1 --max-time 3 http://host.orb.internal:49506/api/v1/cratesio/config.json >/dev/null 2>&1; then
   KELLNR_REGISTRY_URL="sparse+http://host.orb.internal:49506/api/v1/cratesio/"
-elif curl -fsS --connect-timeout 1 http://kellnr:8000/api/v1/cratesio/config.json >/dev/null 2>&1; then
+elif curl -fsS --connect-timeout 1 --max-time 3 http://kellnr:8000/api/v1/cratesio/config.json >/dev/null 2>&1; then
   KELLNR_REGISTRY_URL="sparse+http://kellnr:8000/api/v1/cratesio/"
-elif curl -fsS --connect-timeout 1 http://localhost:49506/api/v1/cratesio/config.json >/dev/null 2>&1; then
+elif curl -fsS --connect-timeout 1 --max-time 3 http://localhost:49506/api/v1/cratesio/config.json >/dev/null 2>&1; then
   KELLNR_REGISTRY_URL="sparse+http://localhost:49506/api/v1/cratesio/"
 fi
 
@@ -202,13 +202,13 @@ fi
 # an actual job's own `sudo apt-get install ...` step, since nothing re-checked
 # at container start. Doing it here, same as npm/Go above, means the proxy
 # works for user workflows too, regardless of build-time luck.
-if curl -fsS --connect-timeout 1 http://localhost:49503/acng-report.html >/dev/null 2>&1; then
+if curl -fsS --connect-timeout 1 --max-time 3 http://localhost:49503/acng-report.html >/dev/null 2>&1; then
   echo 'Acquire::http::Proxy "http://localhost:49503";' | sudo tee /etc/apt/apt.conf.d/01runzero-proxy > /dev/null
   echo "⚡ apt-cacher-ng proxy connected: http://localhost:49503"
-elif curl -fsS --connect-timeout 1 http://apt-cacher:3142/acng-report.html >/dev/null 2>&1; then
+elif curl -fsS --connect-timeout 1 --max-time 3 http://apt-cacher:3142/acng-report.html >/dev/null 2>&1; then
   echo 'Acquire::http::Proxy "http://apt-cacher:3142";' | sudo tee /etc/apt/apt.conf.d/01runzero-proxy > /dev/null
   echo "⚡ apt-cacher-ng proxy connected: http://apt-cacher:3142"
-elif curl -fsS --connect-timeout 1 http://host.orb.internal:49503/acng-report.html >/dev/null 2>&1; then
+elif curl -fsS --connect-timeout 1 --max-time 3 http://host.orb.internal:49503/acng-report.html >/dev/null 2>&1; then
   echo 'Acquire::http::Proxy "http://host.orb.internal:49503";' | sudo tee /etc/apt/apt.conf.d/01runzero-proxy > /dev/null
   echo "⚡ apt-cacher-ng proxy connected: http://host.orb.internal:49503"
 fi
@@ -300,6 +300,11 @@ export -n ACCESS_TOKEN TOKEN PAT_TOKEN GITHUB_TOKEN RUNNER_TOKEN REGISTRATION_TO
 unset TOKEN PAT_TOKEN RUNNER_TOKEN REGISTRATION_TOKEN
 
 cd /home/runner/actions-runner
+
+# Serve actions/cache from the local cache server (RUNZERO_ACTIONS_CACHE_URL).
+# shellcheck source=docker/actions-cache.sh
+. ./actions-cache.sh
+runzero_use_actions_cache . || true
 
 # Configure runner arguments
 CONFIG_ARGS=(

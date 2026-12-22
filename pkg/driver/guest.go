@@ -12,7 +12,7 @@ var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // RunnerVersion is the GitHub Actions runner release installed in stock VM
 // guests (Multipass, WSL2); keep it in step with docker/Dockerfile.
-const RunnerVersion = "2.337.0"
+const RunnerVersion = "2.339.1"
 
 // guestScript describes the bootstrap of a stock Ubuntu guest that has no
 // pre-baked runner (unlike OrbStack's golden image).
@@ -56,7 +56,7 @@ mkdir -p %[1]s/actions-runner && cd %[1]s/actions-runner
 curl -fsSL -O %[2]s
 tar xzf %[3]s && rm %[3]s
 sudo ./bin/installdependencies.sh
-./config.sh --unattended --ephemeral --replace --url %[4]s --token %[5]s --name %[6]s --labels %[7]s --work _work
+%[9]s./config.sh --unattended --ephemeral --replace --url %[4]s --token %[5]s --name %[6]s --labels %[7]s --work _work
 timeout 6h ./run.sh || true
 %[8]s
 `,
@@ -67,7 +67,8 @@ timeout 6h ./run.sh || true
 		shellQuote(g.Spec.Token),
 		shellQuote(g.Name),
 		shellQuote(runnerLabels(g.Spec)),
-		g.Finish)
+		g.Finish,
+		actionsCacheSetup(g.Spec))
 	return b.String()
 }
 

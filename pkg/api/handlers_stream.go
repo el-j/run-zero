@@ -4,10 +4,20 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/el-j/run-zero/pkg/config"
 	"github.com/el-j/run-zero/pkg/state"
 )
 
-func handleSSEStream(st *state.State, heartbeatInterval time.Duration) http.HandlerFunc {
+// withRouting adds the routing block to a state event, so the dashboard shows
+// the current minutes and effective runner without refetching /api/status.
+func withRouting(cfg *config.Config, st *state.State, ev state.Event) state.Event {
+	if snap, ok := ev.Data.(state.FleetState); ok {
+		ev.Data = FleetWithRouting{FleetState: snap, Routing: routingStatus(cfg, st)}
+	}
+	return ev
+}
+
+func handleSSEStream(cfg *config.Config, st *state.State, heartbeatInterval time.Duration) http.HandlerFunc {
 	if heartbeatInterval <= 0 {
 		heartbeatInterval = 5 * time.Second
 	}
@@ -30,10 +40,7 @@ func handleSSEStream(st *state.State, heartbeatInterval time.Duration) http.Hand
 		w.WriteHeader(http.StatusOK)
 
 		// Emit initial snapshot event
-		initialEvent := state.Event{
-			Type: "state",
-			Data: st.GetSnapshot(),
-		}
+		initialEvent := withRouting(cfg, st, state.Event{Type: "state", Data: st.GetSnapshot()})
 		if bytes, err := initialEvent.Format(); err == nil {
 			_, _ = w.Write(bytes)
 			flusher.Flush()
@@ -54,7 +61,7 @@ func handleSSEStream(st *state.State, heartbeatInterval time.Duration) http.Hand
 				if !open {
 					return
 				}
-				bytes, err := ev.Format()
+				bytes, err := withRouting(cfg, st, ev).Format()
 				if err != nil {
 					continue
 				}

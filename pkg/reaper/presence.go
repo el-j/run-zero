@@ -1,0 +1,64 @@
+package reaper
+
+import (
+	"context"
+	"time"
+
+	"github.com/el-j/run-zero/pkg/state"
+)
+
+// presence is whether GitHub last saw a runner online or offline.
+type presence struct {
+	offlineSince time.Time // zero while online
+	checked      time.Time
+	elsewhere    bool // seen online without running locally: another host serves it
+}
+
+// noteOnline records that GitHub sees runner name online.
+func (r *Reaper) noteOnline(name string, elsewhere bool) {
+	r.presences[name] = presence{checked: r.now(), elsewhere: elsewhere}
+}
+
+// noteOffline records that GitHub sees runner name offline, or not at all, and
+// reports whether it has for staleAfter: a shorter blip proves nothing.
+func (r *Reaper) noteOffline(name string) bool {
+	p := r.presences[name]
+	if p.offlineSince.IsZero() {
+		p.offlineSince = r.now()
+	}
+	p.checked, p.elsewhere = r.now(), false
+	r.presences[name] = p
+	return r.now().Sub(p.offlineSince) >= staleAfter
+}
+
+// online reports whether GitHub last saw runner name online.
+func (r *Reaper) online(name string) bool {
+	p, known := r.presences[name]
+	return known && p.offlineSince.IsZero()
+}
+
+// isDead reports whether runner name of repo, which does not run locally, has
+// been offline for staleAfter. One seen online, served by another run-zero
+// host, is looked up again only after staleAfter.
+func (r *Reaper) isDead(ctx context.Context, repo, name string, listings map[string]map[string]string) bool {
+	if r.presences[name].elsewhere && r.now().Sub(r.presences[name].checked) < staleAfter {
+		return false
+	}
+	switch r.heartbeat(ctx, repo, name, listings) {
+	case "":
+		return false
+	case "offline":
+		return r.noteOffline(name)
+	}
+	r.noteOnline(name, true)
+	return false
+}
+
+// runnerNames returns the set of names of runners.
+func runnerNames(runners []state.RunnerInfo) map[string]bool {
+	names := make(map[string]bool, len(runners))
+	for _, runner := range runners {
+		names[runner.Name] = true
+	}
+	return names
+}

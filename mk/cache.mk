@@ -26,13 +26,33 @@ define clean_cache_dir
 @echo "$(GREEN)$(2) cache cleared.$(RESET)"
 endef
 
+# The actions/cache server bind-mounts $(CACHE_DIR)/actions-cache; recreate that
+# directory and restart the server after `clean-cache`, or it keeps writing to the
+# deleted one.
+define restart_actions_cache
+@if [ -n "$$(docker compose --profile actions-cache ps -q actions-cache 2>/dev/null)" ]; then \
+	mkdir -p "$(CACHE_DIR)/actions-cache" && docker compose --profile actions-cache restart actions-cache; \
+fi
+endef
+
+# Checks the server from the host and from a plain container, there also at the address
+# runners are given (API_BASE_URL).
+define smoke_actions_cache
+@host="$$(docker compose --profile actions-cache port actions-cache 3000 2>/dev/null)"; host="http://$${host:-localhost:49508}/health"; \
+	url="$$(docker compose --profile actions-cache config 2>/dev/null | sed -n 's/^ *API_BASE_URL: *//p' | tr -d '"')"; fail=0; \
+	if curl -fsS "$$host" >/dev/null; then echo "  ✓ Actions cache (host): $$host"; else echo "  ✗ Actions cache host endpoint unavailable"; fail=1; fi; \
+	for u in http://actions-cache:3000 "$$url"; do \
+		if docker run --rm --network runner-network curlimages/curl:8.10.1 -fsS "$$u/health" >/dev/null; then echo "  ✓ Actions cache (runner-network): $$u/health"; else echo "  ✗ Actions cache not reachable from runner-network at $$u"; fail=1; fi; \
+	done; [ $$fail -eq 0 ]
+endef
+
 PROXY_VOLUMES := verdaccio-storage athens-storage docker-mirror-storage apt-cacher-storage devpi-storage kellnr-storage
 
 ##@ Caches & disk usage
 
 .PHONY: init-cache
 init-cache: ## Initialize host cache directories
-	@mkdir -p $(addprefix $(CACHE_DIR)/,toolcache npm yarn pnpm pip uv go-mod go-build cargo-registry)
+	@mkdir -p $(addprefix $(CACHE_DIR)/,toolcache npm yarn pnpm pip uv go-mod go-build cargo-registry actions-cache)
 
 .PHONY: info
 info: ## Show disk usage of everything run-zero manages (cache dir, volumes, images, VMs)
@@ -86,20 +106,21 @@ cache-smoke: ## Validate proxy caches are reachable from host and runner-network
 	@echo "$(CYAN)Checking host-published cache endpoints...$(RESET)"
 	@fail=0; \
 	for e in "Verdaccio|http://localhost:49501/" "Athens|http://localhost:49500/" \
-	         "devpi|http://localhost:49507/root/pypi/+simple/" "apt-cacher|http://localhost:49503/acng-report.html" \
+	         "devpi|http://localhost:49507/+api" "apt-cacher|http://localhost:49503/acng-report.html" \
 	         "kellnr|http://localhost:49506/api/v1/cratesio/config.json" "Docker mirror|http://localhost:49502/v2/"; do \
 		name=$${e%%|*}; url=$${e#*|}; \
-		if curl -fsS "$$url" >/dev/null; then echo "  ✓ $$name (host): $$url"; else echo "  ✗ $$name host endpoint unavailable"; fail=1; fi; \
+		if curl -fsS --max-time 5 "$$url" >/dev/null; then echo "  ✓ $$name (host): $$url"; else echo "  ✗ $$name host endpoint unavailable"; fail=1; fi; \
 	done; [ $$fail -eq 0 ]
 	@echo "$(CYAN)Checking cache endpoints from runner-network DNS...$(RESET)"
 	@docker network inspect runner-network >/dev/null 2>&1 || (echo "  ✗ Docker network 'runner-network' not found. Run 'make start' first." && exit 1)
 	@fail=0; \
 	for e in "Verdaccio|http://verdaccio:4873/" "Athens|http://athens:3000/" \
-	         "devpi|http://devpi:3141/root/pypi/+simple/" "apt-cacher|http://apt-cacher:3142/acng-report.html" \
+	         "devpi|http://devpi:3141/+api" "apt-cacher|http://apt-cacher:3142/acng-report.html" \
 	         "kellnr|http://kellnr:8000/api/v1/cratesio/config.json"; do \
 		name=$${e%%|*}; url=$${e#*|}; \
-		if docker run --rm --network runner-network curlimages/curl:8.10.1 -fsS "$$url" >/dev/null; then echo "  ✓ $$name (runner-network): $$url"; else echo "  ✗ $$name runner-network endpoint unavailable"; fail=1; fi; \
+		if docker run --rm --network runner-network curlimages/curl:8.10.1 -fsS --max-time 5 "$$url" >/dev/null; then echo "  ✓ $$name (runner-network): $$url"; else echo "  ✗ $$name runner-network endpoint unavailable"; fail=1; fi; \
 	done; [ $$fail -eq 0 ]
+	$(if $(ACTIONS_CACHE_ON),$(smoke_actions_cache),@echo "  - Actions cache server is off (experimental, opt-in: ACTIONS_CACHE_ENABLED=true)")
 	@echo "$(CYAN)Inspecting host Docker daemon registry mirrors...$(RESET)"
 	@mirrors=$$(docker info --format '{{json .RegistryConfig.Mirrors}}' 2>/dev/null || echo '[]'); \
 		echo "  Mirrors: $$mirrors"; \
@@ -107,6 +128,10 @@ cache-smoke: ## Validate proxy caches are reachable from host and runner-network
 			echo "  ✓ Host Docker daemon mirror includes run-zero docker-mirror" || \
 			echo "  ⚠ Host Docker daemon mirror does not include run-zero docker-mirror (Docker-backend pulls may bypass cache)"
 	@echo "$(GREEN)Cache smoke test complete.$(RESET)"
+
+.PHONY: cache-e2e
+cache-e2e: ## Save and restore through the pinned actions/cache server in a throwaway container (needs Docker)
+	RUNZERO_E2E_DOCKER=1 go test -count=1 -v ./test/e2e/actionscache
 
 .PHONY: clean-caches
 clean-caches: clean-cache clean-verdaccio clean-athens clean-docker-mirror clean-apt-cacher clean-devpi clean-kellnr ## Clear EVERY cache: host cache dir + all proxy volumes (not images/VMs)
@@ -116,6 +141,7 @@ clean-caches: clean-cache clean-verdaccio clean-athens clean-docker-mirror clean
 clean-cache: ## Clear the host package/tool cache dir only (see clean-caches for everything)
 	@echo "$(YELLOW)Clearing local runner caches at $(CACHE_DIR)...$(RESET)"
 	$(call clean_cache_dir,,Runner)
+	$(restart_actions_cache)
 
 # Individual host cache subdirectories
 .PHONY: clean-npm clean-yarn clean-pnpm clean-pip clean-uv clean-go-mod clean-go-build clean-cargo-registry clean-toolcache

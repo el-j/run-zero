@@ -2,9 +2,11 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,6 +209,24 @@ func TestInitDriver_TartOnlyOnAppleSilicon(t *testing.T) {
 		}
 		if got := router.MacOSDriver() != nil; got != supported {
 			t.Errorf("supported=%v: macOS driver wired=%v", supported, got)
+		}
+	}
+}
+
+func TestDaemonRestoresPendingRecoveries(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("RUNZERO_STATE_DIR", dir)
+	for content, warned := range map[string]bool{`{}`: false, `{`: true} {
+		if err := os.WriteFile(filepath.Join(dir, "recoveries.json"), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.LoadConfig(config.MapEnv{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := NewDaemon(cfg, "test", "", "")
+		if got := strings.Contains(fmt.Sprint(d.State().GetLogs()), "pending re-runs"); got != warned {
+			t.Errorf("%s: warned = %v, want %v", content, got, warned)
 		}
 	}
 }

@@ -366,3 +366,20 @@ func TestRouter_SelectsVMDriverForEveryVMBackendName(t *testing.T) {
 		t.Error("an explicit container backend must use docker")
 	}
 }
+
+// ExtraLabels reach the runner registration on every backend, without repeats.
+func TestExtraLabelsAreRegistered(t *testing.T) {
+	spec := RunnerSpec{Repo: "o/r", Arch: "arm64", Labels: []string{"self-hosted", "local"}, ExtraLabels: []string{"ubuntu-latest", "LOCAL"}}
+	if got := strings.Join(spec.RegistrationLabels(), ","); got != "self-hosted,local,ubuntu-latest" {
+		t.Errorf("RegistrationLabels = %q", got)
+	}
+	if len(spec.Labels) != 2 {
+		t.Errorf("Labels modified: %v", spec.Labels)
+	}
+	if got := runnerEnv(spec, "n")["RUNNER_LABELS"]; got != "self-hosted,local,ubuntu-latest" {
+		t.Errorf("docker RUNNER_LABELS = %q", got)
+	}
+	if got := runnerLabels(spec); got != "local,ubuntu-latest,vm,arm64" {
+		t.Errorf("VM labels = %q", got)
+	}
+}

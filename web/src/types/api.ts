@@ -47,7 +47,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Legacy cache clean action */
+        /** @description Removed: always answers 410. Use POST /cache/purge */
         post: operations["Api_cleanCache"];
         delete?: never;
         options?: never;
@@ -323,6 +323,16 @@ export interface components {
             total_minutes_used?: number;
             /** Format: int32 */
             total_paid_minutes_used?: number;
+            /**
+             * Format: int32
+             * @description Included minus used minutes, floored at 0; meaningful only when minutes_known
+             */
+            minutes_remaining?: number;
+            minutes_known?: boolean;
+            /** @description When this billing data was read (RFC 3339) */
+            as_of?: string;
+            /** @description Endpoint family used: legacy or usage */
+            source?: string;
         };
         /** @description Storage usage for a specific cache category */
         CacheCategoryUsage: {
@@ -333,6 +343,7 @@ export interface components {
         };
         /** @description Cache purge request */
         CachePurgeRequest: {
+            /** @description One of the known cache directories, e.g. npm; anything else is rejected with 400 */
             category?: string;
             repo?: string;
             all?: boolean;
@@ -343,15 +354,6 @@ export interface components {
             total_bytes: number;
             total_human: string;
             categories: components["schemas"]["CacheCategoryUsage"][];
-        };
-        /** @description Legacy clean-cache request */
-        CleanCacheRequest: {
-            category?: string;
-        };
-        /** @description Legacy clean-cache response */
-        CleanCacheResponse: {
-            status: string;
-            cleared: string[];
         };
         /** @description Generic error response */
         ErrorResponse: {
@@ -382,6 +384,7 @@ export interface components {
             /** Format: int32 */
             rate_limit_limit?: number;
             actions_billing?: components["schemas"]["ActionsBilling"];
+            routing?: components["schemas"]["RoutingStatus"];
         };
         /** @description One image a build covers */
         ImageBuildItem: {
@@ -482,6 +485,9 @@ export interface components {
             queue_position?: number | null;
             waiting_reason?: string;
             run_url?: string;
+            route_reason?: string;
+            /** @description Why no runner can finish this in-progress job; absent while its runner is alive */
+            stale_reason?: string;
             runner_name?: string;
             /** Format: int32 */
             stages_done?: number;
@@ -500,6 +506,26 @@ export interface components {
         RepoPriorityAction: {
             priority: string[];
             paused: string[];
+        };
+        /** @description Where hosted-label jobs go right now, derived from mode and billing */
+        RoutingStatus: {
+            /** @enum {string} */
+            mode: "auto" | "zero" | "github";
+            /** Format: int32 */
+            threshold: number;
+            /** @enum {string} */
+            on_unknown: "take" | "leave";
+            /** Format: int32 */
+            minutes_remaining: number;
+            minutes_known: boolean;
+            billing_ok: boolean;
+            /** @description True when the scaler enforces the routing decision; older daemons that only save the mode omit it or report false */
+            active: boolean;
+            /**
+             * @description Where a private repo's hosted-label job goes right now
+             * @enum {string}
+             */
+            effective: "github" | "run-zero";
         };
         /** @description Manual runner control action */
         RunnerControlAction: {
@@ -520,6 +546,8 @@ export interface components {
             name: string;
             status: string;
             state: string;
+            /** @description The runner is online on GitHub without a job */
+            idle?: boolean;
             target_repo: string;
             target_arch: string;
             backend: string;
@@ -600,8 +628,18 @@ export interface components {
             discovery_interval?: number;
             proxies_enabled?: boolean;
             cache_enabled?: boolean;
+            /** @description Experimental, opt-in (default false): patch new runners to use the local actions/cache server. Not verified with real GitHub jobs; artifact requests go through the server too. */
+            actions_cache_enabled?: boolean;
             host_cache_dir?: string;
             native_arch_override?: string;
+            /** @enum {string} */
+            runner_mode?: "auto" | "zero" | "github";
+            /** Format: int32 */
+            minutes_threshold?: number;
+            /** @enum {string} */
+            minutes_on_unknown?: "take" | "leave";
+            /** Format: int32 */
+            actions_included_minutes?: number;
         };
         /** @description Workflow run action request (cancel, re-run, or re-run failed) */
         WorkflowActionRequest: {
@@ -689,21 +727,8 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CleanCacheRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description The request has succeeded. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CleanCacheResponse"];
-                };
-            };
             /** @description An unexpected error response. */
             default: {
                 headers: {

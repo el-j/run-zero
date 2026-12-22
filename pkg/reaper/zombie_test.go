@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/el-j/run-zero/pkg/github"
 	"github.com/el-j/run-zero/pkg/state"
@@ -25,7 +26,7 @@ func zombieGitHub(t *testing.T, cancelCode, runsCode int) (*github.Client, *[]st
 		mu.Unlock()
 		switch {
 		case r.URL.Path == "/repos/o/z/actions/runners":
-			_, _ = w.Write([]byte(`{"total_count":1,"runners":[{"id":9,"name":"runzero-zombie","status":"offline","busy":true}]}`))
+			_, _ = w.Write([]byte(`{"total_count":2,"runners":[{"id":9,"name":"runzero-zombie","status":"offline","busy":true},{"id":10,"name":"nas","status":"offline"}]}`))
 		case r.URL.Path == "/repos/o/z/actions/runs" && runsCode != 0:
 			w.WriteHeader(runsCode)
 		case r.URL.Path == "/repos/o/z/actions/runs" && r.URL.Query().Get("status") == "in_progress":
@@ -57,8 +58,25 @@ func reconcileZombie(t *testing.T, gh *github.Client) []string {
 	var logs []string
 	r := NewReaper(&mockDriver{}, gh, Timeouts{})
 	r.Logf = func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }
-	r.Reconcile(context.Background(), []state.RunnerInfo{{ID: "x", Name: "runzero-zombie", TargetRepo: "o/z"}}, 0)
+	reconcileOverStaleAfter(r, func() {
+		if len(logs) != 0 {
+			t.Errorf("acted on a short offline blip: %v", logs)
+		}
+	})
 	return logs
+}
+
+// reconcileOverStaleAfter runs one pass, then between, then a pass staleAfter
+// later. Another runner of the repo is alive locally; the zombie is not.
+func reconcileOverStaleAfter(r *Reaper, between func()) {
+	r.SetExecutor(&mockCmdExecutor{})
+	now := time.Now()
+	r.Now = func() time.Time { return now }
+	local := []state.RunnerInfo{{ID: "x", Name: "runzero-alive", TargetRepo: "o/z"}}
+	r.Reconcile(context.Background(), local, 0)
+	between()
+	now = now.Add(staleAfter)
+	r.Reconcile(context.Background(), local, 0)
 }
 
 func TestReconcile_CancelsJobsOrphanedOnZombieRunner(t *testing.T) {
@@ -99,10 +117,44 @@ func TestReconcile_ZombieCancelFailureIsLogged(t *testing.T) {
 func TestReconcile_ZombieJobListingFailureIsTolerated(t *testing.T) {
 	gh, calls := zombieGitHub(t, http.StatusAccepted, http.StatusInternalServerError)
 	r := NewReaper(&mockDriver{}, gh, Timeouts{}) // no Logf: logging must be optional
-	r.Reconcile(context.Background(), []state.RunnerInfo{{ID: "x", Name: "runzero-zombie", TargetRepo: "o/z"}}, 0)
+	reconcileOverStaleAfter(r, func() {})
 	for _, c := range *calls {
 		if strings.HasSuffix(c, "/cancel") {
 			t.Fatalf("nothing can be cancelled when jobs cannot be listed: %v", *calls)
+		}
+	}
+}
+
+// A zombie may wait for other jobs of its run for hours; its repo's jobs are
+// not listed on every pass meanwhile.
+func TestReconcile_ZombieJobsAreListedSparingly(t *testing.T) {
+	gh, calls := zombieGitHub(t, http.StatusInternalServerError, 0)
+	r := NewReaper(&mockDriver{}, gh, Timeouts{})
+	r.SetExecutor(&mockCmdExecutor{})
+	now := time.Now()
+	r.Now = func() time.Time { return now }
+	local := []state.RunnerInfo{{ID: "x", Name: "runzero-alive", TargetRepo: "o/z"}}
+	listed := func() (n int) {
+		for _, c := range *calls {
+			if c == "GET /repos/o/z/actions/runs/55/jobs" {
+				n++
+			}
+		}
+		return n
+	}
+	for _, step := range []struct {
+		after time.Duration
+		want  int
+	}{{0, 0}, {staleAfter, 1}, {staleAfter - 1, 1}, {1, 2}} {
+		now = now.Add(step.after)
+		r.Reconcile(context.Background(), local, 0)
+		if got := listed(); got != step.want {
+			t.Fatalf("after %s: jobs listed %d times, want %d", step.after, got, step.want)
+		}
+	}
+	for _, c := range *calls {
+		if c == "DELETE /repos/o/z/actions/runners/10" {
+			t.Fatal("deleted a runner that is not run-zero's")
 		}
 	}
 }

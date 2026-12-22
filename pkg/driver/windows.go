@@ -320,7 +320,7 @@ func winGuestScript(spec RunnerSpec, name string) string {
 		fmt.Fprintf(&b, "$env:%s=\"%s\"; ", k, spec.Env[k])
 	}
 	labels := runnerLabels(spec)
-	fmt.Fprintf(&b, "Set-Location C:\\actions-runner; .\\config.cmd --unattended --ephemeral --replace --url https://github.com/%s --token %s --name %s --labels %s --work _work; .\\run.cmd; Stop-Computer -Force",
-		spec.Repo, spec.Token, name, labels)
+	fmt.Fprintf(&b, "Set-Location C:\\actions-runner; %s.\\config.cmd --unattended --ephemeral --replace --url https://github.com/%s --token %s --name %s --labels %s --work _work; .\\run.cmd; Stop-Computer -Force",
+		winActionsCacheSetup(spec), spec.Repo, spec.Token, name, labels)
 	return b.String()
 }

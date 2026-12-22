@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { type QueuedJob } from "../api/client";
+import { type CompletedJob, type QueuedJob } from "../api/client";
 import {
   groupJobsByRun,
   isGitHubHostedJob,
@@ -24,6 +24,15 @@ describe("isGitHubHostedJob", () => {
     expect(isGitHubHostedJob({ labels: ["self-hosted", "arm64", "linux"] })).toBe(false);
     expect(isGitHubHostedJob({ labels: ["linux", "arm64"] })).toBe(false);
     expect(isGitHubHostedJob({})).toBe(false);
+  });
+
+  it("does not mistake a hosted-label job run-zero took for a GitHub-hosted one", () => {
+    const labels = ["ubuntu-latest"];
+    expect(isGitHubHostedJob({ labels, runner_name: "runzero-j1-r2-amd64-hosted-ab" })).toBe(false);
+    expect(isGitHubHostedJob({ labels, route_reason: "minutes-low", queue_position: 1 })).toBe(false);
+    expect(isGitHubHostedJob({ labels, route_reason: "minutes-ok" })).toBe(true);
+    expect(isGitHubHostedJob({ labels, queue_position: 1 })).toBe(true);
+    expect(isGitHubHostedJob({ labels, runner_name: "GitHub Actions 3", route_reason: "minutes-ok", queue_position: 1 })).toBe(true);
   });
 });
 
@@ -245,5 +254,86 @@ describe("renderGroupedCompletedCards and renderGroupedCompletedTable", () => {
     expect(html).toContain("Release Pipeline #70");
     expect(html).toContain("2 jobs in run");
     expect(html).toContain("Retry failed");
+  });
+});
+
+describe("route reason in the grouped queue views", () => {
+  const job = (id: number, route_reason?: string): QueuedJob => ({
+    id,
+    run_id: 100,
+    name: `job-${id}`,
+    repo: "org/repo",
+    status: "queued",
+    labels: [],
+    html_url: "http://j",
+    route_reason,
+  });
+  const html = (jobs: QueuedJob[]) => [
+    renderGroupedQueueCards(groupJobsByRun(jobs)),
+    renderGroupedQueueTable(groupJobsByRun(jobs)),
+  ];
+
+  it("shows the badge only for jobs that carry a reason", () => {
+    for (const h of html([job(1, "mode zero"), job(2)])) {
+      expect(h.match(/route-reason-badge/g)).toHaveLength(1);
+      expect(h).toContain("mode zero");
+    }
+  });
+
+  it("shows no badge when no job has a reason", () => {
+    for (const h of html([job(1)])) expect(h).not.toContain("route-reason-badge");
+  });
+
+  it("escapes an HTML reason", () => {
+    for (const h of html([job(1, "<img onerror=x>")])) {
+      expect(h).not.toContain("<img onerror=x>");
+      expect(h).toContain("&lt;img onerror=x&gt;");
+    }
+  });
+});
+
+describe("route reason in the grouped completed views", () => {
+  const done = (id: number, conclusion: string, route_reason?: string): CompletedJob => ({
+    id,
+    run_id: 500,
+    name: `job-${id}`,
+    repo: "org/repo",
+    conclusion,
+    labels: [],
+    html_url: "http://j",
+    route_reason,
+  });
+  const html = (jobs: CompletedJob[]) => [
+    renderGroupedCompletedCards(groupJobsByRun(jobs)),
+    renderGroupedCompletedTable(groupJobsByRun(jobs)),
+  ];
+
+  it("shows the badge only for jobs that carry a reason (done and failed)", () => {
+    for (const h of html([done(1, "success", "minutes-low"), done(2, "failure", "mode zero"), done(3, "success")])) {
+      expect(h.match(/route-reason-badge/g)).toHaveLength(2);
+      expect(h).toContain("minutes-low");
+      expect(h).toContain("mode zero");
+    }
+  });
+
+  it("shows no badge when no job has a reason", () => {
+    for (const h of html([done(1, "failure")])) expect(h).not.toContain("route-reason-badge");
+  });
+
+  it("escapes an HTML reason", () => {
+    for (const h of html([done(1, "failure", "<img onerror=x>")])) {
+      expect(h).not.toContain("<img onerror=x>");
+      expect(h).toContain("&lt;img onerror=x&gt;");
+    }
+  });
+});
+
+describe("stale jobs", () => {
+  it("are flagged with the reason in cards and table rows", () => {
+    const runs = groupJobsByRun([
+      { id: 1, run_id: 5, name: "build", status: "in_progress", labels: [], html_url: "u", repo: "o/r", stale_reason: "runner is gone" },
+    ]);
+    expect(renderGroupedQueueCards(runs)).toContain("runner is gone");
+    expect(renderGroupedQueueTable(runs)).toContain("runner is gone");
   });
 });

@@ -1,8 +1,20 @@
 package config
 
 import (
+	"fmt"
+	"regexp"
 	"strings"
+
+	"github.com/el-j/run-zero/pkg/routing"
 )
+
+// DefaultActionsCacheServerURL reaches the actions-cache compose service. OrbStack
+// resolves the name in containers, in VMs and in containers inside VMs; elsewhere the
+// runner bootstrap maps it to the host.
+const DefaultActionsCacheServerURL = "http://host.orb.internal:49508"
+
+// The URL ends up in guest scripts and hosts files: a plain host and port only.
+var actionsCacheServerURL = regexp.MustCompile(`^https?://[A-Za-z0-9.-]+(:[0-9]+)?$`)
 
 // LoadConfig parses and validates daemon settings from an EnvLookup source.
 // Settings are validated in a fixed order, so the first invalid one is reported.
@@ -14,7 +26,9 @@ func LoadConfig(env EnvLookup) (*Config, error) {
 	for _, load := range []func(EnvLookup, *Config) error{
 		loadGitHubSettings,
 		loadRunnerSettings,
+		loadActionsCacheSettings,
 		loadIntervalSettings,
+		loadRoutingSettings,
 		loadDashboardSettings,
 		loadVMSettings,
 	} {
@@ -71,6 +85,7 @@ func loadRunnerSettings(env EnvLookup, cfg *Config) error {
 	cfg.RunnerArch = opts.arch
 	cfg.ProxiesEnabled = opts.proxies
 	cfg.CacheEnabled = opts.cache
+	cfg.ActionsCacheEnabled = opts.actionsCache
 	cfg.HostCacheDir = opts.hostCache
 	cfg.MinRunners = opts.minRunners
 	cfg.MaxRunners = opts.maxRunners
@@ -85,6 +100,17 @@ func loadRunnerSettings(env EnvLookup, cfg *Config) error {
 	return err
 }
 
+func loadActionsCacheSettings(env EnvLookup, cfg *Config) error {
+	cfg.ActionsCacheServerURL = strings.TrimSuffix(lookupTrimmed(env, "ACTIONS_CACHE_SERVER_URL"), "/")
+	if cfg.ActionsCacheServerURL == "" {
+		cfg.ActionsCacheServerURL = DefaultActionsCacheServerURL
+	}
+	if !actionsCacheServerURL.MatchString(cfg.ActionsCacheServerURL) {
+		return &ConfigError{Message: fmt.Sprintf("ACTIONS_CACHE_SERVER_URL='%s' must be http(s)://host[:port]", cfg.ActionsCacheServerURL)}
+	}
+	return nil
+}
+
 func loadIntervalSettings(env EnvLookup, cfg *Config) error {
 	pollIntervalMax := 3600
 	var err error
@@ -95,6 +121,31 @@ func loadIntervalSettings(env EnvLookup, cfg *Config) error {
 		return err
 	}
 	cfg.ActionsBillingRefreshInterval, err = parseInt(env, "ACTIONS_BILLING_REFRESH_INTERVAL", 300, 30, nil)
+	return err
+}
+
+func loadRoutingSettings(env EnvLookup, cfg *Config) error {
+	var err error
+	if cfg.RunnerMode, err = parseChoice(env, "RUNNER_MODE", string(routing.ModeAuto), validRunnerModes); err != nil {
+		return err
+	}
+	if cfg.MinutesThreshold, err = parseInt(env, "MINUTES_THRESHOLD", 50, 0, nil); err != nil {
+		return err
+	}
+	if cfg.MinutesOnUnknown, err = parseChoice(env, "MINUTES_ON_UNKNOWN", "take", validOnUnknown); err != nil {
+		return err
+	}
+	marginMax := 100
+	if cfg.MinutesMarginPercent, err = parseInt(env, "MINUTES_MARGIN_PERCENT", routing.DefaultMarginPercent, 0, &marginMax); err != nil {
+		return err
+	}
+	if cfg.LeaveGrace, err = parseInt(env, "LEAVE_GRACE", 90, 10, nil); err != nil {
+		return err
+	}
+	if cfg.IdleTTL, err = parseInt(env, "IDLE_TTL", 300, 30, nil); err != nil {
+		return err
+	}
+	cfg.ActionsIncludedMinutes, err = parseInt(env, "ACTIONS_INCLUDED_MINUTES", 0, 0, nil)
 	return err
 }
 

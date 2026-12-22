@@ -91,6 +91,14 @@ describe("renderRunners", () => {
     expect(dom.runnersTableEmpty!.classList.contains("hidden")).toBe(true);
   });
 
+  it("shows a runner that is online without a job as idle, whatever its container status", () => {
+    state.currentViewMode = "table";
+    renderRunners([runner({ id: "i", name: "waiting", status: "Up 3 minutes", idle: true })]);
+    expect(document.body.innerHTML).toContain("IDLE</b>");
+    expect(document.body.innerHTML).toContain(">IDLE</span>");
+    expect(document.body.innerHTML).not.toContain("UP 3 MINUTES");
+  });
+
   it("shows the empty states with no runners", () => {
     renderRunners([]);
     expect(dom.runnersEmptyState!.classList.contains("hidden")).toBe(false);
@@ -454,5 +462,36 @@ describe("renderRunners grouped by workflow run", () => {
     expect(groups[1].textContent).toContain("Workflow");
     expect(groups[1].textContent).toContain("Run #6");
     expect(dom.runnersGrid!.textContent).not.toContain("Standby / Idle");
+  });
+});
+
+describe("renderRunners by project", () => {
+  const fleet = () => [
+    runner({ id: "1", name: "one", target_repo: "o/zeta", run_id: 10 }),
+    runner({ id: "2", name: "two", target_repo: "o/alpha", run_id: 20 }),
+    runner({ id: "3", name: "three", target_repo: "o/zeta", run_id: 11 }),
+    runner({ id: "4", name: "idle", target_repo: "" }),
+  ];
+
+  it("sections runner cards by project in jobs mode", () => {
+    state.groupByProject = true;
+    state.currentGroupingMode = "jobs";
+    renderRunners(fleet());
+    const sections = [...dom.runnersGrid!.querySelectorAll<HTMLElement>(".project-group")];
+    expect(sections.map((s) => s.dataset.repo)).toEqual(["o/alpha", "o/zeta", ""]);
+    expect(sections[1].querySelectorAll(".runner-card")).toHaveLength(2);
+    expect(sections[1].querySelectorAll(".runner-run-group")).toHaveLength(0);
+  });
+
+  it("keeps run groups inside each project in runs mode", () => {
+    state.groupByProject = true;
+    state.currentGroupingMode = "runs";
+    renderRunners(fleet());
+    const zeta = dom.runnersGrid!.querySelector<HTMLElement>('.project-group[data-repo="o/zeta"]')!;
+    expect(zeta.querySelectorAll(".runner-run-group")).toHaveLength(2);
+    const rows = [...dom.runnersTableBody!.querySelectorAll("tr")];
+    expect(rows.filter((r) => r.classList.contains("project-group-row"))).toHaveLength(3);
+    expect(rows.filter((r) => r.classList.contains("runner-run-group-row"))).toHaveLength(4);
+    expect(rows[0].classList.contains("project-group-row")).toBe(true);
   });
 });

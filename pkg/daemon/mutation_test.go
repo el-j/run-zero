@@ -154,13 +154,6 @@ func TestTopUpStandby_SpawnsOnlyTheMissingRunners(t *testing.T) {
 	}
 }
 
-func TestCountStandby(t *testing.T) {
-	id := int64(1)
-	if n := countStandby([]state.RunnerInfo{{}, {}, {JobID: &id}, {RunID: &id}}); n != 2 {
-		t.Fatalf("got %d", n)
-	}
-}
-
 func TestJobVMReason_CachedResult(t *testing.T) {
 	f, gh := newFakeGH(t, workflowRoute(servicesWorkflow))
 	s, _ := newTestScaler(t, baseCfg("o/a"), gh, nil, nil, "o/a")

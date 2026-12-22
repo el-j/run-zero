@@ -57,6 +57,66 @@ func TestHandleCachePurge_PurgesTheRequestedCategoryOfTheConfiguredDir(t *testin
 	}
 }
 
+func TestHandleCachePurge_ReportsFailures(t *testing.T) {
+	linked := t.TempDir()
+	if err := os.Symlink(t.TempDir(), filepath.Join(linked, "npm")); err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct {
+		dir, body string
+		status    int
+		message   string
+	}{
+		"category cannot be deleted": {linked, `{"category":"npm"}`, http.StatusInternalServerError, "outside the cache directory"},
+		"path traversal":             {t.TempDir(), `{"category":"../x"}`, http.StatusBadRequest, "unknown cache"},
+		"absolute path":              {t.TempDir(), `{"category":"/etc"}`, http.StatusBadRequest, "unknown cache"},
+		"empty category":             {t.TempDir(), `{"category":""}`, http.StatusBadRequest, "category, repo or all"},
+		"repo without a name":        {t.TempDir(), `{"repo":".."}`, http.StatusBadRequest, "unknown cache"},
+		"cache directory is missing": {filepath.Join(t.TempDir(), "gone"), `{"all":true}`, http.StatusInternalServerError, "gone"},
+		"malformed body":             {t.TempDir(), `{"all":`, http.StatusBadRequest, "Invalid JSON"},
+		"no scope":                   {t.TempDir(), `{}`, http.StatusBadRequest, "category, repo or all"},
+		"no body":                    {t.TempDir(), ``, http.StatusBadRequest, "Invalid JSON"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := state.NewState(1, "t", nil)
+			rec := serve(handleCachePurge(&config.Config{HostCacheDir: tc.dir}, st), http.MethodPost, tc.body)
+
+			var body struct {
+				OK    bool   `json:"ok"`
+				Error string `json:"error"`
+			}
+			_ = json.Unmarshal(rec.Body.Bytes(), &body)
+			if rec.Code != tc.status || body.OK || !strings.Contains(body.Error, tc.message) {
+				t.Errorf("got %d %s", rec.Code, rec.Body)
+			}
+			for _, l := range st.GetLogs() {
+				if strings.Contains(l.Message, "Purged cache") {
+					t.Errorf("a failed purge must not be logged as done: %q", l.Message)
+				}
+			}
+			if tc.status == http.StatusInternalServerError && !strings.Contains(lastLog(st), tc.message) {
+				t.Errorf("the failure must be logged, last log is %q", lastLog(st))
+			}
+		})
+	}
+}
+
+func TestHandleCachePurge_NamesThePurgedRepo(t *testing.T) {
+	st := state.NewState(1, "t", nil)
+	rec := serve(handleCachePurge(&config.Config{HostCacheDir: t.TempDir()}, st), http.MethodPost, `{"repo":"o/r"}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"cleared":["o/r"]`) || !strings.HasSuffix(lastLog(st), "Purged cache: o/r") {
+		t.Errorf("got %d %s, log %q", rec.Code, rec.Body, lastLog(st))
+	}
+}
+
+func lastLog(st *state.State) string {
+	logs := st.GetLogs()
+	if len(logs) == 0 {
+		return ""
+	}
+	return logs[len(logs)-1].Message
+}
+
 func TestHandleSettings_ReportsWhetherATokenIsConfigured(t *testing.T) {
 	for token, want := range map[string]bool{"tok": true, "": false} {
 		var body map[string]any
@@ -100,13 +160,18 @@ func TestValidateAndApplySettings_AcceptsLimitValues(t *testing.T) {
 	for _, p := range []SettingsPayload{
 		{MaxRunners: &one}, {MinRunners: &zero}, {MinRunners: &four}, {PollInterval: &one}, {PollInterval: &max},
 	} {
-		if _, err := validateAndApplySettings(&config.Config{MaxRunners: 4}, state.NewState(4, "t", nil), &p); err != nil {
+		if _, err := prepareSettingsUpdate(&config.Config{MaxRunners: 4}, &p); err != nil {
 			t.Errorf("%+v rejected: %v", p, err)
 		}
 	}
 	cfg := &config.Config{MaxRunners: 4}
-	if _, err := validateAndApplySettings(cfg, state.NewState(4, "t", nil), &SettingsPayload{RunnerCPUs: &one}); err != nil || cfg.RunnerCPUs != 1 {
-		t.Fatalf("RUNNER_CPUS=1 must apply: %v %d", err, cfg.RunnerCPUs)
+	st := state.NewState(4, "t", nil)
+	if _, err := prepareSettingsUpdate(cfg, &SettingsPayload{RunnerCPUs: &one}); err != nil {
+		t.Fatalf("RUNNER_CPUS=1 must validate: %v", err)
+	}
+	applySettingsInMemory(cfg, st, &SettingsPayload{RunnerCPUs: &one})
+	if cfg.RunnerCPUs != 1 {
+		t.Fatalf("RUNNER_CPUS=1 must apply: %d", cfg.RunnerCPUs)
 	}
 }
 

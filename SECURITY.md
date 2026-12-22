@@ -49,6 +49,9 @@ Consequences:
   keep self-hosted runners on private repositories only.
 - Treat anyone with write access to a monitored repository as having local code
   execution on the runner host.
+- `RUNNER_MODE=zero` also takes `ubuntu-latest` jobs of public repositories. In `auto` mode run-zero leaves
+  them to GitHub, except in a repository whose visibility it cannot read: after `LEAVE_GRACE` it takes
+  that repository's jobs too.
 
 ### Credentials and where they flow
 
@@ -59,8 +62,9 @@ Consequences:
 | `RUNZERO_BRIDGE_TOKEN` | autoscaler and Host VM Bridge (`.env`, launchd plist `0600`) | No. |
 
 Use a fine-grained PAT scoped to exactly the repositories you monitor, with *Administration:
-read & write* (for runner registration) and *Actions: read*. `make env` writes `.env` with
-mode `0600`.
+read & write* (for runner registration) and *Actions: read & write* (reading the queue, cancelling and
+re-running runs). Runner mode `auto` also reads your Actions minutes, see
+[ACTIONS_BILLING_HOWTO.md](ACTIONS_BILLING_HOWTO.md). `make env` writes `.env` with mode `0600`.
 
 **Static compose runners** (the opt-in `profiles:` services) register themselves, so they
 receive a credential directly. Prefer giving them `RUNNER_TOKEN` (a registration token) over
@@ -102,3 +106,23 @@ Verdaccio, Athens, devpi, kellnr, apt-cacher-ng and the Docker registry mirror a
 unauthenticated pull-through caches on published ports. A job can read anything another job
 pulled through them. Do not use them for private packages that must stay isolated between
 repositories.
+
+### Local Actions cache server (experimental, opt-in)
+
+Off unless `ACTIONS_CACHE_ENABLED=true`. Port 49508 is published on `127.0.0.1` unless
+`ACTIONS_CACHE_PUBLISH_ADDR` says otherwise; any other address opens it to that network.
+
+- **Isolation holds only through the server's API.** It checks the signature of GitHub's job token on
+  every cache lookup and save and scopes entries to the repository and branches in it. The cache files
+  sit in `HOST_CACHE_DIR/actions-cache`: a job that reaches the host filesystem, through the Docker
+  socket or `/mnt/mac` in an OrbStack VM, can read and change the entries of every repository. That
+  matches the trust boundary above: every job is trusted code.
+- **Upload and download URLs work without the job token** for whoever holds them. Treat them like
+  credentials, and do not publish logs that contain them.
+- `/metrics` and `/health` are open. The server receives the job token over plain HTTP and forwards
+  artifact requests with it to GitHub, so only publish the port on a network you trust.
+- A job can write any entry in its own branch scope: do not let untrusted pull requests share a
+  repository's runners with trusted jobs.
+
+Runners pointed at it run
+with a one-byte change to `Runner.Worker.dll` (`docker/actions-cache.sh`).
