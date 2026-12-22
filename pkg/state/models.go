@@ -161,6 +161,8 @@ type QueuedJob struct {
 	WorkflowPath string `json:"-"`
 	// HeadSHA Commit the run executes (internal).
 	HeadSHA string `json:"-"`
+	// RunIncomplete The run has further jobs that could not be listed (internal).
+	RunIncomplete bool `json:"-"`
 	// RunnerName Name of the runner that handled the job.
 	RunnerName *string `json:"runner_name,omitempty"`
 	// StagesDone Number of completed workflow stages.

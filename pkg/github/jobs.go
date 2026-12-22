@@ -116,28 +116,43 @@ func (c *Client) ListActiveJobs(ctx context.Context, repo string) ([]state.Queue
 
 	var activeJobs []state.QueuedJob
 	for _, run := range allRuns {
-		jobsEndpoint := fmt.Sprintf("/repos/%s/actions/runs/%d/jobs?per_page=50", repo, run.ID)
-		var jobsResp workflowJobsResponse
-		if _, err := c.DoRequest(ctx, "GET", jobsEndpoint, nil, &jobsResp); err != nil {
-			continue
-		}
-
-		stagesTotal := len(jobsResp.Jobs)
+		jobs, complete := c.listRunJobs(ctx, repo, run.ID)
+		stagesTotal := len(jobs)
 		stagesDone := 0
-		for _, j := range jobsResp.Jobs {
+		for _, j := range jobs {
 			if j.Status == "completed" {
 				stagesDone++
 			}
 		}
 
-		for _, j := range jobsResp.Jobs {
+		for _, j := range jobs {
 			if j.Status == "queued" || j.Status == "in_progress" {
-				activeJobs = append(activeJobs, activeJob(repo, run, j, stagesDone, stagesTotal))
+				active := activeJob(repo, run, j, stagesDone, stagesTotal)
+				active.RunIncomplete = !complete
+				activeJobs = append(activeJobs, active)
 			}
 		}
 	}
 
 	return activeJobs, nil
+}
+
+// listRunJobs returns the jobs of a run, reading page after page. complete is
+// false when some could not be read.
+func (c *Client) listRunJobs(ctx context.Context, repo string, runID int64) (jobs []workflowJob, complete bool) {
+	total := 0
+	for page := 1; ; page++ {
+		endpoint := fmt.Sprintf("/repos/%s/actions/runs/%d/jobs?per_page=100&page=%d", repo, runID, page)
+		var resp workflowJobsResponse
+		if _, err := c.DoRequest(ctx, "GET", endpoint, nil, &resp); err != nil {
+			return jobs, false
+		}
+		jobs = append(jobs, resp.Jobs...)
+		total = max(total, resp.TotalCount)
+		if len(jobs) >= total || len(resp.Jobs) == 0 {
+			return jobs, len(jobs) >= total
+		}
+	}
 }
 
 // listActiveRuns returns the repo's queued runs, plus its in-progress runs when

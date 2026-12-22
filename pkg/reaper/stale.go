@@ -84,10 +84,11 @@ func runzeroRunner(j state.QueuedJob) string {
 	return *j.RunnerName
 }
 
-// hasLiveSibling reports whether another job of j's run is being executed.
-// Cancelling the run would kill it. Only a runner known to be dead counts as such.
+// hasLiveSibling reports whether another job of j's run is, or may be, being
+// executed. Cancelling the run would kill it. Only a runner known to be dead
+// counts as such.
 func hasLiveSibling(j state.QueuedJob, jobs []state.QueuedJob, dead map[string]bool) bool {
-	return slices.ContainsFunc(jobs, func(o state.QueuedJob) bool {
+	return j.RunIncomplete || slices.ContainsFunc(jobs, func(o state.QueuedJob) bool {
 		return o.RunID == j.RunID && o.Status == "in_progress" && !dead[runzeroRunner(o)]
 	})
 }

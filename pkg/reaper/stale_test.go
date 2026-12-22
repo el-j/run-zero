@@ -590,3 +590,20 @@ func TestPresenceIsForgottenAfterTheRecoveryWindow(t *testing.T) {
 		t.Error("no timeouts given: the defaults apply")
 	}
 }
+
+// Jobs that could not be listed may be alive, so the run is not cancelled.
+func TestRecoverStaleJobs_HoldsTheCancelWhileJobsAreUnlisted(t *testing.T) {
+	s := newStaleRig(t)
+	pass := func(incomplete bool) string {
+		s.clock = s.clock.Add(staleAfter)
+		return s.RecoverStaleJobs(context.Background(), nil, []state.QueuedJob{
+			{ID: 1, RunID: 55, Repo: "o/r", Status: "in_progress", RunnerName: &s.runnerRef, RunAttempt: &s.attempt, RunIncomplete: incomplete}})[1]
+	}
+	pass(true)
+	if got := pass(true); !strings.Contains(got, "waiting for the run's other jobs") || s.cancels() != 0 {
+		t.Fatalf("%q, %d cancels", got, s.cancels())
+	}
+	if pass(false); s.cancels() != 1 {
+		t.Fatalf("%d cancels, want 1", s.cancels())
+	}
+}
