@@ -81,8 +81,9 @@ func (r *Reaper) Reconcile(
 
 // fetchRegistrations lists GitHub runner registrations (by runner name) for
 // every repo with a local runner, deleting dead offline runzero registrations on
-// the way. conclusiveRepos records the repos whose listing succeeded: a runner
-// may only be judged "unregistered" against its own repo's listing.
+// the way. conclusiveRepos records the repos whose listing succeeded and is not
+// truncated: a runner may only be judged "unregistered" against its own repo's
+// complete listing.
 func (r *Reaper) fetchRegistrations(
 	ctx context.Context,
 	localRunners []state.RunnerInfo,
@@ -105,7 +106,7 @@ func (r *Reaper) fetchRegistrations(
 		if err != nil {
 			continue
 		}
-		conclusiveRepos[repo] = true
+		conclusiveRepos[repo] = len(regs) < fullRunnerPage
 		for _, reg := range regs {
 			registrations[reg.Name] = Registration{
 				ID:     reg.ID,
@@ -221,13 +222,13 @@ func (r *Reaper) ReconcileLocalRunners(
 			regPtr = &reg
 		}
 		conclusive := conclusiveRepos[runner.TargetRepo]
-		idle := r.observe(runner.Name, regPtr, conclusive, nowUnix)
+		idle, busy := r.observe(runner.Name, regPtr, conclusive, nowUnix)
 
 		age := r.runnerAge(runner, nowUnix)
 		if p := r.presences[runner.Name]; regPtr != nil && regPtr.Status == "offline" && !p.offlineSince.IsZero() {
 			age = min(age, r.now().Sub(p.offlineSince).Seconds()) // a blip is not a death
 		}
-		switch Classify(age, idle, regPtr, conclusive, r.timeouts) {
+		switch Classify(age, idle, busy, regPtr, conclusive, r.timeouts) {
 		case ActionReapIdle:
 			// Only standby runners are exempt: one spawned for a job that went
 			// elsewhere is of no further use.

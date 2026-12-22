@@ -1,9 +1,9 @@
 package reaper
 
 // Classify decides what action to apply to a runner based on its age, how long
-// it has been idle and its GitHub registration status.
+// it has been idle or busy and its GitHub registration status.
 // Pure function: no I/O, strict age checks (>).
-func Classify(ageSeconds, idleSeconds float64, reg *Registration, registryConclusive bool, timeouts Timeouts) Action {
+func Classify(ageSeconds, idleSeconds, busySeconds float64, reg *Registration, registryConclusive bool, timeouts Timeouts) Action {
 	if reg == nil {
 		if registryConclusive && ageSeconds > float64(timeouts.UnregisteredSeconds) {
 			return ActionReapUnregistered
@@ -16,7 +16,7 @@ func Classify(ageSeconds, idleSeconds float64, reg *Registration, registryConclu
 	}
 
 	if reg.Busy {
-		if ageSeconds > float64(timeouts.BusySeconds) {
+		if busySeconds > float64(timeouts.BusySeconds) {
 			return ActionCheckStaleBusy
 		}
 		return ActionKeep

@@ -11,32 +11,40 @@ import (
 type observation struct {
 	Registration
 	idleSince  float64 // unix time it was first seen online without a job
+	busySince  float64 // unix time it was first seen busy
 	busyPasses int     // consecutive passes it was busy
 }
 
 // observe records a runner's registration and returns how many seconds it has
-// been online without a job (0 while offline, busy or unregistered). A failed
-// listing (reg nil, not conclusive) keeps the previous observation.
-func (r *Reaper) observe(name string, reg *Registration, conclusive bool, nowUnix float64) float64 {
+// been online without a job, or busy with one (0 while that does not apply or is
+// unknown). A failed listing (reg nil, not conclusive) keeps the previous
+// observation.
+func (r *Reaper) observe(name string, reg *Registration, conclusive bool, nowUnix float64) (idle, busy float64) {
 	if reg == nil {
 		if conclusive {
 			delete(r.observed, name)
 		}
-		return 0
+		return 0, 0
 	}
 	prev, seen := r.observed[name]
-	o := observation{Registration: *reg, idleSince: nowUnix}
+	o := observation{Registration: *reg, idleSince: nowUnix, busySince: nowUnix}
 	switch {
 	case reg.Busy:
 		o.busyPasses = prev.busyPasses + 1
+		if prev.Busy {
+			o.busySince = prev.busySince
+		}
 	case seen && !prev.Busy && prev.Status != "offline":
 		o.idleSince = prev.idleSince
 	}
 	r.observed[name] = o
-	if reg.Busy || reg.Status == "offline" {
-		return 0
+	switch {
+	case reg.Busy:
+		return 0, nowUnix - o.busySince
+	case reg.Status == "offline":
+		return 0, 0
 	}
-	return nowUnix - o.idleSince
+	return nowUnix - o.idleSince, 0
 }
 
 // Registration returns what GitHub last reported about a local runner.

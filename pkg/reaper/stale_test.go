@@ -237,7 +237,7 @@ func TestObserveAndEvictIdle(t *testing.T) {
 		{busy, true, 130, 0}, {online, true, 140, 0}, {online, true, 145, 5}, {offline, true, 150, 0}, {online, true, 160, 0},
 		{nil, true, 170, 0}, {online, true, 180, 0},
 	} {
-		if got := r.observe("a", step.reg, step.conclusive, step.now); got != step.idle {
+		if got, _ := r.observe("a", step.reg, step.conclusive, step.now); got != step.idle {
 			t.Errorf("step %d: idle %v, want %v", i, got, step.idle)
 		}
 	}
