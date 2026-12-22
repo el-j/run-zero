@@ -113,11 +113,7 @@ func margin(included, threshold, pct int) int {
 	if base <= 0 {
 		base = threshold
 	}
-	m := base * pct / 100
-	if m < 1 {
-		m = 1
-	}
-	return m
+	return max(base*pct/100, 1)
 }
 
 // HostedLabel returns the first label matching ubuntu-*, macos-* or windows-*
