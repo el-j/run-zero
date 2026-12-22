@@ -293,3 +293,16 @@ func TestReconcile_TruncatedListingIsNotConclusive(t *testing.T) {
 		srv.Close()
 	}
 }
+
+// The standby exemption from idle reaping is not spent on a manually started runner.
+func TestReconcileLocalRunners_ManualRunnerIsNotStandby(t *testing.T) {
+	r := NewReaper(&mockDriver{}, nil, Timeouts{IdleSeconds: 300, UnregisteredSeconds: 180, BusySeconds: 7200})
+	manual, standby := driver.ManualRunnerName("o/r", "amd64", "m"), driver.StandbyRunnerName("o/r", "amd64", "s")
+	runners := []state.RunnerInfo{{ID: "m", Name: manual, TargetRepo: "o/r"}, {ID: "s", Name: standby, TargetRepo: "o/r"}}
+	regs := map[string]Registration{manual: {Status: "online"}, standby: {Status: "online"}}
+	listed := map[string]bool{"o/r": true}
+	r.ReconcileLocalRunners(context.Background(), runners, regs, listed, 1000, 1)
+	if got := r.ReconcileLocalRunners(context.Background(), runners, regs, listed, 1301, 1); len(got) != 1 || got[0] != "m" {
+		t.Fatalf("reaped %v, want the manual runner", got)
+	}
+}

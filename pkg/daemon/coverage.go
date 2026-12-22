@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/el-j/run-zero/pkg/driver"
 	"github.com/el-j/run-zero/pkg/reaper"
 	"github.com/el-j/run-zero/pkg/routing"
 	"github.com/el-j/run-zero/pkg/scheduling"
@@ -39,7 +40,7 @@ func (s *Scaler) takenJobs(repo string, jobs []state.QueuedJob) []takenJob {
 }
 
 // runningJobs maps the name of each runner executing a job to that job's ID,
-// across all repos: an org-level runner may serve any of them.
+// across all repos.
 func runningJobs(jobsByRepo map[string][]state.QueuedJob) map[string]int64 {
 	running := make(map[string]int64)
 	for _, jobs := range jobsByRepo {
@@ -83,15 +84,15 @@ func runnerServesAny(r *state.RunnerInfo, jobs []state.QueuedJob) bool {
 func runnerKey(r *state.RunnerInfo) string { return r.ID + "/" + r.Name }
 
 // spareRunnerFor returns an idle runner GitHub can hand job of repo to, or nil:
-// a standby runner, or one whose own job went elsewhere, that carries every
-// label the job asks for and that no other queued job counts on.
+// one without a job, or whose own job went elsewhere, that carries every label
+// the job asks for and that no other queued job counts on.
 func (s *Scaler) spareRunnerFor(active []state.RunnerInfo, repo string, job state.QueuedJob, jobs []state.QueuedJob, running map[string]int64) *state.RunnerInfo {
 	for i := range active {
 		r := &active[i]
 		if _, busy := running[r.Name]; busy || s.claimed[runnerKey(r)] || r.TargetRepo != repo {
 			continue
 		}
-		if (!isStandby(r) && !lostItsJob(r, jobs)) || s.steadilyBusy(r.Name) {
+		if (!jobless(r) && !lostItsJob(r, jobs)) || s.steadilyBusy(r.Name) {
 			continue
 		}
 		if routing.Serves(s.runnerLabels(r), job.Labels) {
@@ -101,8 +102,12 @@ func (s *Scaler) spareRunnerFor(active []state.RunnerInfo, repo string, job stat
 	return nil
 }
 
-// isStandby reports whether r was spawned without a job.
-func isStandby(r *state.RunnerInfo) bool { return r.JobID == nil && r.RunID == nil }
+// jobless reports whether r was spawned without a job.
+func jobless(r *state.RunnerInfo) bool { return r.JobID == nil && r.RunID == nil }
+
+// isStandby reports whether r belongs to the standby pool: spawned without a
+// job, and not started by the user.
+func isStandby(r *state.RunnerInfo) bool { return jobless(r) && !driver.IsManualRunner(r.Name) }
 
 // lostItsJob reports whether the job r was spawned for runs on another runner.
 func lostItsJob(r *state.RunnerInfo, jobs []state.QueuedJob) bool {
@@ -205,14 +210,14 @@ func (s *Scaler) serveJob(ctx context.Context, active []state.RunnerInfo, repo s
 
 // makeRoom stops idle runners no queued job counts on until platform has a free
 // slot for a job of repo, so that a standby pool filling MAX_RUNNERS never
-// starves a waiting job.
+// starves a waiting job. Runners the user started stay.
 func (s *Scaler) makeRoom(ctx context.Context, active []state.RunnerInfo, repo, jobName, platform string, jobsByRepo map[string][]state.QueuedJob, running map[string]int64) []state.RunnerInfo {
 	kept := slices.Clone(active)
 	for i := 0; i < len(kept) && s.isPlatformAtCapacity(kept, platform); {
 		r := &kept[i]
 		_, busy := running[r.Name]
 		_, polled := jobsByRepo[r.TargetRepo]
-		if busy || s.claimed[runnerKey(r)] || !samePlatform(r.Platform, platform) ||
+		if busy || s.claimed[runnerKey(r)] || driver.IsManualRunner(r.Name) || !samePlatform(r.Platform, platform) ||
 			(!isStandby(r) && !polled) || !s.evictIdle(ctx, *r, repo, "to make room for job "+jobName) {
 			i++
 			continue

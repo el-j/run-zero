@@ -418,7 +418,7 @@ func (s *Scaler) runnerSpec(repo, targetArch, backend string, job *state.QueuedJ
 	id := randomHex(3)
 	spec := driver.RunnerSpec{
 		ID:       id,
-		Name:     driver.ManualRunnerName(repo, targetArch, id),
+		Name:     driver.StandbyRunnerName(repo, targetArch, id),
 		Repo:     repo,
 		Platform: scheduling.PlatformLinux,
 		Arch:     targetArch,

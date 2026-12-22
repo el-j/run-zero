@@ -12,9 +12,9 @@ const standbyHostedLabel = "ubuntu-latest"
 
 // topUpStandby keeps MIN_RUNNERS idle runners warm once queued jobs are served,
 // so the next job starts without waiting for a spawn. Standby runners are
-// spread round-robin across the tracked, unpaused repos in priority order (in
-// ORG mode they register at org scope and serve any of the org's repos), and
-// the pool never pushes the fleet past MAX_RUNNERS.
+// spread round-robin across the tracked, unpaused repos in priority order; each
+// is registered with, and only serves, its own repo, also in ORG mode. The pool
+// never pushes the fleet past MAX_RUNNERS.
 //
 // While run-zero takes hosted-label jobs, or auto mode is within the margin of
 // doing so, the pool is pre-warmed: it consists of runners that claim the

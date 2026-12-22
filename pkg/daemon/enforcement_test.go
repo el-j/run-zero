@@ -619,3 +619,39 @@ func TestFleetShowsThePlatformLimits(t *testing.T) {
 		t.Fatalf("limits %d/%d", snap.MaxRunnersMacOS, snap.MaxRunnersWindows)
 	}
 }
+
+// A runner started from the dashboard is not part of the standby pool: it is
+// neither replaced nor evicted nor counted, but may still serve a job.
+func TestManuallyStartedRunnerIsNotStandby(t *testing.T) {
+	manual := state.RunnerInfo{ID: "m", Name: driver.ManualRunnerName("o/r", "amd64", "m"), Status: "running", TargetRepo: "o/r", TargetArch: "amd64"}
+
+	r := newReaperRig(t, standbyCfg("zero", 1, 2), `[]`, 500) // the pool wants ubuntu-latest runners
+	r.drv.runners = []state.RunnerInfo{manual}
+	r.register()
+	r.cycle()
+	r.register()
+	r.cycle()
+	if len(r.drv.stopped) != 0 || len(r.drv.spawned) != 1 {
+		t.Fatalf("stopped %v, spawned %d, want the manual runner and one standby", r.drv.stopped, len(r.drv.spawned))
+	}
+	if driver.IsManualRunner(r.drv.spawned[0].Name) {
+		t.Fatalf("standby runner is named %s", r.drv.spawned[0].Name)
+	}
+
+	r = newReaperRig(t, standbyCfg("zero", 0, 1), `[{"id":1,"run_id":101,"name":"b","status":"queued","labels":["self-hosted","gpu"]}]`, 500)
+	r.drv.runners = []state.RunnerInfo{manual}
+	r.register()
+	r.cycle()
+	r.cycle()
+	if len(r.drv.stopped) != 0 {
+		t.Fatal("evicted a manually started runner for a job")
+	}
+
+	r = newReaperRig(t, standbyCfg("zero", 0, 2), `[{"id":1,"run_id":101,"name":"b","status":"queued","labels":["self-hosted"]}]`, 500)
+	r.drv.runners = []state.RunnerInfo{manual}
+	r.register()
+	r.cycle()
+	if len(r.drv.spawned) != 0 {
+		t.Fatal("a matching idle runner covers the job, whoever started it")
+	}
+}

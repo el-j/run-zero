@@ -231,8 +231,8 @@ func (r *Reaper) ReconcileLocalRunners(
 		switch Classify(age, idle, busy, regPtr, conclusive, r.timeouts) {
 		case ActionReapIdle:
 			// Only standby runners are exempt: one spawned for a job that went
-			// elsewhere is of no further use.
-			if standbyLeft > 0 && runner.JobID == nil && runner.RunID == nil {
+			// elsewhere, or started by hand, is not kept warm.
+			if standbyLeft > 0 && runner.JobID == nil && runner.RunID == nil && !driver.IsManualRunner(runner.Name) {
 				standbyLeft--
 				continue
 			}
