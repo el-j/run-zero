@@ -21,7 +21,7 @@ const standbyHostedLabel = "ubuntu-latest"
 // hosted label, for the repos whose jobs would be taken. A job that would fail
 // for lack of minutes then finds a runner already online.
 func (s *Scaler) topUpStandby(ctx context.Context, active []state.RunnerInfo, tracked []string) []state.RunnerInfo {
-	if s.driver == nil || s.cfg.MinRunners <= 0 || s.state.GetSnapshot().AutoscalerStatus == "paused" {
+	if s.driver == nil || s.conf().MinRunners <= 0 || s.state.GetSnapshot().AutoscalerStatus == "paused" {
 		return active
 	}
 	repos, label := s.standbyTargets(ctx, tracked)
@@ -29,9 +29,9 @@ func (s *Scaler) topUpStandby(ctx context.Context, active []state.RunnerInfo, tr
 		return active
 	}
 
-	active, ready := s.replaceStandby(ctx, active, label != "")
-	missing := s.cfg.MinRunners - ready
-	for ; missing > 0 && len(active) < s.cfg.MaxRunners; missing-- {
+	active, ready := s.replaceStandby(ctx, active, repos, label != "")
+	missing := s.conf().MinRunners - ready
+	for ; missing > 0 && len(active) < s.conf().MaxRunners; missing-- {
 		repo := repos[s.standbyCursor%len(repos)]
 		s.standbyCursor++
 		info := s.spawnRunner(ctx, repo, nil, label)
@@ -67,21 +67,31 @@ func (s *Scaler) standbyTargets(ctx context.Context, tracked []string) (repos []
 // replaceStandby stops idle standby runners that lack the hosted label while
 // the pool is pre-warmed, or still claim it when it no longer is, and returns
 // the remaining fleet and how many idle standby runners are as wanted. One that
-// is busy, or that a queued job counts on, is no longer standing by.
-func (s *Scaler) replaceStandby(ctx context.Context, active []state.RunnerInfo, prewarm bool) (kept []state.RunnerInfo, ready int) {
+// is busy, or that a queued job counts on, is no longer standing by. Nothing is
+// stopped while its successor, for the next of repos, could not be spawned.
+func (s *Scaler) replaceStandby(ctx context.Context, active []state.RunnerInfo, repos []string, prewarm bool) (kept []state.RunnerInfo, ready int) {
+	evicted := 0
 	for i := range active {
 		r := &active[i]
+		next := repos[(s.standbyCursor+evicted)%len(repos)]
 		reg, _ := s.registration(r.Name)
 		switch {
 		case !isStandby(r) || reg.Busy || s.claimed[runnerKey(r)]:
 		case routing.Serves(s.runnerLabels(r), []string{standbyHostedLabel}) == prewarm:
 			ready++
-		case s.evictIdle(ctx, *r, "to replace it in the standby pool"):
+		case !s.standbyBlocked(ctx, next) && s.evictIdle(ctx, *r, next, "to replace it in the standby pool"):
+			evicted++
 			continue
 		}
 		kept = append(kept, *r)
 	}
 	return kept, ready
+}
+
+// standbyBlocked reports whether spawning a standby runner for repo is backing off.
+func (s *Scaler) standbyBlocked(ctx context.Context, repo string) bool {
+	anyJob := state.QueuedJob{}
+	return s.spawnBlocked(s.resolveJobBackend(ctx, repo, anyJob) + "/" + s.resolveJobArch(anyJob, repo))
 }
 
 // unpausedRepos lists the tracked repos that are not paused, by priority.

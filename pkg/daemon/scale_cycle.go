@@ -226,7 +226,7 @@ func (s *Scaler) reapStaleRunners(ctx context.Context, active []state.RunnerInfo
 		return active
 	}
 	// Up to MIN_RUNNERS idle runners are the standby pool, exempt from idle reaping.
-	reaped := s.reaper.Reconcile(ctx, active, s.cfg.MinRunners)
+	reaped := s.reaper.Reconcile(ctx, active, s.conf().MinRunners)
 	if len(reaped) == 0 {
 		return active
 	}
@@ -247,17 +247,19 @@ func (s *Scaler) driverSupports(platform, targetArch string) bool {
 	return platform == scheduling.PlatformLinux
 }
 
+// platformLimit is a configured macOS or Windows runner limit, 2 when unset.
+func platformLimit(configured int) int {
+	if configured < 1 {
+		return 2
+	}
+	return configured
+}
+
 // isPlatformAtCapacity reports whether runners for the given platform have reached their capacity limit.
 func (s *Scaler) isPlatformAtCapacity(active []state.RunnerInfo, platform string) bool {
 	switch platform {
 	case scheduling.PlatformMacOS:
-		maxMacOS := s.cfg.MaxRunnersMacOS
-		if maxMacOS <= 0 {
-			maxMacOS = 2
-		}
-		if maxMacOS > 2 {
-			maxMacOS = 2
-		}
+		maxMacOS := min(platformLimit(s.conf().MaxRunnersMacOS), 2) // Apple allows two macOS VMs per host
 		count := 0
 		for _, r := range active {
 			if r.Platform == scheduling.PlatformMacOS {
@@ -267,10 +269,7 @@ func (s *Scaler) isPlatformAtCapacity(active []state.RunnerInfo, platform string
 		return count >= maxMacOS
 
 	case scheduling.PlatformWindows:
-		maxWindows := s.cfg.MaxRunnersWindows
-		if maxWindows <= 0 {
-			maxWindows = 2
-		}
+		maxWindows := platformLimit(s.conf().MaxRunnersWindows)
 		count := 0
 		for _, r := range active {
 			if r.Platform == scheduling.PlatformWindows {
@@ -286,22 +285,23 @@ func (s *Scaler) isPlatformAtCapacity(active []state.RunnerInfo, platform string
 				count++
 			}
 		}
-		return count >= s.cfg.MaxRunners
+		return count >= s.conf().MaxRunners
 	}
 }
 
 // policy is the scheduling configuration currently in effect.
 func (s *Scaler) policy() scheduling.Policy {
+	cfg := s.conf()
 	return scheduling.Policy{
-		Backend:         s.cfg.RunnerBackend,
-		AutoRouteVM:     s.cfg.AutoRouteVM,
-		VMTriggerLabels: s.cfg.VMTriggerLabels,
-		RunnerArch:      s.cfg.RunnerArch,
+		Backend:         cfg.RunnerBackend,
+		AutoRouteVM:     cfg.AutoRouteVM,
+		VMTriggerLabels: cfg.VMTriggerLabels,
+		RunnerArch:      cfg.RunnerArch,
 		ArchOverride:    s.archOverride,
-		RunnerCPUs:      s.cfg.RunnerCPUs,
-		RunnerMemory:    s.cfg.RunnerMemory,
-		Unlimited:       s.cfg.RunnerSizing == "unlimited",
-		MaxRunners:      s.cfg.MaxRunners,
+		RunnerCPUs:      cfg.RunnerCPUs,
+		RunnerMemory:    cfg.RunnerMemory,
+		Unlimited:       cfg.RunnerSizing == "unlimited",
+		MaxRunners:      cfg.MaxRunners,
 		HostArch:        s.hostArch(),
 		Host:            s.host,
 	}
@@ -342,13 +342,21 @@ func (s *Scaler) spawnForJob(ctx context.Context, repo string, job state.QueuedJ
 	if info == nil {
 		return nil
 	}
-	if info.Platform == "" {
-		info.Platform = scheduling.JobPlatform(job.Labels)
-	}
 	applyJob(info, job)
 	runURL := fmt.Sprintf("https://github.com/%s/actions/runs/%d", repo, job.RunID)
 	info.RunURL = &runURL
 	return info
+}
+
+// registrationToken requests a runner registration token for repo; "" means
+// GitHub refused, which is logged.
+func (s *Scaler) registrationToken(ctx context.Context, repo string) string {
+	token, err := s.ghClient.CreateRegistrationToken(ctx, repo, s.conf().Org)
+	if err != nil {
+		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ❌ Failed to get registration token for %s: %v", repo, err))
+		return ""
+	}
+	return token
 }
 
 // spawnRunner provisions a runner for repo: job-scoped when job is non-nil,
@@ -366,10 +374,11 @@ func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.Queued
 		return nil
 	}
 
-	token, err := s.ghClient.CreateRegistrationToken(ctx, repo, s.cfg.Org)
-	if err != nil {
-		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ❌ Failed to get registration token for %s: %v", repo, err))
-		return nil
+	token := s.tokens[repo]
+	if token == "" {
+		if token = s.registrationToken(ctx, repo); token == "" {
+			return nil
+		}
 	}
 
 	spec := s.runnerSpec(repo, targetArch, backend, job)
@@ -405,6 +414,7 @@ func sliceContains(list []string, item string) bool {
 
 // runnerSpec describes a new runner (without its registration token).
 func (s *Scaler) runnerSpec(repo, targetArch, backend string, job *state.QueuedJob) driver.RunnerSpec {
+	cfg := s.conf()
 	id := randomHex(3)
 	spec := driver.RunnerSpec{
 		ID:       id,
@@ -414,9 +424,9 @@ func (s *Scaler) runnerSpec(repo, targetArch, backend string, job *state.QueuedJ
 		Arch:     targetArch,
 		Backend:  backend,
 		Labels:   []string{"self-hosted", "local", targetArch},
-		CacheDir: s.cfg.HostCacheDir,
+		CacheDir: cfg.HostCacheDir,
 		Network:  "host",
-		Proxies:  s.cfg.ProxiesEnabled,
+		Proxies:  cfg.ProxiesEnabled,
 	}
 	scope := repo + "_standby"
 	if job != nil {
@@ -440,7 +450,7 @@ func (s *Scaler) runnerSpec(repo, targetArch, backend string, job *state.QueuedJ
 		scope = fmt.Sprintf("%s_%s", repo, job.Name)
 	}
 	spec.CPUs, spec.MemoryMB = s.resolveSizing(spec.Labels)
-	spec.Mounts = cache.InitCacheDirs(s.cfg.HostCacheDir, targetArch, s.cfg.CacheEnabled, scope)
+	spec.Mounts = cache.InitCacheDirs(cfg.HostCacheDir, targetArch, cfg.CacheEnabled, scope)
 	return spec
 }
 
@@ -488,7 +498,7 @@ func enrichRunners(active []state.RunnerInfo, allJobs []state.QueuedJob) {
 // publishFleet reconciles queue vs capacity and pushes fleet state to the dashboard.
 func (s *Scaler) publishFleet(ctx context.Context, active []state.RunnerInfo, allJobs []state.QueuedJob, tracked []string) {
 	ours, left := s.splitLeft(allJobs)
-	reconciled := append(s.reconciler.Reconcile(ours, len(active), s.cfg.MaxRunners), left...)
+	reconciled := append(s.reconciler.Reconcile(ours, len(active), s.conf().MaxRunners), left...)
 	s.refreshCompletedJobsAsync(ctx, tracked)
 
 	active = s.markIdle(active, allJobs)
@@ -499,7 +509,8 @@ func (s *Scaler) publishFleet(ctx context.Context, active []state.RunnerInfo, al
 		}
 	}
 	if s.cfg != nil {
-		s.state.SetPlatformLimits(s.cfg.MaxRunnersMacOS, s.cfg.MaxRunnersWindows)
+		cfg := s.conf()
+		s.state.SetPlatformLimits(cfg.MaxRunnersMacOS, cfg.MaxRunnersWindows)
 	}
 	if r, ok := s.driver.(*driver.Router); ok {
 		s.state.SetPlatformDrivers(r.PlatformDrivers())

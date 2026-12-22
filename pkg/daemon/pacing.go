@@ -31,7 +31,7 @@ func pacedInterval(base time.Duration, rl github.RateLimit, now time.Time) time.
 // (read each time, so dashboard edits apply), paced by the API quota. Changes
 // in pacing are logged.
 func (s *Scaler) nextCycleDelay() time.Duration {
-	base := time.Duration(s.cfg.PollInterval) * time.Second
+	base := time.Duration(s.conf().PollInterval) * time.Second
 	if base <= 0 {
 		base = 10 * time.Second
 	}

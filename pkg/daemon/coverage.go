@@ -54,17 +54,24 @@ func runningJobs(jobsByRepo map[string][]state.QueuedJob) map[string]int64 {
 
 // runnerServingJob returns the active runner already assigned to job, or nil.
 // GitHub hands a job to any runner with matching labels, so a runner spawned
-// for job may be executing another one (see runningJobs) and does not count.
-func runnerServingJob(active []state.RunnerInfo, job state.QueuedJob, running map[string]int64) *state.RunnerInfo {
+// for job may be executing another one and does not count: one the active jobs
+// name (see runningJobs), or one missing from them, when only GitHub's busy flag
+// tells.
+func (s *Scaler) runnerServingJob(active []state.RunnerInfo, job state.QueuedJob, running map[string]int64) *state.RunnerInfo {
 	for i := range active {
 		if id, busy := running[active[i].Name]; busy && id != job.ID {
 			continue
 		}
-		if jobMatchesRunner(job, &active[i]) {
+		if jobMatchesRunner(job, &active[i]) && !s.steadilyBusy(active[i].Name) {
 			return &active[i]
 		}
 	}
 	return nil
+}
+
+// steadilyBusy reports whether GitHub keeps calling a runner busy.
+func (s *Scaler) steadilyBusy(name string) bool {
+	return s.reaper != nil && s.reaper.SteadilyBusy(name)
 }
 
 // runnerServesAny reports whether r is assigned to one of jobs.
@@ -84,7 +91,7 @@ func (s *Scaler) spareRunnerFor(active []state.RunnerInfo, repo string, job stat
 		if _, busy := running[r.Name]; busy || s.claimed[runnerKey(r)] || r.TargetRepo != repo {
 			continue
 		}
-		if (!isStandby(r) && !lostItsJob(r, jobs)) || (s.reaper != nil && s.reaper.SteadilyBusy(r.Name)) {
+		if (!isStandby(r) && !lostItsJob(r, jobs)) || s.steadilyBusy(r.Name) {
 			continue
 		}
 		if routing.Serves(s.runnerLabels(r), job.Labels) {
@@ -138,6 +145,7 @@ func (s *Scaler) runnerLabels(r *state.RunnerInfo) []string {
 // yet, by repo priority, up to MaxRunners. Jobs left to GitHub are skipped.
 func (s *Scaler) scaleUp(ctx context.Context, active []state.RunnerInfo, tracked []string, jobsByRepo map[string][]state.QueuedJob) []state.RunnerInfo {
 	s.claimed = make(map[string]bool)
+	s.tokens = make(map[string]string)
 	if s.state.GetSnapshot().AutoscalerStatus == "paused" || s.driver == nil {
 		return active
 	}
@@ -149,7 +157,7 @@ func (s *Scaler) scaleUp(ctx context.Context, active []state.RunnerInfo, tracked
 	waiting := make(map[string][]takenJob)
 	for _, repo := range repos {
 		for _, tj := range s.takenJobs(repo, jobsByRepo[repo]) {
-			if r := runnerServingJob(active, tj.QueuedJob, running); r != nil {
+			if r := s.runnerServingJob(active, tj.QueuedJob, running); r != nil {
 				s.claimed[runnerKey(r)] = true
 			} else {
 				waiting[repo] = append(waiting[repo], tj)
@@ -182,7 +190,7 @@ func (s *Scaler) serveJob(ctx context.Context, active []state.RunnerInfo, repo s
 		if s.spawnBlocked(s.resolveJobBackend(ctx, repo, job) + "/" + targetArch) {
 			return active // the freed slot could not be used
 		}
-		active = s.makeRoom(ctx, active, job.Name, jobPlatform, jobsByRepo, running)
+		active = s.makeRoom(ctx, active, repo, job.Name, jobPlatform, jobsByRepo, running)
 		if s.isPlatformAtCapacity(active, jobPlatform) {
 			return active
 		}
@@ -196,15 +204,16 @@ func (s *Scaler) serveJob(ctx context.Context, active []state.RunnerInfo, repo s
 }
 
 // makeRoom stops idle runners no queued job counts on until platform has a free
-// slot, so that a standby pool filling MAX_RUNNERS never starves a waiting job.
-func (s *Scaler) makeRoom(ctx context.Context, active []state.RunnerInfo, jobName, platform string, jobsByRepo map[string][]state.QueuedJob, running map[string]int64) []state.RunnerInfo {
+// slot for a job of repo, so that a standby pool filling MAX_RUNNERS never
+// starves a waiting job.
+func (s *Scaler) makeRoom(ctx context.Context, active []state.RunnerInfo, repo, jobName, platform string, jobsByRepo map[string][]state.QueuedJob, running map[string]int64) []state.RunnerInfo {
 	kept := slices.Clone(active)
 	for i := 0; i < len(kept) && s.isPlatformAtCapacity(kept, platform); {
 		r := &kept[i]
 		_, busy := running[r.Name]
 		_, polled := jobsByRepo[r.TargetRepo]
 		if busy || s.claimed[runnerKey(r)] || !samePlatform(r.Platform, platform) ||
-			(!isStandby(r) && !polled) || !s.evictIdle(ctx, *r, "to make room for job "+jobName) {
+			(!isStandby(r) && !polled) || !s.evictIdle(ctx, *r, repo, "to make room for job "+jobName) {
 			i++
 			continue
 		}
@@ -221,13 +230,24 @@ func samePlatform(runner, platform string) bool {
 	return strings.EqualFold(runner, platform)
 }
 
-// evictIdle stops a runner GitHub confirms is idle and logs why.
-func (s *Scaler) evictIdle(ctx context.Context, r state.RunnerInfo, why string) bool {
-	if s.reaper == nil || !s.reaper.EvictIdle(ctx, r) {
+// evictIdle stops a runner GitHub confirms is idle and logs why. Its successor
+// is for successorRepo and needs a registration token: without one, r stays.
+func (s *Scaler) evictIdle(ctx context.Context, r state.RunnerInfo, successorRepo, why string) bool {
+	reg, ok := s.registration(r.Name)
+	if !ok || reg.Busy || reg.Status == "offline" || !s.holdToken(ctx, successorRepo) || !s.reaper.EvictIdle(ctx, r) {
 		return false
 	}
 	s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🔁 Stopped idle runner '%s' for %s %s", r.Name, r.TargetRepo, why))
 	return true
+}
+
+// holdToken makes sure a registration token for repo is at hand for the rest of
+// this cycle (GitHub accepts one for several runners). It asks only once.
+func (s *Scaler) holdToken(ctx context.Context, repo string) bool {
+	if _, asked := s.tokens[repo]; !asked {
+		s.tokens[repo] = s.registrationToken(ctx, repo)
+	}
+	return s.tokens[repo] != ""
 }
 
 // recoverStaleJobs flags in-progress jobs whose runner is gone and has the

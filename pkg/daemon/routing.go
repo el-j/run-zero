@@ -35,14 +35,15 @@ type jobRoute struct {
 
 // routingPolicy is the routing configuration and billing currently in effect.
 func (s *Scaler) routingPolicy() routing.Policy {
+	cfg := s.conf()
 	return routing.Policy{
-		Mode:          routing.Mode(s.cfg.RunnerMode),
-		Threshold:     s.cfg.MinutesThreshold,
-		MarginPercent: s.cfg.MinutesMarginPercent,
-		OnUnknown:     s.cfg.MinutesOnUnknown,
+		Mode:          routing.Mode(cfg.RunnerMode),
+		Threshold:     cfg.MinutesThreshold,
+		MarginPercent: cfg.MinutesMarginPercent,
+		OnUnknown:     cfg.MinutesOnUnknown,
 		Billing:       s.state.GetSnapshot().ActionsBilling,
 		Now:           s.clock(),
-		BillingMaxAge: billingMaxAgeIntervals * time.Duration(s.cfg.ActionsBillingRefreshInterval) * time.Second,
+		BillingMaxAge: billingMaxAgeIntervals * time.Duration(cfg.ActionsBillingRefreshInterval) * time.Second,
 		WasZero:       s.state.RoutedToZero(),
 	}
 }
@@ -71,7 +72,7 @@ func (s *Scaler) routeJob(job state.QueuedJob, repo string) routing.Decision {
 			d.Reason = reasonVisibilityUnknown
 		}
 	}
-	if !d.Take && graceApplies(d.Reason) && now.Sub(route.queuedSince) >= time.Duration(s.cfg.LeaveGrace)*time.Second {
+	if !d.Take && graceApplies(d.Reason) && now.Sub(route.queuedSince) >= time.Duration(s.conf().LeaveGrace)*time.Second {
 		d = routing.Decision{Take: true, HostedLabel: routing.HostedLabel(job.Labels), Reason: reasonGraceExpired}
 	}
 
@@ -156,7 +157,7 @@ func (s *Scaler) refreshBilling(ctx context.Context) {
 	if !s.lastBilling.IsZero() && s.since(s.lastBilling) < s.billingInterval() {
 		return
 	}
-	billing, err := s.ghClient.GetActionsBillingWithAllowance(ctx, s.cfg.Owner, s.cfg.Org, s.cfg.ActionsIncludedMinutes)
+	billing, err := s.ghClient.GetActionsBillingWithAllowance(ctx, s.conf().Owner, s.conf().Org, s.conf().ActionsIncludedMinutes)
 	if err == nil {
 		s.lastBilling = s.clock()
 		s.state.SetActionsBilling(billing)
@@ -166,9 +167,9 @@ func (s *Scaler) refreshBilling(ctx context.Context) {
 // billingInterval is ACTIONS_BILLING_REFRESH_INTERVAL, shortened while the
 // remaining minutes are close to the threshold.
 func (s *Scaler) billingInterval() time.Duration {
-	interval := time.Duration(s.cfg.ActionsBillingRefreshInterval) * time.Second
+	interval := time.Duration(s.conf().ActionsBillingRefreshInterval) * time.Second
 	b := s.state.GetSnapshot().ActionsBilling
-	if b != nil && b.MinutesKnown && b.MinutesRemaining <= 2*s.cfg.MinutesThreshold {
+	if b != nil && b.MinutesKnown && b.MinutesRemaining <= 2*s.conf().MinutesThreshold {
 		return min(interval, nearThresholdBillingInterval)
 	}
 	return interval

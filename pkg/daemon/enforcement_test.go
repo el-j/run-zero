@@ -291,7 +291,7 @@ func TestEvictionSparesBusyAndSpokenForRunners(t *testing.T) {
 		r := newReaperRig(t, standbyCfg("zero", 0, 1), `[]`, 500)
 		id := int64(5)
 		active := []state.RunnerInfo{{ID: "a", Name: "a", TargetRepo: "o/other", JobID: &id}, {ID: "m", Name: "m", TargetRepo: "o/r", Platform: "macos"}}
-		if got := r.makeRoom(context.Background(), active, "x", "linux", map[string][]state.QueuedJob{"o/r": nil}, nil); len(got) != 2 {
+		if got := r.makeRoom(context.Background(), active, "o/r", "x", "linux", map[string][]state.QueuedJob{"o/r": nil}, nil); len(got) != 2 {
 			t.Fatalf("evicted: %+v", got)
 		}
 	})
@@ -496,5 +496,126 @@ func TestCompletedRunStopsOnlyRunnersBoundToIt(t *testing.T) {
 	r.cycle()
 	if len(r.drv.stopped) != 1 {
 		t.Fatal("runner of a finished run kept")
+	}
+}
+
+// GitHub keeps calling job 1's runner busy although job 1 is still queued: it
+// executes a job missing from the listed ones, and job 1 needs another runner.
+func TestQueuedJobIsNotServedByItsSteadilyBusyRunner(t *testing.T) {
+	r := newReaperRig(t, routingCfg("zero"), hostedJob, 500)
+	r.cycle()
+	r.register(r.drv.spawned[0].Name)
+	r.cycle()
+	if len(r.drv.spawned) != 1 {
+		t.Fatal("one busy reading may just be job 1 starting")
+	}
+	r.cycle()
+	if len(r.drv.spawned) != 2 {
+		t.Fatalf("job 1 waits for a runner busy with something else: %d spawned", len(r.drv.spawned))
+	}
+	r.register(r.drv.spawned[0].Name)
+	r.cycle()
+	if len(r.drv.spawned) != 2 {
+		t.Fatal("duplicate runner for job 1")
+	}
+}
+
+func TestStandbyIsNotEvictedWhenNoReplacementCanBeSpawned(t *testing.T) {
+	const token = "/repos/o/r/actions/runners/registration-token"
+	t.Run("for a job, without a token", func(t *testing.T) {
+		r := newReaperRig(t, standbyCfg("zero", 1, 1), `[]`, 500)
+		r.cycle()
+		r.register()
+		r.setJobs(`[{"id":1,"run_id":101,"name":"build","status":"queued","labels":["self-hosted","gpu"]}]`)
+		r.gh.codes[token] = http.StatusForbidden
+		r.cycle()
+		if len(r.drv.stopped) != 0 {
+			t.Fatal("evicted a standby although no token could be had")
+		}
+		delete(r.gh.codes, token)
+		before := r.gh.hit("POST " + token)
+		r.cycle()
+		if len(r.drv.stopped) != 1 || r.spawnedFor(1) == nil || r.gh.hit("POST "+token) != before+1 {
+			t.Fatalf("stopped %v, %d tokens", r.drv.stopped, r.gh.hit("POST "+token)-before)
+		}
+	})
+	t.Run("in the pool", func(t *testing.T) {
+		r := newReaperRig(t, standbyCfg("auto", 2, 2), `[]`, 500)
+		r.cycle()
+		r.register()
+		r.setMinutes(0)
+		r.gh.codes[token] = http.StatusForbidden
+		r.cycle()
+		delete(r.gh.codes, token)
+		r.spawnBackoff = map[string]spawnBackoff{}
+		for _, a := range []string{"amd64", "arm64"} {
+			r.spawnBackoff["docker/"+a] = spawnBackoff{until: time.Now().Add(time.Hour)}
+		}
+		r.cycle()
+		if len(r.drv.stopped) != 0 {
+			t.Fatal("emptied the pool without being able to refill it")
+		}
+		clear(r.spawnBackoff)
+		r.cycle()
+		if len(r.drv.stopped) != 2 || r.claiming() != 2 {
+			t.Fatalf("stopped %v, %d claiming", r.drv.stopped, r.claiming())
+		}
+	})
+}
+
+// The race detector fails this test when the scaler reads the settings the
+// dashboard changes unguarded.
+func TestScaleCycleWhileSettingsChange(t *testing.T) {
+	cfg := standbyCfg("auto", 1, 3)
+	r := newReaperRig(t, cfg, hostedJob, 500)
+	done, stop := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				return
+			default:
+				cfg.Update(func(c *config.Config) {
+					c.MaxRunners, c.MaxRunnersMacOS, c.MaxRunnersWindows, c.MinRunners = 3+i%2, 1, 1, 1
+					c.RunnerCPUs, c.RunnerMemory, c.PollInterval = 2, "2g", 10
+					c.RunnerMode, c.MinutesThreshold, c.MinutesOnUnknown = "auto", 50, "take"
+					c.AutoDiscover, c.AutoRouteVM, c.ProxiesEnabled, c.CacheEnabled = false, false, false, false
+					c.RunnerBackend, c.RunnerArch, c.ActionsIncludedMinutes = "docker", "amd64", 1000
+				})
+			}
+		}
+	}()
+	for range 5 {
+		r.cycle()
+		r.nextCycleDelay()
+	}
+	close(stop)
+	<-done
+}
+
+// Each evicted standby needs the token of the repo its own successor is for.
+func TestReplaceStandbyChecksEachSuccessorsRepo(t *testing.T) {
+	for cursor, evicted := range map[int]int{0: 1, 1: 0} {
+		r := newReaperRig(t, standbyCfg("auto", 2, 2), `[]`, 500)
+		r.cycle()
+		r.register()
+		r.cycle()
+		r.gh.codes["/repos/o/b/actions/runners/registration-token"] = http.StatusForbidden
+		r.standbyCursor = cursor
+		kept, ready := r.replaceStandby(context.Background(), slices.Clone(r.drv.runners), []string{"o/r", "o/b"}, true)
+		if len(kept) != 2-evicted || ready != 0 || len(r.drv.stopped) != evicted {
+			t.Errorf("cursor %d: kept %d, ready %d, stopped %v", cursor, len(kept), ready, r.drv.stopped)
+		}
+	}
+}
+
+func TestFleetShowsThePlatformLimits(t *testing.T) {
+	cfg := routingCfg("auto")
+	cfg.MaxRunnersMacOS, cfg.MaxRunnersWindows = 1, 7
+	r := newReaperRig(t, cfg, `[]`, 500)
+	r.cycle()
+	if snap := r.st.GetSnapshot(); snap.MaxRunnersMacOS != 1 || snap.MaxRunnersWindows != 7 {
+		t.Fatalf("limits %d/%d", snap.MaxRunnersMacOS, snap.MaxRunnersWindows)
 	}
 }

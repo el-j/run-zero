@@ -70,6 +70,7 @@ type Scaler struct {
 	visibility       map[string]bool      // repo -> private, once known
 	visibilityLogged map[string]time.Time // repo -> last logged lookup failure
 	spawnLabels      map[string][]string  // runner name -> labels it registers with
+	tokens           map[string]string    // repo -> token held for this cycle's evictions, "" when refused
 	claimed          map[string]bool      // names of the runners queued jobs count on this cycle
 }
 
@@ -98,6 +99,9 @@ func (s *Scaler) SetImageBuilder(b ImageBuilder) { s.imageBuilder = b }
 
 // SetProviderManager sets the multi-provider orchestrator manager.
 func (s *Scaler) SetProviderManager(mgr *provider.Manager) { s.providerMgr = mgr }
+
+// conf returns the settings in effect; the dashboard may change them any time.
+func (s *Scaler) conf() config.Config { return s.cfg.Snapshot() }
 
 // spawnBlocked reports whether spawns for key (backend/arch) are backing off
 // after a failure. Checked before requesting a registration token, so a
@@ -206,15 +210,15 @@ func (s *Scaler) DiscoverAndSync(ctx context.Context) {
 		return
 	}
 
-	needsDiscovery := s.lastDiscovery.IsZero() || s.since(s.lastDiscovery) >= time.Duration(s.cfg.DiscoveryInterval)*time.Second
-	if needsDiscovery && (s.cfg.AutoDiscover || s.cfg.ReposConfig != "") {
+	needsDiscovery := s.lastDiscovery.IsZero() || s.since(s.lastDiscovery) >= time.Duration(s.conf().DiscoveryInterval)*time.Second
+	if needsDiscovery && (s.conf().AutoDiscover || s.conf().ReposConfig != "") {
 		discovered, err := s.ghClient.DiscoverRepositories(
 			ctx,
-			s.cfg.Owner,
-			s.cfg.Org,
-			s.cfg.ActiveDays,
-			s.cfg.AutoDiscover,
-			s.cfg.ReposConfig,
+			s.conf().Owner,
+			s.conf().Org,
+			s.conf().ActiveDays,
+			s.conf().AutoDiscover,
+			s.conf().ReposConfig,
 		)
 		if err == nil && len(discovered) > 0 {
 			s.lastDiscovery = time.Now()
@@ -236,7 +240,7 @@ func (s *Scaler) DiscoverAndSync(ctx context.Context) {
 
 	// Refresh Rate Limit: every response updates it from headers; the explicit
 	// refresh also catches an early reset while requests are held back.
-	if s.since(s.lastRateLimit) >= time.Duration(s.cfg.RateLimitRefreshInterval)*time.Second {
+	if s.since(s.lastRateLimit) >= time.Duration(s.conf().RateLimitRefreshInterval)*time.Second {
 		if err := s.ghClient.RefreshRateLimit(ctx); err == nil {
 			s.lastRateLimit = time.Now()
 		}

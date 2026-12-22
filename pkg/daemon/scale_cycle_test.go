@@ -982,10 +982,10 @@ func TestScaleUp_DoesNotSpawnDuplicateRunnerForAlreadyCoveredJob(t *testing.T) {
 func TestRunnerServingJob(t *testing.T) {
 	jobID := int64(101)
 	active := []state.RunnerInfo{{ID: "r1", JobID: &jobID, TargetRepo: "o/r"}}
-	if runnerServingJob(active, state.QueuedJob{ID: 101, Repo: "o/r"}, nil) == nil {
+	if (&Scaler{}).runnerServingJob(active, state.QueuedJob{ID: 101, Repo: "o/r"}, nil) == nil {
 		t.Fatal("expected match")
 	}
-	if runnerServingJob(active, state.QueuedJob{ID: 999, Repo: "o/r"}, nil) != nil {
+	if (&Scaler{}).runnerServingJob(active, state.QueuedJob{ID: 999, Repo: "o/r"}, nil) != nil {
 		t.Fatal("expected no match")
 	}
 }
@@ -1295,5 +1295,20 @@ func TestDriverSupports_NilAndPlatformProvider(t *testing.T) {
 	snap := st.GetSnapshot()
 	if snap.PlatformDrivers["macos"] != "mock" {
 		t.Fatalf("expected router platform drivers published, got %+v", snap.PlatformDrivers)
+	}
+}
+
+func TestPlatformCapacityLimits(t *testing.T) {
+	for _, platform := range []string{scheduling.PlatformMacOS, scheduling.PlatformWindows} {
+		for configured, limit := range map[int]int{-1: 2, 0: 2, 1: 1, 2: 2} {
+			s := &Scaler{cfg: &config.Config{MaxRunnersMacOS: configured, MaxRunnersWindows: configured}}
+			active := make([]state.RunnerInfo, limit)
+			for i := range active {
+				active[i].Platform = platform
+			}
+			if s.isPlatformAtCapacity(active[1:], platform) || !s.isPlatformAtCapacity(active, platform) {
+				t.Errorf("%s: configured %d must allow %d runners", platform, configured, limit)
+			}
+		}
 	}
 }
