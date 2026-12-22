@@ -134,7 +134,7 @@ test.describe("RunZero Web Dashboard End-to-End Tests", () => {
       });
     });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("http://127.0.0.1:49505/");
+    await page.goto("http://127.0.0.1:49525/");
     await page.locator("#tab-btn-repos").click();
     await page.locator("#view-mode-cards").click();
 
@@ -166,7 +166,7 @@ test.describe("RunZero Web Dashboard End-to-End Tests", () => {
       });
     });
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("http://127.0.0.1:49505/");
+    await page.goto("http://127.0.0.1:49525/");
     const grid = page.locator("#runners-grid");
     await expect(grid.locator(".runner-card")).toHaveCount(3);
     await expect(grid.locator(".project-group")).toHaveCount(0);
@@ -191,7 +191,7 @@ test.describe("RunZero Web Dashboard End-to-End Tests", () => {
 
   test("drawer behaves as inline panel on desktop and keeps workspace visible", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.goto("http://127.0.0.1:49505/");
+    await page.goto("http://127.0.0.1:49525/");
 
     await expect(page).toHaveTitle(/RunZero/i);
     await expect(page.locator("#panel-fleet-control")).toBeVisible();
@@ -221,7 +221,7 @@ test.describe("RunZero Web Dashboard End-to-End Tests", () => {
       });
     });
 
-    await page.goto("http://127.0.0.1:49505/");
+    await page.goto("http://127.0.0.1:49525/");
     await page.locator("#tab-btn-jobs").click();
     await expect(page.locator("#jobs-list")).toContainText("Why it failed");
     await expect(page.locator("#jobs-list")).toContainText("Step 4 “Run tests” failed.");
@@ -248,7 +248,7 @@ test.describe("RunZero Web Dashboard End-to-End Tests", () => {
       });
     });
 
-    await page.goto("http://127.0.0.1:49505/");
+    await page.goto("http://127.0.0.1:49525/");
     await page.locator("#btn-prune-runners").click();
 
     expect(pruneCalled).toBeTruthy();
@@ -257,7 +257,7 @@ test.describe("RunZero Web Dashboard End-to-End Tests", () => {
 
   test("mobile header menu opens and reveals controls", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("http://127.0.0.1:49505/");
+    await page.goto("http://127.0.0.1:49525/");
 
     const menuBtn = page.locator("#btn-header-menu");
     await expect(menuBtn).toBeVisible();

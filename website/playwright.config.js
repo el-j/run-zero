@@ -27,9 +27,11 @@ export default defineConfig({
       timeout: 60000,
     },
     {
+      // Not 49505: a running RunZero stack listens there, and its dashboard would be
+      // reused and tested in place of this checkout's build.
       command:
-        "pnpm --dir ../web run build && pnpm --dir ../web exec vite preview --host 127.0.0.1 --port 49505",
-      port: 49505,
+        "pnpm --dir ../web run build && pnpm --dir ../web exec vite preview --host 127.0.0.1 --port 49525 --strictPort",
+      port: 49525,
       reuseExistingServer: !process.env.CI,
       timeout: 90000,
     },

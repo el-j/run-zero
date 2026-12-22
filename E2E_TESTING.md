@@ -26,7 +26,8 @@ This executes Playwright tests under [`website/e2e/`](./website/e2e/).
 Two kinds of dashboard tests run there:
 
 **UI tests** (`dashboard.spec.js`) serve the built dashboard with `vite preview`
-and stub every API call in the browser. They cover layout and interaction:
+on port 49525 (so a running stack on 49505 is neither tested nor touched) and
+stub every API call in the browser. They cover layout and interaction:
 
 - Telemetry panel opens/closes correctly and slides from the right on desktop layouts
 - Failed completed jobs show failure diagnostics and support retry (`rerun-failed`)
