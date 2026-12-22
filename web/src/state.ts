@@ -2,6 +2,7 @@ import type {
   CacheStats,
   CompletedJob,
   QueuedJob,
+  RoutingStatus,
   RunnerInfo,
   SystemSettings,
 } from "./api/client";
@@ -42,6 +43,8 @@ export interface DashboardState {
   terminalExpanded: boolean;
   totalLogLines: number;
   latestSettings: SystemSettings | null;
+  /** Last routing block seen; SSE snapshots omit it, so the chip keeps this between refetches. */
+  latestRouting: RoutingStatus | null;
   latestCacheStats: CacheStats | null;
   terminalHeightPx: number;
   currentRunnersOrigin: string;
@@ -83,6 +86,7 @@ export function createState(): DashboardState {
     terminalExpanded: false,
     totalLogLines: 0,
     latestSettings: null,
+    latestRouting: null,
     latestCacheStats: null,
     terminalHeightPx: Number(localStorage.getItem("runzero_terminal_height_px") || "180"),
     currentRunnersOrigin: "all",

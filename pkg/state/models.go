@@ -149,6 +149,10 @@ type QueuedJob struct {
 	WaitingReason *string `json:"waiting_reason,omitempty"`
 	// RunURL Browser URL for the workflow run.
 	RunURL *string `json:"run_url,omitempty"`
+	// RouteReason Why the scaler routed the job to hosted or self-hosted
+	// capacity (a routing decision reason such as "minutes-low"). Populated by
+	// the scaler; empty until then.
+	RouteReason string `json:"route_reason,omitempty"`
 	// WorkflowPath Repository path of the run's workflow file (internal; used
 	// to detect services/container jobs for VM routing).
 	WorkflowPath string `json:"-"`
@@ -180,6 +184,14 @@ type ActionsBilling struct {
 	TotalMinutesUsed int `json:"total_minutes_used,omitempty"`
 	// TotalPaidMinutesUsed Paid Actions minutes consumed.
 	TotalPaidMinutesUsed int `json:"total_paid_minutes_used,omitempty"`
+	// MinutesRemaining Included minus used Actions minutes, floored at 0. Only meaningful when MinutesKnown.
+	MinutesRemaining int `json:"minutes_remaining,omitempty"`
+	// MinutesKnown reports whether MinutesRemaining could be determined.
+	MinutesKnown bool `json:"minutes_known,omitempty"`
+	// AsOf When this billing data was read.
+	AsOf time.Time `json:"as_of,omitempty"`
+	// Source Endpoint family used: "legacy" or "usage".
+	Source string `json:"source,omitempty"`
 }
 
 // FleetState represents the live status snapshot returned by /api/fleet and /api/status.

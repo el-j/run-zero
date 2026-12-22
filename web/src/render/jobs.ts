@@ -9,6 +9,7 @@ import {
   renderGroupedCompletedTable,
 } from "./runs";
 import { projectCardsHtml, projectTableHtml } from "./projects";
+import { routeReasonBadge } from "../routing";
 import { state } from "../state";
 
 /** What both the cards and the table show about a completed job. */
@@ -43,7 +44,7 @@ function completedCardHtml(job: CompletedJob): string {
       <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
         <div style="display: flex; flex-direction: column; gap: 0.2rem; min-width: 0;">
           <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
-            <span class="badge ${headerKind} font-mono" style="font-size: 10px;">${statusText}</span>
+            <span class="badge ${headerKind} font-mono" style="font-size: 10px;">${statusText}</span>${routeReasonBadge(job.route_reason)}
             <a href="${escapeHtml(runUrl)}" target="_blank" rel="noopener noreferrer" style="font-weight: 700; color: var(--text-main); text-decoration: none;">
               ${escapeHtml(job.name)}
             </a>
@@ -97,7 +98,7 @@ function completedRowHtml(job: CompletedJob): string {
       <td>
         <div class="jobs-table-job">
           <a href="${escapeHtml(runUrl)}" target="_blank" rel="noopener noreferrer" class="jobs-table-job-link">${escapeHtml(job.name)}</a>
-          <div class="jobs-table-repo font-mono">${escapeHtml(job.repo)}</div>
+          <div class="jobs-table-repo font-mono">${escapeHtml(job.repo)}</div>${routeReasonBadge(job.route_reason)}
           ${details ? `<div class="jobs-table-meta">${escapeHtml(details)}</div>` : ""}
         </div>
       </td>

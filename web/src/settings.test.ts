@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonResponse, mountDashboard, stubFetch } from "../test/helpers";
 import { initDom, dom } from "./dom";
+import { loadSettings } from "./data";
+import { state } from "./state";
 import { openSettingsModal, saveSettings } from "./settings";
 
 const toasts = () =>
@@ -154,5 +156,309 @@ describe("saveSettings", () => {
     initDom();
     await saveSettings();
     expect(f).not.toHaveBeenCalled();
+  });
+});
+
+describe("runner mode and minutes in the dialog", () => {
+  const routed = { ...full, runner_mode: "auto", minutes_threshold: 50, minutes_on_unknown: "take", actions_included_minutes: 2000 };
+  const posted = (f: ReturnType<typeof stubFetch>) => {
+    const c = f.mock.calls.find((x) => x[1]?.method === "POST");
+    return c ? JSON.parse(c[1]!.body as string) : undefined;
+  };
+  const pickMode = (m: string) => {
+    const r = document.querySelector<HTMLInputElement>(`input[name="runner_mode"][value="${m}"]`)!;
+    r.checked = true;
+    r.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+
+  it("fills the mode controls and explanation from the settings", async () => {
+    stubFetch(() => jsonResponse({ ...routed, runner_mode: "zero" }));
+    await openSettingsModal();
+    expect(document.querySelector<HTMLInputElement>('input[name="runner_mode"]:checked')!.value).toBe("zero");
+    expect(dom.inputMinutesThreshold!.value).toBe("50");
+    expect(dom.inputMinutesThreshold!.disabled).toBe(true);
+    expect(dom.selectMinutesOnUnknown!.value).toBe("take");
+    expect(dom.inputActionsIncluded!.value).toBe("2000");
+    expect(dom.runnerModeHelp!.textContent).toContain("run-zero");
+    pickMode("auto");
+    expect(dom.inputMinutesThreshold!.disabled).toBe(false);
+    expect(dom.runnerModeHelp!.textContent).toContain("minutes remain");
+  });
+
+  it("shows the not-enforced line unless the daemon reports active routing", async () => {
+    stubFetch(() => jsonResponse(routed));
+    state.latestRouting = null;
+    await openSettingsModal();
+    const note = dom.runnerModeNote!;
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe("Saved, but takes effect only once the scaler integration ships.");
+    state.latestRouting = { active: false } as unknown as NonNullable<typeof state.latestRouting>;
+    await openSettingsModal();
+    expect(note.hidden).toBe(false);
+    state.latestRouting = { active: true } as unknown as NonNullable<typeof state.latestRouting>;
+    await openSettingsModal();
+    expect(note.hidden).toBe(true);
+    state.latestRouting = null;
+  });
+
+  it("tolerates a dialog without the explanation line", async () => {
+    document.getElementById("runner-mode-help")?.remove();
+    initDom();
+    stubFetch(() => jsonResponse({ ...routed, minutes_on_unknown: "leave" }));
+    await openSettingsModal();
+    expect(dom.selectMinutesOnUnknown!.value).toBe("leave");
+  });
+
+  it("defaults the controls when the server omits the keys", async () => {
+    stubFetch(() => jsonResponse(full));
+    await openSettingsModal();
+    expect(document.querySelector<HTMLInputElement>('input[name="runner_mode"]:checked')!.value).toBe("auto");
+    expect(dom.selectMinutesOnUnknown!.value).toBe("take");
+    expect(dom.inputActionsIncluded!.value).toBe("");
+  });
+
+  it("does not post the threshold when its input is disabled (non-auto mode)", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    dom.inputMinutesThreshold!.value = "99";
+    pickMode("zero");
+    expect(dom.inputMinutesThreshold!.disabled).toBe(true);
+    const f = stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    expect(posted(f).runner_mode).toBe("zero");
+    expect(posted(f)).not.toHaveProperty("minutes_threshold");
+  });
+
+  it("keeps the changed-fields baseline captured when the dialog opened", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    // A background refresh overwrites state while the dialog is open.
+    stubFetch(() => jsonResponse({ ...routed, runner_mode: "github", minutes_on_unknown: "leave" }));
+    await loadSettings();
+    expect(state.latestSettings!.runner_mode).toBe("github");
+    pickMode("github");
+    const f = stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    expect(posted(f).runner_mode).toBe("github");
+    expect(posted(f)).not.toHaveProperty("minutes_on_unknown");
+  });
+
+  it("posts only the changed routing fields", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    let f = stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    for (const k of ["runner_mode", "minutes_threshold", "minutes_on_unknown", "actions_included_minutes"])
+      expect(posted(f)).not.toHaveProperty(k);
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    pickMode("github");
+    dom.selectMinutesOnUnknown!.value = "leave";
+    f = stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    expect(posted(f).runner_mode).toBe("github");
+    expect(posted(f).minutes_on_unknown).toBe("leave");
+    expect(posted(f)).not.toHaveProperty("minutes_threshold");
+  });
+
+  it("posts a changed threshold and allowance as numbers", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    dom.inputMinutesThreshold!.value = "0";
+    dom.inputActionsIncluded!.value = "3000";
+    const f = stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    expect(posted(f).minutes_threshold).toBe(0);
+    expect(posted(f).actions_included_minutes).toBe(3000);
+  });
+
+  it("blocks a negative value client-side and keeps the dialog open", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    dom.inputMinutesThreshold!.value = "-1";
+    const f = stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    expect(posted(f)).toBeUndefined();
+    expect(toast()).toContain("minutes threshold must be a number >= 0");
+    expect(toastIsError()).toBe(true);
+    expect(dom.settingsModal!.open).toBe(true);
+  });
+
+  it("shows the server's 400 message", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    pickMode("zero");
+    stubFetch(() => jsonResponse({ error: "bad runner_mode" }, { ok: false, status: 400 }));
+    await saveSettings();
+    expect(toast()).toContain("bad runner_mode");
+    expect(toastIsError()).toBe(true);
+  });
+});
+
+describe("inline error region in the settings dialog", () => {
+  const routed = { ...full, runner_mode: "auto", minutes_threshold: 50, minutes_on_unknown: "take", actions_included_minutes: 2000 };
+  const pickMode = (m: string) => {
+    const r = document.querySelector<HTMLInputElement>(`input[name="runner_mode"][value="${m}"]`)!;
+    r.checked = true;
+    r.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const region = () => document.querySelector<HTMLElement>("#settings-modal [role='alert']");
+
+  it("shows the server's 400 message inside the dialog, which stays open", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    pickMode("zero");
+    stubFetch(() => jsonResponse({ error: "bad runner_mode" }, { ok: false, status: 400 }));
+    await saveSettings();
+    expect(region()).not.toBeNull();
+    expect(region()!.hidden).toBe(false);
+    expect(region()!.textContent).toContain("bad runner_mode");
+    expect(dom.settingsModal!.open).toBe(true);
+  });
+
+  it("shows a client-side validation message inside the dialog", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    dom.inputMinutesThreshold!.value = "-1";
+    stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    expect(region()!.textContent).toContain("minutes threshold must be a number >= 0");
+    expect(region()!.hidden).toBe(false);
+  });
+
+  it("renders the message as text, not HTML", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    pickMode("zero");
+    stubFetch(() => jsonResponse({ error: "<img src=x onerror=alert(1)>" }, { ok: false, status: 400 }));
+    await saveSettings();
+    expect(region()!.querySelector("img")).toBeNull();
+    expect(region()!.textContent).toContain("<img src=x");
+  });
+
+  it("clears on the next edit and on the next save, and on reopening", async () => {
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    dom.inputMinutesThreshold!.value = "-1";
+    await saveSettings();
+    expect(region()!.hidden).toBe(false);
+    document.getElementById("settings-form")!.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(region()!.hidden).toBe(true);
+    expect(region()!.textContent).toBe("");
+
+    await saveSettings();
+    expect(region()!.hidden).toBe(false);
+    dom.inputMinutesThreshold!.value = "10";
+    stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    expect(region()!.hidden).toBe(true);
+
+    dom.inputMinutesThreshold!.value = "-1";
+    await saveSettings();
+    await openSettingsModal();
+    expect(region()!.hidden).toBe(true);
+  });
+});
+
+describe("settings dialog accessibility", () => {
+  const modal = () => document.getElementById("settings-modal")!;
+
+  it("labels the mode radio group and links its help text", () => {
+    const group = modal().querySelector('[role="radiogroup"]')!;
+    expect(group).not.toBeNull();
+    const name = group.getAttribute("aria-labelledby");
+    expect(name ? document.getElementById(name)?.textContent?.trim() : group.getAttribute("aria-label")).toBeTruthy();
+    expect(group.getAttribute("aria-describedby")).toBe("runner-mode-help");
+    expect(document.getElementById("runner-mode-help")).not.toBeNull();
+  });
+
+  it("associates labels with the new controls", () => {
+    for (const id of ["input-minutes-threshold", "select-minutes-on-unknown", "input-actions-included"])
+      expect(modal().querySelector(`label[for="${id}"]`), id).not.toBeNull();
+  });
+
+  it("notes that the threshold is only used in Auto mode and updates it on change", async () => {
+    stubFetch(() => jsonResponse({ ...full, runner_mode: "zero" }));
+    await openSettingsModal();
+    const note = document.getElementById("minutes-threshold-note")!;
+    expect(dom.inputMinutesThreshold!.getAttribute("aria-describedby")).toBe("minutes-threshold-note");
+    expect(note.textContent).toContain("Only used in Auto mode");
+    expect(note.hidden).toBe(false);
+    const auto = document.querySelector<HTMLInputElement>('input[name="runner_mode"][value="auto"]')!;
+    auto.checked = true;
+    auto.dispatchEvent(new Event("change", { bubbles: true }));
+    expect(note.hidden).toBe(true);
+  });
+});
+
+describe("settings dialog without optional markup", () => {
+  const openWithout = async (...ids: string[]) => {
+    for (const id of ids) document.getElementById(id)?.remove();
+    initDom();
+    stubFetch(() => jsonResponse(full));
+    await openSettingsModal();
+  };
+
+  it("opens when the settings form element is missing", async () => {
+    document.getElementById("settings-form")!.id = "renamed-form";
+    stubFetch(() => jsonResponse(full));
+    await openSettingsModal();
+    expect(dom.settingsModal!.open).toBe(true);
+  });
+
+  it("tolerates a missing inline error region when reporting a save error", async () => {
+    await openWithout("settings-error");
+    dom.inputMinutesThreshold!.value = "-1";
+    stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    expect(toast()).toContain("minutes threshold must be a number >= 0");
+    expect(toastIsError()).toBe(true);
+  });
+
+  it("tolerates a missing threshold note", async () => {
+    await openWithout("minutes-threshold-note");
+    expect(dom.settingsModal!.open).toBe(true);
+  });
+
+  it("tolerates a missing not-enforced note", async () => {
+    await openWithout("runner-mode-enforcement-note");
+    expect(dom.runnerModeNote).toBeNull();
+    expect(dom.settingsModal!.open).toBe(true);
+  });
+});
+
+describe("saving without an opened baseline", () => {
+  const load = async () => {
+    vi.resetModules();
+    const helpers = await import("../test/helpers");
+    helpers.mountDashboard();
+    const fresh = {
+      settings: await import("./settings"),
+      state: (await import("./state")).state,
+      dom: (await import("./dom")).dom,
+      helpers,
+    };
+    return fresh;
+  };
+
+  it("falls back to the last loaded settings", async () => {
+    const { settings, state: st, dom: d, helpers } = await load();
+    st.latestSettings = { ...full, runner_mode: "zero" };
+    d.inputMaxRunners!.value = "7";
+    d.inputMinRunners!.value = "2";
+    const f = helpers.stubFetch(() => helpers.jsonResponse({ success: true }));
+    await settings.saveSettings();
+    const body = JSON.parse(f.mock.calls.find((x) => x[1]?.method === "POST")![1]!.body as string);
+    expect(body).toHaveProperty("runner_mode", "auto");
+  });
+
+  it("falls back to empty settings when nothing was ever loaded", async () => {
+    const { settings, state: st, dom: d, helpers } = await load();
+    expect(st.latestSettings).toBeNull();
+    d.inputMaxRunners!.value = "7";
+    d.inputMinRunners!.value = "2";
+    const f = helpers.stubFetch(() => helpers.jsonResponse({ success: true }));
+    await settings.saveSettings();
+    expect(f.mock.calls.some((x) => x[1]?.method === "POST")).toBe(true);
   });
 });

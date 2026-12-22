@@ -100,13 +100,18 @@ func TestValidateAndApplySettings_AcceptsLimitValues(t *testing.T) {
 	for _, p := range []SettingsPayload{
 		{MaxRunners: &one}, {MinRunners: &zero}, {MinRunners: &four}, {PollInterval: &one}, {PollInterval: &max},
 	} {
-		if _, err := validateAndApplySettings(&config.Config{MaxRunners: 4}, state.NewState(4, "t", nil), &p); err != nil {
+		if _, err := prepareSettingsUpdate(&config.Config{MaxRunners: 4}, &p); err != nil {
 			t.Errorf("%+v rejected: %v", p, err)
 		}
 	}
 	cfg := &config.Config{MaxRunners: 4}
-	if _, err := validateAndApplySettings(cfg, state.NewState(4, "t", nil), &SettingsPayload{RunnerCPUs: &one}); err != nil || cfg.RunnerCPUs != 1 {
-		t.Fatalf("RUNNER_CPUS=1 must apply: %v %d", err, cfg.RunnerCPUs)
+	st := state.NewState(4, "t", nil)
+	if _, err := prepareSettingsUpdate(cfg, &SettingsPayload{RunnerCPUs: &one}); err != nil {
+		t.Fatalf("RUNNER_CPUS=1 must validate: %v", err)
+	}
+	applySettingsInMemory(cfg, st, &SettingsPayload{RunnerCPUs: &one})
+	if cfg.RunnerCPUs != 1 {
+		t.Fatalf("RUNNER_CPUS=1 must apply: %d", cfg.RunnerCPUs)
 	}
 }
 

@@ -1,0 +1,50 @@
+package routing
+
+import (
+	"testing"
+	"time"
+
+	"github.com/el-j/run-zero/pkg/state"
+)
+
+// Boundary and exact-value pins that kill common mutants (<= vs <, > vs >=).
+
+func TestDecide_ThresholdBoundaries(t *testing.T) {
+	mk := func(rem int, was bool) Decision {
+		b := &state.ActionsBilling{MinutesRemaining: rem, IncludedMinutes: 1000, MinutesKnown: true, AsOf: now}
+		return Decide(Policy{Mode: ModeAuto, Threshold: 50, MarginPercent: 10, Billing: b, Now: now, WasZero: was},
+			Job{Private: true, Labels: []string{"ubuntu-latest"}})
+	}
+	if !mk(50, false).Take || mk(51, false).Take {
+		t.Error("take boundary must be remaining <= threshold")
+	}
+	if !mk(150, true).Take || mk(151, true).Take {
+		t.Error("hysteresis boundary must be remaining <= threshold+margin")
+	}
+}
+
+func TestDecide_StalenessBoundary(t *testing.T) {
+	b := &state.ActionsBilling{MinutesRemaining: 1000, IncludedMinutes: 2000, MinutesKnown: true, AsOf: now.Add(-10 * time.Minute)}
+	p := Policy{Mode: ModeAuto, Threshold: 50, OnUnknown: "take", Billing: b, Now: now, BillingMaxAge: 10 * time.Minute}
+	if d := Decide(p, Job{Private: true, Labels: []string{"ubuntu-latest"}}); d.Reason != "minutes-ok" {
+		t.Errorf("age == max must be fresh, got %q", d.Reason)
+	}
+	p.BillingMaxAge = 10*time.Minute - time.Second
+	if d := Decide(p, Job{Private: true, Labels: []string{"ubuntu-latest"}}); d.Reason != "billing-unknown" {
+		t.Errorf("age > max must be unknown, got %q", d.Reason)
+	}
+}
+
+func TestHostedLabel_PrefixIsExact(t *testing.T) {
+	for _, l := range []string{"ubuntu", "ubuntulatest", "xubuntu-1", "macos", "windows"} {
+		if got := HostedLabel([]string{l}); got != "" {
+			t.Errorf("%q must not match, got %q", l, got)
+		}
+	}
+}
+
+func TestDefaultMarginPercent(t *testing.T) {
+	if DefaultMarginPercent != 10 {
+		t.Fatalf("DefaultMarginPercent=%d", DefaultMarginPercent)
+	}
+}

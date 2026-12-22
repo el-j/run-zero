@@ -236,6 +236,19 @@ describe("renderQueue output", () => {
     expect(dom.queueTableBody!.innerHTML).toMatchSnapshot("table");
   });
 
+  it("shows the routing reason only when the backend provides it", () => {
+    state.currentViewMode = "table";
+    renderQueue([queued({ id: 1, route_reason: "minutes 38 <= threshold 50" }), queued({ id: 2 })], conc);
+    const cards = dom.queueJobsView!.querySelectorAll(".route-reason-badge");
+    const rows = dom.queueTableBody!.querySelectorAll(".route-reason-badge");
+    expect(cards).toHaveLength(1);
+    expect(rows).toHaveLength(1);
+    expect(cards[0].textContent).toContain("minutes 38 <= threshold 50");
+    renderQueue([queued({ id: 2 })], conc);
+    expect(dom.queueJobsView!.querySelector(".route-reason-badge")).toBeNull();
+    expect(dom.queueTableBody!.querySelector(".route-reason-badge")).toBeNull();
+  });
+
   it("renders the clear queue and a filter miss", () => {
     dom.queueTableBody!.innerHTML = "<tr><td>stale</td></tr>";
     renderQueue([], conc);

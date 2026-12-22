@@ -452,7 +452,6 @@ func TestHandlePrune_ErrorsAndNoDriver(t *testing.T) {
 
 func TestSettingsValidation(t *testing.T) {
 	cfg := &config.Config{MaxRunners: 4}
-	st := state.NewState(4, "t", nil)
 	i := func(v int) *int { return &v }
 	for name, p := range map[string]SettingsPayload{
 		"max<1":     {MaxRunners: i(0)},
@@ -464,7 +463,7 @@ func TestSettingsValidation(t *testing.T) {
 		"mac>2":     {MaxRunnersMacOS: i(3)},
 		"win<0":     {MaxRunnersWindows: i(-1)},
 	} {
-		if _, err := validateAndApplySettings(cfg, st, &p); err == nil {
+		if _, err := prepareSettingsUpdate(cfg, &p); err == nil {
 			t.Errorf("%s: expected error", name)
 		}
 	}
@@ -481,20 +480,29 @@ func TestSettingsApplyAll(t *testing.T) {
 		RunnerBackend: s("docker"), RunnerArch: s("arm64"), NativeArchOverride: s("amd64"),
 		HostCacheDir: s("/c"), AccessToken: s("tok"),
 	}
-	u, err := validateAndApplySettings(cfg, st, &p)
-	if err != nil || len(u) != 16 || cfg.AccessToken != "tok" || cfg.MaxRunners != 6 || cfg.MaxRunnersMacOS != 1 || cfg.MaxRunnersWindows != 3 {
-		t.Fatalf("u=%v err=%v cfg=%+v", u, err, cfg)
+	u, err := prepareSettingsUpdate(cfg, &p)
+	if err != nil || len(u) != 16 {
+		t.Fatalf("u=%v err=%v", u, err)
+	}
+	if cfg.MaxRunners != 4 || cfg.AccessToken != "" {
+		t.Fatalf("prepareSettingsUpdate must not mutate cfg: %+v", cfg)
+	}
+	applySettingsInMemory(cfg, st, &p)
+	if cfg.AccessToken != "tok" || cfg.MaxRunners != 6 || cfg.MaxRunnersMacOS != 1 || cfg.MaxRunnersWindows != 3 {
+		t.Fatalf("cfg=%+v", cfg)
 	}
 
 	// Partial platform limits: mac only and win only
 	pMacOnly := SettingsPayload{MaxRunnersMacOS: i(2)}
-	if _, err := validateAndApplySettings(cfg, st, &pMacOnly); err != nil {
+	if _, err := prepareSettingsUpdate(cfg, &pMacOnly); err != nil {
 		t.Fatalf("mac only err: %v", err)
 	}
+	applySettingsInMemory(cfg, st, &pMacOnly)
 	pWinOnly := SettingsPayload{MaxRunnersWindows: i(4)}
-	if _, err := validateAndApplySettings(cfg, st, &pWinOnly); err != nil {
+	if _, err := prepareSettingsUpdate(cfg, &pWinOnly); err != nil {
 		t.Fatalf("win only err: %v", err)
 	}
+	applySettingsInMemory(cfg, st, &pWinOnly)
 }
 
 func TestSettingsHandler_Errors(t *testing.T) {
@@ -687,19 +695,23 @@ func TestSettingsHandler_PersistsToStateDir(t *testing.T) {
 	}
 }
 
-func TestSettingsHandler_SaveFailureIsReported(t *testing.T) {
+func TestSettingsHandler_SaveFailureLeavesMemoryUnchanged(t *testing.T) {
 	blocker := filepath.Join(t.TempDir(), "not-a-dir")
 	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("RUNZERO_STATE_DIR", blocker)
+	cfg := &config.Config{MaxRunners: 4, RunnerMode: "auto"}
 	st := state.NewState(4, "t", nil)
-	rec := do(handleSettings(&config.Config{MaxRunners: 4}, st), http.MethodPost, "/", `{"max_runners":3}`)
+	rec := do(handleSettings(cfg, st), http.MethodPost, "/", `{"max_runners":3,"runner_mode":"zero"}`)
 	expectCode(t, rec, http.StatusInternalServerError)
-	if !strings.Contains(rec.Body.String(), "not be saved") {
+	if !strings.Contains(rec.Body.String(), "could not be saved") {
 		t.Errorf("unexpected body %s", rec.Body.String())
 	}
-	if st.GetSnapshot().MaxRunners != 3 {
-		t.Error("the change still applies at runtime")
+	if cfg.MaxRunners != 4 || cfg.RunnerMode != "auto" {
+		t.Errorf("cfg mutated on save failure: %+v", cfg)
+	}
+	if st.GetSnapshot().MaxRunners != 4 {
+		t.Errorf("state mutated on save failure: max_runners=%d", st.GetSnapshot().MaxRunners)
 	}
 }

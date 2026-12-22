@@ -8,6 +8,7 @@ function queryDom() {
     statUptime: document.getElementById("stat-uptime")!,
     statEngine: document.getElementById("stat-default-engine")!,
     statVersion: document.getElementById("stat-version")!,
+    statRouting: document.getElementById("stat-routing") as HTMLElement | null,
     kpiActiveRunners: document.getElementById("kpi-active-runners"),
     kpiMaxRunners: document.getElementById("kpi-max-runners"),
     kpiRunnersBar: document.getElementById("kpi-runners-bar"),
@@ -140,6 +141,11 @@ function queryDom() {
     inputDiscoveryInterval: document.getElementById("input-discovery-interval") as HTMLInputElement | null,
     checkboxCacheEnabled: document.getElementById("checkbox-cache-enabled") as HTMLInputElement | null,
     checkboxProxiesEnabled: document.getElementById("checkbox-proxies-enabled") as HTMLInputElement | null,
+    inputMinutesThreshold: document.getElementById("input-minutes-threshold") as HTMLInputElement | null,
+    selectMinutesOnUnknown: document.getElementById("select-minutes-on-unknown") as HTMLSelectElement | null,
+    inputActionsIncluded: document.getElementById("input-actions-included") as HTMLInputElement | null,
+    runnerModeHelp: document.getElementById("runner-mode-help"),
+    runnerModeNote: document.getElementById("runner-mode-enforcement-note"),
     inputCacheDir: document.getElementById("input-cache-dir") as HTMLInputElement | null,
   };
 }

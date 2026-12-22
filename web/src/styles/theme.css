@@ -414,6 +414,23 @@ body {
   min-width: 220px;
 }
 
+/* The routing chip text can be long ("auto · minutes unknown · GitHub · billing error"):
+   let its box shrink and truncate with an ellipsis (the full text is in the title). */
+.header-routing-box {
+  max-width: 260px;
+}
+
+#stat-routing {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#stat-routing[hidden] {
+  display: none;
+}
+
 .header-fleet-box {
   min-width: 280px;
 }
@@ -2466,8 +2483,12 @@ body {
 }
 @media (max-width: 640px) {
   .settings-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
+}
+/* Let grid items shrink below their content width so wide children (radio rows, help text) wrap. */
+.settings-grid > .form-group {
+  min-width: 0;
 }
 .settings-section-title {
   font-size: 11px;
@@ -2900,6 +2921,24 @@ body {
 @media (max-width: 900px) {
   body.mobile-menu-open {
     overflow: hidden;
+  }
+}
+
+/* Desktop header: when the stats and the action buttons do not fit on one row, wrap them
+   (stats on top, buttons below) instead of letting the stat boxes overlap the buttons. */
+@media (min-width: 901px) and (max-width: 1640px) {
+  /* The logo and connection badge keep their size; the right side takes the remaining room and wraps. */
+  .header-left {
+    flex-shrink: 0;
+  }
+  .header-right {
+    flex: 1 1 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .header-stats-row {
+    flex-wrap: wrap;
+    justify-content: flex-end;
   }
 }
 
@@ -3587,4 +3626,46 @@ body {
 }
 .project-group-row td {
   background: rgba(0, 200, 255, 0.05);
+}
+
+.route-reason-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 1px 6px;
+  font-size: 10px;
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  opacity: 0.85;
+}
+
+.badge-warn {
+  color: var(--solar);
+  border-color: var(--solar);
+}
+
+.mode-radio-row {
+  display: flex;
+  gap: 0.5rem 1.25rem;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+#runner-mode-help,
+#runner-mode-enforcement-note,
+#minutes-threshold-note {
+  overflow-wrap: anywhere;
+}
+
+.settings-error {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--crimson);
+  border-radius: var(--radius-md);
+  background: var(--crimson-dim);
+  color: #fff;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.settings-error[hidden] {
+  display: none;
 }
