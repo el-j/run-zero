@@ -15,7 +15,7 @@ const (
 	// runnerPrefix starts the name of every runner run-zero spawns.
 	runnerPrefix = "runzero-"
 	// staleAfter is how long GitHub must report a runner offline before it is
-	// taken for dead, and the pause between cancel attempts.
+	// taken for dead, and the pause between attempts to cancel or re-run a run.
 	staleAfter = 2 * time.Minute
 	// recoveryWindow is how long a cancelled run is awaited before giving up on its re-run.
 	recoveryWindow = time.Hour
@@ -165,18 +165,18 @@ func (r *Reaper) cancelRun(ctx context.Context, j state.QueuedJob, rec *recovery
 
 // rerunRecovered re-runs the failed jobs of recovered runs that have finished.
 // GitHub rejects a re-run while the run is still being cancelled, so runs with
-// active jobs wait.
+// active jobs wait. A re-run that could not be started is tried again until
+// recoveryWindow has passed.
 func (r *Reaper) rerunRecovered(ctx context.Context, activeRuns map[int64]bool) {
 	for id, rec := range r.recoveries {
 		running := activeRuns[id]
-		if !running {
+		if !running || !rec.lastRerun.IsZero() { // a failed re-run request may have worked after all
 			run, err := r.ghClient.GetWorkflowRun(ctx, rec.Repo, id)
-			if err == nil && run.Status == "completed" {
-				r.finishRecovery(ctx, id, rec, run)
+			running = err == nil && run.Status != "completed"
+			if err == nil && (!running || run.RunAttempt > rec.Attempt) && r.finishRecovery(ctx, id, rec, run) {
 				r.dropRecovery(id)
 				continue
 			}
-			running = err == nil
 		}
 		if running && !rec.Cancelled {
 			rec.since = r.now() // held back for its other jobs, however long they take
@@ -190,17 +190,24 @@ func (r *Reaper) rerunRecovered(ctx context.Context, activeRuns map[int64]bool) 
 
 // finishRecovery re-runs the failed jobs of a completed run, unless someone
 // re-ran or cancelled it, it passed after all, or it keeps losing its runner.
-func (r *Reaper) finishRecovery(ctx context.Context, id int64, rec *recovery, run *github.WorkflowRun) {
+// It reports whether nothing is left to do: false means the re-run could not be
+// started (yet).
+func (r *Reaper) finishRecovery(ctx context.Context, id int64, rec *recovery, run *github.WorkflowRun) bool {
 	if run.RunAttempt > rec.Attempt || run.Conclusion == "success" || (run.Conclusion == "cancelled" && !rec.Cancelled) {
-		return
+		return true
 	}
 	if rec.Attempt >= maxAutoAttempts {
 		r.logf("[Reaper] ⚠️ Run #%d (%s) lost its runner on attempt %d; not re-running it again", id, rec.Repo, rec.Attempt)
-		return
+		return true
 	}
+	if !rec.lastRerun.IsZero() && r.now().Sub(rec.lastRerun) < staleAfter {
+		return false
+	}
+	rec.lastRerun = r.now()
 	if err := r.ghClient.TriggerWorkflowAction(ctx, rec.Repo, id, "rerun-failed"); err != nil {
-		r.logf("[Reaper] ⚠️ Could not re-run the failed jobs of run #%d (%s), re-run it from the dashboard: %v", id, rec.Repo, err)
-		return
+		r.logf("[Reaper] ⚠️ Could not re-run the failed jobs of run #%d (%s), will retry: %v", id, rec.Repo, err)
+		return false
 	}
 	r.logf("[Reaper] 🔁 Re-running the failed jobs of run #%d (%s), which lost its runner", id, rec.Repo)
+	return true
 }

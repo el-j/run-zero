@@ -19,6 +19,7 @@ type recovery struct {
 
 	since      time.Time
 	lastCancel time.Time
+	lastRerun  time.Time // last failed attempt to re-run it
 	// unconfirmed: loaded from disk, so the cancel may never have been sent.
 	unconfirmed bool
 }

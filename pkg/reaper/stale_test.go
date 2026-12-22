@@ -210,6 +210,60 @@ func TestRecoverStaleJobs_WhenNotToRerun(t *testing.T) {
 	}
 }
 
+// A re-run GitHub fails to start is tried again, after a pause, for as long as
+// the recovery lasts; until then it stays on file.
+func TestRecoverStaleJobs_RetriesAFailedRerun(t *testing.T) {
+	lost := func(t *testing.T, run string) *staleRig {
+		s := newStaleRig(t)
+		if err := s.LoadRecoveries(filepath.Join(t.TempDir(), "recoveries.json")); err != nil {
+			t.Fatal(err)
+		}
+		s.run, s.rerun = run, http.StatusBadGateway
+		s.pass(0, true)
+		s.pass(staleAfter, true)
+		s.pass(1, false)
+		if data, _ := os.ReadFile(s.recoveryFile); s.reruns() != 1 || !strings.Contains(string(data), `"55"`) {
+			t.Fatalf("not kept: %v %s", s.calls, data)
+		}
+		return s
+	}
+	const cancelled = `{"status":"completed","conclusion":"cancelled","run_attempt":1}`
+
+	s := lost(t, cancelled)
+	s.rerun = http.StatusCreated
+	s.pass(staleAfter-1, false)
+	if s.reruns() != 1 {
+		t.Fatal("retried without a pause")
+	}
+	s.pass(1, false)
+	s.pass(staleAfter, false)
+	if s.reruns() != 2 || len(s.recoveries) != 0 || !strings.Contains(s.lastLog(), "Re-running the failed jobs of run #55") {
+		t.Fatalf("%v %v", s.calls, s.logs)
+	}
+
+	// GitHub started the re-run although it answered with an error.
+	s = lost(t, cancelled)
+	s.run = `{"status":"in_progress","run_attempt":2}`
+	s.runners, s.runnerRef, s.attempt = `[{"name":"runzero-new","status":"online"}]`, "runzero-new", 2
+	s.pass(staleAfter, true)
+	if s.reruns() != 1 || len(s.recoveries) != 0 {
+		t.Fatalf("%v %v", s.calls, s.recoveries)
+	}
+
+	// It never works: also when the run ended without having been cancelled.
+	for _, denied := range []bool{false, true} {
+		s = lost(t, cancelled)
+		s.recoveries[55].Cancelled = !denied
+		s.run = `{"status":"completed","conclusion":"failure","run_attempt":1}`
+		for range recoveryWindow / staleAfter {
+			s.pass(staleAfter, false)
+		}
+		if n := s.reruns(); n < 25 || len(s.recoveries) != 0 || !strings.Contains(s.lastLog(), "did not finish in time; re-run it from the dashboard") {
+			t.Fatalf("%d re-runs, %v", n, s.logs)
+		}
+	}
+}
+
 func TestRecoverStaleJobs_GivesUpEventually(t *testing.T) {
 	s := newStaleRig(t)
 	s.run = `{"status":"in_progress"}`
