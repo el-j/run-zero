@@ -620,6 +620,28 @@ func TestFleetShowsThePlatformLimits(t *testing.T) {
 	}
 }
 
+// An idle container is no cover for a job that needs a VM, even when its labels
+// match; an idle VM is.
+func TestContainerStandbyDoesNotCoverAVMJob(t *testing.T) {
+	for _, c := range []struct {
+		job, backend string
+		spawns       int
+	}{
+		{"build", "docker", 0},
+		{"e2e", "docker", 1},
+		{"e2e", "orbstack", 0},
+	} {
+		cfg := routingCfg("auto")
+		cfg.RunnerBackend, cfg.AutoRouteVM, cfg.VMTriggerLabels = "auto", true, []string{"e2e"}
+		r := newRoutingRig(t, cfg, `[{"id":1,"run_id":101,"name":"`+c.job+`","status":"queued","labels":["self-hosted"]}]`, 500)
+		r.drv.runners = []state.RunnerInfo{{ID: "s", Name: "s", Status: "running", TargetRepo: "o/r", TargetArch: "amd64", Backend: c.backend}}
+		r.cycle()
+		if len(r.drv.spawned) != c.spawns || (c.spawns == 1 && r.drv.spawned[0].Backend != "orbstack") {
+			t.Errorf("job %s, idle %s runner: spawned %+v, want %d", c.job, c.backend, r.drv.spawned, c.spawns)
+		}
+	}
+}
+
 // A runner started from the dashboard is not part of the standby pool: it is
 // neither replaced nor evicted nor counted, but may still serve a job.
 func TestManuallyStartedRunnerIsNotStandby(t *testing.T) {

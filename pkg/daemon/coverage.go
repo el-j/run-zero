@@ -85,8 +85,9 @@ func runnerKey(r *state.RunnerInfo) string { return r.ID + "/" + r.Name }
 
 // spareRunnerFor returns an idle runner GitHub can hand job of repo to, or nil:
 // one without a job, or whose own job went elsewhere, that carries every label
-// the job asks for and that no other queued job counts on.
-func (s *Scaler) spareRunnerFor(active []state.RunnerInfo, repo string, job state.QueuedJob, jobs []state.QueuedJob, running map[string]int64) *state.RunnerInfo {
+// the job asks for and that no other queued job counts on. A container is not
+// enough for a job that needs a VM, although GitHub may still hand it over.
+func (s *Scaler) spareRunnerFor(ctx context.Context, active []state.RunnerInfo, repo string, job state.QueuedJob, jobs []state.QueuedJob, running map[string]int64) *state.RunnerInfo {
 	for i := range active {
 		r := &active[i]
 		if _, busy := running[r.Name]; busy || s.claimed[runnerKey(r)] || r.TargetRepo != repo {
@@ -95,7 +96,8 @@ func (s *Scaler) spareRunnerFor(active []state.RunnerInfo, repo string, job stat
 		if (!jobless(r) && !lostItsJob(r, jobs)) || s.steadilyBusy(r.Name) {
 			continue
 		}
-		if routing.Serves(s.runnerLabels(r), job.Labels) {
+		if routing.Serves(s.runnerLabels(r), job.Labels) &&
+			(driver.BackendKind(r.Backend) != driver.KindDocker || !driver.IsVMBackend(s.resolveJobBackend(ctx, repo, job))) {
 			return r
 		}
 	}
@@ -171,7 +173,7 @@ func (s *Scaler) scaleUp(ctx context.Context, active []state.RunnerInfo, tracked
 	}
 	for _, repo := range repos {
 		for _, tj := range waiting[repo] {
-			if r := s.spareRunnerFor(active, repo, tj.QueuedJob, jobsByRepo[repo], running); r != nil {
+			if r := s.spareRunnerFor(ctx, active, repo, tj.QueuedJob, jobsByRepo[repo], running); r != nil {
 				s.claimed[runnerKey(r)] = true
 				continue
 			}
