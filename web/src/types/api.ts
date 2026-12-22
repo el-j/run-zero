@@ -47,7 +47,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Legacy cache clean action */
+        /** @description Removed: always answers 410. Use POST /cache/purge */
         post: operations["Api_cleanCache"];
         delete?: never;
         options?: never;
@@ -354,15 +354,6 @@ export interface components {
             total_bytes: number;
             total_human: string;
             categories: components["schemas"]["CacheCategoryUsage"][];
-        };
-        /** @description Legacy clean-cache request */
-        CleanCacheRequest: {
-            category?: string;
-        };
-        /** @description Legacy clean-cache response */
-        CleanCacheResponse: {
-            status: string;
-            cleared: string[];
         };
         /** @description Generic error response */
         ErrorResponse: {
@@ -736,21 +727,8 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CleanCacheRequest"];
-            };
-        };
+        requestBody?: never;
         responses: {
-            /** @description The request has succeeded. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CleanCacheResponse"];
-                };
-            };
             /** @description An unexpected error response. */
             default: {
                 headers: {

@@ -73,37 +73,12 @@ func handleCachePurge(cfg *config.Config, st *state.State) http.HandlerFunc {
 	}
 }
 
-func handleCleanCacheLegacy(st *state.State) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
-			return
-		}
-
-		var payload map[string]interface{}
-		if r.Body != nil {
-			if err := json.NewDecoder(r.Body).Decode(&payload); err != nil && err.Error() != "EOF" {
-				writeError(w, http.StatusBadRequest, "Invalid JSON payload")
-				return
-			}
-		}
-
-		cat := "all"
-		if payload != nil {
-			if v, ok := payload["category"]; ok {
-				if str, isStr := v.(string); isStr {
-					cat = str
-				} else {
-					writeError(w, http.StatusBadRequest, "category must be a string")
-					return
-				}
-			}
-		}
-
-		st.AppendLog("[Go Engine] 🧹 Cleaned cache: " + cat)
-		writeJSON(w, http.StatusOK, map[string]interface{}{
-			"status":  "success",
-			"cleared": []string{cat},
-		})
+// handleCleanCacheLegacy answers the old clean-cache action, which reported
+// success without deleting anything.
+func handleCleanCacheLegacy(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+		return
 	}
+	writeError(w, http.StatusGone, "This action was removed; use POST /api/cache/purge")
 }

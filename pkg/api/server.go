@@ -87,7 +87,7 @@ func NewServerWithDeps(
 	mux.HandleFunc("/api/settings", handleSettings(cfg, st))
 	mux.HandleFunc("/api/cache", handleCache(cfg, st))
 	mux.HandleFunc("/api/cache/purge", handleCachePurge(cfg, st))
-	mux.HandleFunc("/api/actions/clean-cache", handleCleanCacheLegacy(st))
+	mux.HandleFunc("/api/actions/clean-cache", handleCleanCacheLegacy)
 
 	// Actions
 	var prioMgr *github.PriorityManager

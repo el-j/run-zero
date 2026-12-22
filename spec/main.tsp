@@ -244,17 +244,6 @@ model PruneResponse {
   pruned: int32;
 }
 
-/** Legacy clean-cache request */
-model CleanCacheRequest {
-  category?: string;
-}
-
-/** Legacy clean-cache response */
-model CleanCacheResponse {
-  status: string;
-  cleared: string[];
-}
-
 /** Generic error response */
 @error
 model ErrorResponse {
@@ -365,10 +354,10 @@ namespace Api {
   @route("/actions/prune")
   op pruneRunners(): PruneResponse | ErrorResponse;
 
-  /** Legacy cache clean action */
+  /** Removed: always answers 410. Use POST /cache/purge */
   @post
   @route("/actions/clean-cache")
-  op cleanCache(@body payload: CleanCacheRequest): CleanCacheResponse | ErrorResponse;
+  op cleanCache(): ErrorResponse;
 
   /** Update repository priority order and pause states */
   @post
