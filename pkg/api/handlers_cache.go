@@ -23,10 +23,7 @@ func handleCache(cfg *config.Config, st *state.State) http.HandlerFunc {
 			return
 		}
 
-		dir := ""
-		if cfg != nil {
-			dir = cfg.HostCacheDir
-		}
+		dir := cfg.Snapshot().HostCacheDir
 		stats := cache.CalculateStats(dir)
 		writeJSON(w, http.StatusOK, stats)
 	}
@@ -44,10 +41,7 @@ func handleCachePurge(cfg *config.Config, st *state.State) http.HandlerFunc {
 			_ = json.NewDecoder(r.Body).Decode(&payload)
 		}
 
-		dir := ""
-		if cfg != nil {
-			dir = cfg.HostCacheDir
-		}
+		dir := cfg.Snapshot().HostCacheDir
 		_ = cache.Purge(dir, payload.Category, payload.Repo, payload.All)
 
 		label := payload.Category

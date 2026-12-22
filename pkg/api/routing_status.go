@@ -34,7 +34,8 @@ type FleetWithRouting struct {
 	Routing RoutingStatus `json:"routing"`
 }
 
-func routingStatus(cfg *config.Config, st *state.State) RoutingStatus {
+func routingStatus(live *config.Config, st *state.State) RoutingStatus {
+	cfg := live.Snapshot()
 	snap := st.GetSnapshot()
 	b := snap.ActionsBilling
 	maxAge := time.Duration(cfg.ActionsBillingRefreshInterval) * 3 * time.Second

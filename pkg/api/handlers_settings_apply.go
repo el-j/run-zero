@@ -22,6 +22,8 @@ func prepareSettingsUpdate(cfg *config.Config, p *SettingsPayload) (map[string]s
 	return u, nil
 }
 
+// applySettingsInMemory is only called with the settings mutex held, so nobody
+// else writes cfg and it may be read directly.
 func applySettingsInMemory(cfg *config.Config, st *state.State, p *SettingsPayload) {
 	if p.MaxRunners != nil {
 		st.SetMaxRunners(*p.MaxRunners)
@@ -37,7 +39,7 @@ func applySettingsInMemory(cfg *config.Config, st *state.State, p *SettingsPaylo
 		}
 		st.SetPlatformLimits(mac, win)
 	}
-	applySettingsFields(make(map[string]string), cfg, p)
+	cfg.Update(func(c *config.Config) { applySettingsFields(make(map[string]string), c, p) })
 }
 
 func applySettingsFields(u map[string]string, cfg *config.Config, p *SettingsPayload) {

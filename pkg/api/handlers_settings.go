@@ -41,11 +41,12 @@ type SettingsPayload struct {
 	ActionsIncludedMinutes *int    `json:"actions_included_minutes,omitempty"`
 }
 
-func handleSettings(cfg *config.Config, st *state.State) http.HandlerFunc {
+func handleSettings(live *config.Config, st *state.State) http.HandlerFunc {
 	var mu sync.Mutex // one update at a time: they share a file and the config
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
+			cfg := live.Snapshot()
 			writeJSON(w, http.StatusOK, map[string]interface{}{
 				"access_token_configured":  cfg.AccessToken != "",
 				"owner":                    cfg.Owner,
@@ -81,7 +82,7 @@ func handleSettings(cfg *config.Config, st *state.State) http.HandlerFunc {
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			envUp, err := prepareSettingsUpdate(cfg, &p)
+			envUp, err := prepareSettingsUpdate(live, &p)
 			if err != nil {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
@@ -94,7 +95,7 @@ func handleSettings(cfg *config.Config, st *state.State) http.HandlerFunc {
 				writeError(w, http.StatusInternalServerError, "Settings could not be saved: "+err.Error())
 				return
 			}
-			applySettingsInMemory(cfg, st, &p)
+			applySettingsInMemory(live, st, &p)
 			st.AppendLog("[Go Engine] ⚙️ Updated runtime system settings (saved to " + config.SettingsOverridesPath() + ").")
 			writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "message": "Settings updated successfully"})
 		default:
