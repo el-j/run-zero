@@ -102,7 +102,7 @@ func TestServer_SSEStreaming(t *testing.T) {
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	buf := make([]byte, 1024)
+	buf := make([]byte, 4096)
 	n, err := resp.Body.Read(buf)
 	if err != nil && err != io.EOF {
 		t.Fatalf("failed reading SSE initial event: %v", err)
@@ -110,6 +110,9 @@ func TestServer_SSEStreaming(t *testing.T) {
 	dataStr := string(buf[:n])
 	if !strings.Contains(dataStr, "event: state") {
 		t.Errorf("expected initial state event, got: %s", dataStr)
+	}
+	if !strings.Contains(dataStr, `"routing":{"mode":"auto"`) {
+		t.Errorf("state events must carry the routing block, got: %s", dataStr)
 	}
 
 	st.AppendLog("realtime sse event")

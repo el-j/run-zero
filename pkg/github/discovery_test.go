@@ -54,3 +54,54 @@ func TestDiscoverRepositories_AutoDiscoverOrg(t *testing.T) {
 		t.Errorf("expected ['my-org/repo1'], got %v", repos)
 	}
 }
+
+func TestIsPrivate(t *testing.T) {
+	hits, status, body := map[string]int{}, http.StatusOK, `{"private":true}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits[r.URL.Path]++
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/user/repos" {
+			_, _ = w.Write([]byte(`[{"full_name":"Me/Secret","private":true},{"full_name":"me/open","private":false}]`))
+			return
+		}
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	c := NewClient("t", srv.URL, srv.Client())
+	now := time.Unix(1_900_000_000, 0)
+	c.nowFn = func() time.Time { return now }
+	check := func(repo string, want bool, lookups int) {
+		t.Helper()
+		got, err := c.IsPrivate(context.Background(), repo)
+		if err != nil || got != want || hits["/repos/"+repo] != lookups {
+			t.Errorf("%s: private=%v err=%v lookups=%d; want %v after %d", repo, got, err, hits["/repos/"+repo], want, lookups)
+		}
+	}
+
+	if _, err := c.DiscoverRepositories(context.Background(), "me", "", 60, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	check("me/secret", true, 0) // known from the listing, whatever the case
+	check("me/open", false, 0)
+
+	check("x/y", true, 1)
+	now = now.Add(visibilityTTL - time.Nanosecond)
+	check("x/y", true, 1)
+	now = now.Add(time.Nanosecond)
+	body = `{"private":false}`
+	check("x/y", false, 2)
+
+	status = http.StatusInternalServerError
+	for range 2 { // failures are remembered briefly too
+		if _, err := c.IsPrivate(context.Background(), "x/z"); err == nil {
+			t.Fatal("expected an error")
+		}
+	}
+	if hits["/repos/x/z"] != 1 {
+		t.Errorf("failed lookup repeated %d times", hits["/repos/x/z"])
+	}
+	status = http.StatusOK
+	now = now.Add(VisibilityRetry)
+	check("x/z", false, 2)
+}

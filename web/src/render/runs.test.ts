@@ -25,6 +25,15 @@ describe("isGitHubHostedJob", () => {
     expect(isGitHubHostedJob({ labels: ["linux", "arm64"] })).toBe(false);
     expect(isGitHubHostedJob({})).toBe(false);
   });
+
+  it("does not mistake a hosted-label job run-zero took for a GitHub-hosted one", () => {
+    const labels = ["ubuntu-latest"];
+    expect(isGitHubHostedJob({ labels, runner_name: "runzero-j1-r2-amd64-hosted-ab" })).toBe(false);
+    expect(isGitHubHostedJob({ labels, route_reason: "minutes-low", queue_position: 1 })).toBe(false);
+    expect(isGitHubHostedJob({ labels, route_reason: "minutes-ok" })).toBe(true);
+    expect(isGitHubHostedJob({ labels, queue_position: 1 })).toBe(true);
+    expect(isGitHubHostedJob({ labels, runner_name: "GitHub Actions 3", route_reason: "minutes-ok", queue_position: 1 })).toBe(true);
+  });
 });
 
 describe("groupJobsByRun", () => {
@@ -316,5 +325,15 @@ describe("route reason in the grouped completed views", () => {
       expect(h).not.toContain("<img onerror=x>");
       expect(h).toContain("&lt;img onerror=x&gt;");
     }
+  });
+});
+
+describe("stale jobs", () => {
+  it("are flagged with the reason in cards and table rows", () => {
+    const runs = groupJobsByRun([
+      { id: 1, run_id: 5, name: "build", status: "in_progress", labels: [], html_url: "u", repo: "o/r", stale_reason: "runner is gone" },
+    ]);
+    expect(renderGroupedQueueCards(runs)).toContain("runner is gone");
+    expect(renderGroupedQueueTable(runs)).toContain("runner is gone");
   });
 });

@@ -140,12 +140,13 @@ function queryDom() {
     inputPollInterval: document.getElementById("input-poll-interval") as HTMLInputElement | null,
     inputDiscoveryInterval: document.getElementById("input-discovery-interval") as HTMLInputElement | null,
     checkboxCacheEnabled: document.getElementById("checkbox-cache-enabled") as HTMLInputElement | null,
+    checkboxActionsCacheEnabled: document.getElementById("checkbox-actions-cache-enabled") as HTMLInputElement | null,
     checkboxProxiesEnabled: document.getElementById("checkbox-proxies-enabled") as HTMLInputElement | null,
     inputMinutesThreshold: document.getElementById("input-minutes-threshold") as HTMLInputElement | null,
     selectMinutesOnUnknown: document.getElementById("select-minutes-on-unknown") as HTMLSelectElement | null,
     inputActionsIncluded: document.getElementById("input-actions-included") as HTMLInputElement | null,
     runnerModeHelp: document.getElementById("runner-mode-help"),
-    runnerModeNote: document.getElementById("runner-mode-enforcement-note"),
+    runnerModeNote: document.getElementById("runner-mode-note"),
     inputCacheDir: document.getElementById("input-cache-dir") as HTMLInputElement | null,
   };
 }

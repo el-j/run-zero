@@ -328,7 +328,7 @@ func TestScaleCycle_ReapsOnlyRunnersWhoseWorkIsDone(t *testing.T) {
 
 func TestScaleCycle_ReaperRemovesOrphansAndRecollects(t *testing.T) {
 	routes := map[string]string{
-		"/repos/o/r/actions/runners":          `{"runners":[{"id":9,"name":"runzero-orphan","status":"offline","busy":false}]}`,
+		"/repos/o/r/actions/runners":          `{"runners":[]}`,
 		"/repos/el-j/herbful/actions/runners": `{"runners":[{"id":10,"name":"runzero-j1-r2-amd64-el-j-herbful-abc","status":"online","busy":true}]}`,
 	}
 	_, gh := newFakeGH(t, routes)
@@ -570,7 +570,8 @@ func TestScaleCycle_EnrichesRunnersFromActiveJobs(t *testing.T) {
 	routes := map[string]string{
 		"/repos/o/r/actions/runs?status=in_progress": `{"workflow_runs":[{"id":50,"name":"CI"}]}`,
 		"/repos/o/r/actions/runs/50/jobs": `{"jobs":[
-			{"id":5,"run_id":50,"name":"deploy","status":"in_progress","html_url":"https://gh/5","runner_name":"by-name"}]}`,
+			{"id":4,"run_id":49,"name":"deploy","status":"in_progress","html_url":"https://gh/5","runner_name":"by-name"},
+			{"id":5,"run_id":50,"name":"deploy","status":"in_progress","html_url":"https://gh/5"}]}`,
 	}
 	_, gh := newFakeGH(t, routes)
 	runID := int64(77)
@@ -915,6 +916,15 @@ func TestJobMatchesRunner_DistinguishesDifferentJobsInSameRun(t *testing.T) {
 		t.Fatal("expected match by runner name")
 	}
 
+	other := "runzero-other"
+	if jobMatchesRunner(state.QueuedJob{ID: 101, RunID: 202, Repo: "o/r", RunnerName: &other}, r) {
+		t.Fatal("a job GitHub gave to another runner is not served by the one spawned for it")
+	}
+	unassigned := ""
+	if !jobMatchesRunner(state.QueuedJob{ID: 101, RunID: 202, Repo: "o/r", RunnerName: &unassigned}, r) {
+		t.Fatal("an empty runner name means not assigned yet")
+	}
+
 	// 2. Matches by exact JobID
 	if !jobMatchesRunner(state.QueuedJob{ID: 101, RunID: 202, Repo: "o/r"}, r) {
 		t.Fatal("expected match by job ID")
@@ -972,10 +982,10 @@ func TestScaleUp_DoesNotSpawnDuplicateRunnerForAlreadyCoveredJob(t *testing.T) {
 func TestRunnerServingJob(t *testing.T) {
 	jobID := int64(101)
 	active := []state.RunnerInfo{{ID: "r1", JobID: &jobID, TargetRepo: "o/r"}}
-	if !runnerServingJob(active, state.QueuedJob{ID: 101, Repo: "o/r"}) {
+	if (&Scaler{}).runnerServingJob(active, state.QueuedJob{ID: 101, Repo: "o/r"}, nil) == nil {
 		t.Fatal("expected match")
 	}
-	if runnerServingJob(active, state.QueuedJob{ID: 999, Repo: "o/r"}) {
+	if (&Scaler{}).runnerServingJob(active, state.QueuedJob{ID: 999, Repo: "o/r"}, nil) != nil {
 		t.Fatal("expected no match")
 	}
 }
@@ -1063,6 +1073,12 @@ func TestResolveSizing_DerivesFromHostWhenUnconfigured(t *testing.T) {
 func TestReaperTimeouts_AppliesBusyTimeout(t *testing.T) {
 	if got := reaperTimeouts(&config.Config{BusyTimeoutSeconds: 900}).BusySeconds; got != 900 {
 		t.Errorf("BusySeconds = %d, want 900", got)
+	}
+	if got := reaperTimeouts(&config.Config{IdleTTL: 42}).IdleSeconds; got != 42 {
+		t.Errorf("IdleSeconds = %d, want IDLE_TTL", got)
+	}
+	if got := reaperTimeouts(&config.Config{}).IdleSeconds; got != reaper.DefaultTimeouts().IdleSeconds {
+		t.Errorf("IdleSeconds without config = %d, want default", got)
 	}
 	if got := reaperTimeouts(&config.Config{}).BusySeconds; got != reaper.DefaultTimeouts().BusySeconds {
 		t.Errorf("BusySeconds without config = %d, want default", got)
@@ -1279,5 +1295,20 @@ func TestDriverSupports_NilAndPlatformProvider(t *testing.T) {
 	snap := st.GetSnapshot()
 	if snap.PlatformDrivers["macos"] != "mock" {
 		t.Fatalf("expected router platform drivers published, got %+v", snap.PlatformDrivers)
+	}
+}
+
+func TestPlatformCapacityLimits(t *testing.T) {
+	for _, platform := range []string{scheduling.PlatformMacOS, scheduling.PlatformWindows} {
+		for configured, limit := range map[int]int{-1: 2, 0: 2, 1: 1, 2: 2} {
+			s := &Scaler{cfg: &config.Config{MaxRunnersMacOS: configured, MaxRunnersWindows: configured}}
+			active := make([]state.RunnerInfo, limit)
+			for i := range active {
+				active[i].Platform = platform
+			}
+			if s.isPlatformAtCapacity(active[1:], platform) || !s.isPlatformAtCapacity(active, platform) {
+				t.Errorf("%s: configured %d must allow %d runners", platform, configured, limit)
+			}
+		}
 	}
 }

@@ -42,8 +42,8 @@ func newModeServer(t *testing.T, routing string, postStatus int, postBody string
 	return ms
 }
 
-const knownRouting = `{"mode":"auto","threshold":100,"on_unknown":"take","minutes_remaining":250,"minutes_known":true,"billing_ok":true,"effective":"github"}`
-const unknownRouting = `{"mode":"auto","threshold":100,"on_unknown":"leave","minutes_remaining":0,"minutes_known":false,"billing_ok":false,"effective":"run-zero"}`
+const knownRouting = `{"mode":"auto","threshold":100,"on_unknown":"take","minutes_remaining":250,"minutes_known":true,"billing_ok":true,"active":true,"effective":"github"}`
+const unknownRouting = `{"mode":"auto","threshold":100,"on_unknown":"leave","minutes_remaining":0,"minutes_known":false,"billing_ok":false,"active":true,"effective":"run-zero"}`
 
 func runModeArgs(args ...string) (int, string, string) {
 	var out, errb bytes.Buffer
@@ -58,7 +58,7 @@ func TestModeStatusKnown(t *testing.T) {
 		if code != 0 {
 			t.Fatalf("code %d", code)
 		}
-		for _, want := range []string{"auto", "100", "take", "250", "not enforced yet"} {
+		for _, want := range []string{"auto", "100", "take", "250", "Effective runner:   GitHub\n"} {
 			if !strings.Contains(out, want) {
 				t.Errorf("output missing %q: %s", want, out)
 			}
@@ -78,28 +78,15 @@ func TestModeStatusUnknownMinutes(t *testing.T) {
 	if strings.Contains(out, "Minutes remaining:  0") {
 		t.Errorf("fabricated number: %s", out)
 	}
-	if !strings.Contains(out, "Effective runner:   not enforced yet (scaler integration pending)\n") {
-		t.Errorf("missing not-enforced line: %s", out)
-	}
-	if strings.Contains(out, "Effective runner:   run-zero") {
-		t.Errorf("claims routing that is not happening: %s", out)
+	if !strings.Contains(out, "Effective runner:   run-zero\n") {
+		t.Errorf("missing effective runner: %s", out)
 	}
 }
 
-func TestModeStatusActiveShowsEffective(t *testing.T) {
-	body := strings.Replace(unknownRouting, `"effective"`, `"active":true,"effective"`, 1)
-	ms := newModeServer(t, body, 200, `{}`)
+func TestModeStatusDaemonThatDoesNotEnforce(t *testing.T) {
+	ms := newModeServer(t, strings.Replace(knownRouting, `"active":true,`, "", 1), 200, `{}`)
 	code, out, _ := runModeArgs("--api", ms.URL)
-	if code != 0 || !strings.Contains(out, "Effective runner:   run-zero\n") {
-		t.Errorf("code %d out %s", code, out)
-	}
-}
-
-func TestModeStatusMissingActiveIsNotEnforced(t *testing.T) {
-	// knownRouting has no "active" key (older or newer daemon).
-	ms := newModeServer(t, knownRouting, 200, `{}`)
-	code, out, _ := runModeArgs("--api", ms.URL)
-	if code != 0 || !strings.Contains(out, "Effective runner:   not enforced yet (scaler integration pending)\n") {
+	if code != 0 || !strings.Contains(out, "Effective runner:   unknown (this daemon only saves the mode") {
 		t.Errorf("code %d out %s", code, out)
 	}
 }
@@ -285,5 +272,16 @@ func TestRunDispatchesMode(t *testing.T) {
 	var out, errb bytes.Buffer
 	if code := run([]string{"mode", "--api", ms.URL}, &out, &errb); code != 0 {
 		t.Fatalf("code %d", code)
+	}
+}
+
+func TestModeStatusSaysTheLabelClaimIsUnverified(t *testing.T) {
+	const runbook = "docs/superpowers/spikes/2026-12-09-label-claim-runbook.md"
+	for routing, want := range map[string]bool{unknownRouting: true, knownRouting: false} {
+		ms := newModeServer(t, routing, 200, `{}`)
+		_, out, _ := runModeArgs("--api", ms.URL)
+		if got := strings.Contains(out, "unverified") && strings.Contains(out, runbook); got != want {
+			t.Errorf("note shown = %v, want %v: %s", got, want, out)
+		}
 	}
 }

@@ -25,6 +25,8 @@ model RunnerInfo {
   name: string;
   status: string;
   state: string;
+  /** The runner is online on GitHub without a job */
+  idle?: boolean;
   target_repo: string;
   target_arch: string;
   backend: string;
@@ -75,6 +77,8 @@ model QueuedJob {
   waiting_reason?: string;
   run_url?: string;
   route_reason?: string;
+  /** Why no runner can finish this in-progress job; absent while its runner is alive */
+  stale_reason?: string;
   runner_name?: string;
   stages_done?: int32;
   stages_total?: int32;
@@ -107,8 +111,9 @@ model RoutingStatus {
   minutes_remaining: int32;
   minutes_known: boolean;
   billing_ok: boolean;
-  /** True only when the scaler enforces the routing decision; false means saved but not enforced yet */
+  /** True when the scaler enforces the routing decision; older daemons that only save the mode omit it or report false */
   active: boolean;
+  /** Where a private repo's hosted-label job goes right now */
   effective: "github" | "run-zero";
 }
 
@@ -177,6 +182,8 @@ model SystemSettings {
   discovery_interval?: int32;
   proxies_enabled?: boolean;
   cache_enabled?: boolean;
+  /** Experimental, opt-in (default false): patch new runners to use the local actions/cache server. Not verified with real GitHub jobs; artifact requests go through the server too. */
+  actions_cache_enabled?: boolean;
   host_cache_dir?: string;
   native_arch_override?: string;
   runner_mode?: "auto" | "zero" | "github";
@@ -201,6 +208,7 @@ model CacheStats {
 
 /** Cache purge request */
 model CachePurgeRequest {
+  /** One of the known cache directories, e.g. npm; anything else is rejected with 400 */
   category?: string;
   repo?: string;
   all?: boolean;
@@ -234,17 +242,6 @@ model PruneResponse {
   ok: boolean;
   message: string;
   pruned: int32;
-}
-
-/** Legacy clean-cache request */
-model CleanCacheRequest {
-  category?: string;
-}
-
-/** Legacy clean-cache response */
-model CleanCacheResponse {
-  status: string;
-  cleared: string[];
 }
 
 /** Generic error response */
@@ -357,10 +354,10 @@ namespace Api {
   @route("/actions/prune")
   op pruneRunners(): PruneResponse | ErrorResponse;
 
-  /** Legacy cache clean action */
+  /** Removed: always answers 410. Use POST /cache/purge */
   @post
   @route("/actions/clean-cache")
-  op cleanCache(@body payload: CleanCacheRequest): CleanCacheResponse | ErrorResponse;
+  op cleanCache(): ErrorResponse;
 
   /** Update repository priority order and pause states */
   @post

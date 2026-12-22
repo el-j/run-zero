@@ -42,3 +42,18 @@ func TestBridgeRoundTrip_ForwardsTheWholeSpec(t *testing.T) {
 		t.Fatalf("spec changed in transit:\n got %+v\nwant %+v", vm.spec, sent)
 	}
 }
+
+// The bridge protocol has one label list, so extra labels must be merged into it.
+func TestBridgeRoundTrip_ForwardsExtraLabels(t *testing.T) {
+	vm := &capturingDriver{mockDriver: mockDriver{backend: "multipass"}}
+	ts := httptest.NewServer(newTestServer(t, "tok", map[string]driver.RunnerDriver{"multipass": vm}))
+	defer ts.Close()
+
+	spec := driver.RunnerSpec{Name: "n", Repo: "o/r", Labels: []string{"self-hosted"}, ExtraLabels: []string{"ubuntu-latest"}}
+	if _, err := driver.NewBridgeDriver(ts.URL, "multipass", "tok", ts.Client()).SpawnRunner(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"self-hosted", "ubuntu-latest"}; !reflect.DeepEqual(vm.spec.Labels, want) {
+		t.Fatalf("labels = %v, want %v", vm.spec.Labels, want)
+	}
+}

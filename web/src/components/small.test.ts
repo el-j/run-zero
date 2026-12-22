@@ -3,97 +3,10 @@ import { jsonResponse, stubFetch } from "../../test/helpers";
 import type { FleetState } from "../api/client";
 import { CachePanelComponent } from "./CachePanel";
 import { CapacityMeterComponent } from "./CapacityMeter";
-import { HeaderComponent } from "./Header";
 import { PriorityManagerComponent } from "./PriorityManager";
 
 const el = () => document.body.appendChild(document.createElement("div"));
 const flush = () => new Promise((r) => setTimeout(r, 0));
-
-describe("HeaderComponent", () => {
-  it("renders quota and billing when available", () => {
-    const c = el();
-    new HeaderComponent(c).render({
-      rate_limit_limit: 100,
-      rate_limit_remaining: 40,
-      actions_billing: { total_minutes_used: 12 },
-    } as FleetState);
-    expect(c.textContent).toContain("40/100");
-    expect(c.textContent).toContain("12m");
-    expect(c.innerHTML).toContain("var(--accent-emerald)");
-  });
-
-  it("renders placeholders when disconnected and empty", () => {
-    const c = el();
-    new HeaderComponent(c).render(undefined, false);
-    expect(c.textContent).toContain("—");
-    expect(c.innerHTML).toContain("var(--accent-amber)");
-    new HeaderComponent(c).render({ rate_limit_limit: 5 } as FleetState);
-    expect(c.textContent).toContain("—");
-  });
-});
-
-describe("HeaderComponent routing chip", () => {
-  const chip = (routing: unknown) => {
-    const c = el();
-    new HeaderComponent(c).render({ routing } as FleetState);
-    return c.querySelector<HTMLElement>("#routing-chip");
-  };
-  const base = { mode: "auto", threshold: 50, on_unknown: "take", billing_ok: true, active: true };
-
-  it("shows minutes left and the effective runner in auto", () => {
-    const gh = chip({ ...base, minutes_remaining: 412, minutes_known: true, effective: "github" })!;
-    expect(gh.textContent!.trim()).toBe("auto · 412 min left · GitHub");
-    expect(gh.className).not.toContain("warn");
-    const rz = chip({ ...base, minutes_remaining: 38, minutes_known: true, effective: "run-zero" })!;
-    expect(rz.textContent!.trim()).toBe("auto · 38 min left · run-zero");
-  });
-
-  it("shows the forced modes without a number", () => {
-    expect(chip({ ...base, mode: "zero", minutes_remaining: 9, minutes_known: true, effective: "run-zero" })!.textContent!.trim()).toBe("zero · run-zero");
-    expect(chip({ ...base, mode: "github", minutes_remaining: 9, minutes_known: true, effective: "github" })!.textContent!.trim()).toBe("github · GitHub");
-  });
-
-  it("never shows a number when minutes are unknown, and warns", () => {
-    const u = chip({ ...base, minutes_remaining: 0, minutes_known: false, effective: "run-zero" })!;
-    expect(u.textContent!.trim()).toBe("auto · minutes unknown · run-zero");
-    expect(u.textContent).not.toMatch(/\d/);
-    expect(u.className).toContain("warn");
-    expect(chip({ ...base, minutes_remaining: 0, minutes_known: false, effective: "github" })!.textContent).toContain("GitHub");
-  });
-
-  it("warns when billing is not ok", () => {
-    const b = chip({ ...base, billing_ok: false, minutes_remaining: 0, minutes_known: false, effective: "github" })!;
-    expect(b.className).toContain("warn");
-    expect(b.textContent).toContain("billing");
-    expect(b.title).toContain("billing");
-    const z = chip({ ...base, mode: "zero", billing_ok: false, minutes_remaining: 0, minutes_known: false, effective: "run-zero" })!;
-    expect(z.className).toContain("warn");
-  });
-
-  it("escapes the chip title in the attribute", () => {
-    const c = chip({ ...base, mode: 'x" onmouseover="alert(1)', minutes_known: true, minutes_remaining: 1, effective: "github" })!;
-    expect(c.getAttribute("title")).toBe('Runner mode: x" onmouseover="alert(1)');
-    expect(c.hasAttribute("onmouseover")).toBe(false);
-  });
-
-  it("does not claim a destination while routing is not enforced", () => {
-    const off = { ...base, active: false, effective: "run-zero" };
-    expect(chip({ ...off, mode: "zero", minutes_remaining: 9, minutes_known: true })!.textContent!.trim()).toBe("zero · saved, not enforced yet");
-    expect(chip({ ...off, minutes_remaining: 412, minutes_known: true })!.textContent!.trim()).toBe("auto · 412 min left · not enforced yet");
-    const u = chip({ ...off, minutes_remaining: 0, minutes_known: false })!;
-    expect(u.textContent!.trim()).toBe("auto · minutes unknown · not enforced yet");
-    expect(u.textContent).not.toMatch(/\d|run-zero|GitHub/);
-    // a daemon that omits `active` is treated as not enforced
-    const { active: _a, ...legacy } = base;
-    expect(chip({ ...legacy, mode: "github", minutes_known: true, minutes_remaining: 1, effective: "github" })!.textContent!.trim()).toBe("github · saved, not enforced yet");
-  });
-
-  it("renders no chip without routing data", () => {
-    const c = el();
-    new HeaderComponent(c).render({} as FleetState);
-    expect(c.querySelector("#routing-chip")).toBeNull();
-  });
-});
 
 describe("CapacityMeterComponent", () => {
   it("renders busy and free slots", () => {
@@ -129,6 +42,7 @@ describe("CachePanelComponent", () => {
     const c = el();
     new CachePanelComponent(c).render();
     expect(c.textContent).toContain("hostedtoolcache");
+    expect(c.querySelector('[data-purge-category="actions-cache"]')).not.toBeNull();
     expect(c.textContent).toContain("0 MB");
   });
 

@@ -26,7 +26,8 @@ This executes Playwright tests under [`website/e2e/`](./website/e2e/).
 Two kinds of dashboard tests run there:
 
 **UI tests** (`dashboard.spec.js`) serve the built dashboard with `vite preview`
-and stub every API call in the browser. They cover layout and interaction:
+on port 49525 (so a running stack on 49505 is neither tested nor touched) and
+stub every API call in the browser. They cover layout and interaction:
 
 - Telemetry panel opens/closes correctly and slides from the right on desktop layouts
 - Failed completed jobs show failure diagnostics and support retry (`rerun-failed`)
@@ -47,6 +48,17 @@ GitHub API and an in-memory runner driver that names runners like OrbStack
 The harness needs Go (`go run -tags e2e ./test/e2e/harness`; the `e2e` build tag
 keeps it out of `go test ./...`). Playwright starts it on port 49515 with the
 fake GitHub API and its scenario controls on 49599.
+
+## Actions cache server
+
+`make cache-e2e` runs [`test/e2e/actionscache`](./test/e2e/actionscache/actions_cache_test.go) against the
+cache server image pinned in `docker-compose.yml`, in a throwaway container: a second run hits, two
+repositories with the same key do not see each other's entries, and purged files become misses. It
+needs Docker, so `go test ./...` and CI skip it.
+
+It does not cover a real runner. Job tokens are unsigned and signature checks are off in the throwaway
+server. That a GitHub job reaches the server, and that its token is accepted, is only shown by running
+[`runzero-cache-canary.yml`](./examples/workflows/runzero-cache-canary.yml) twice.
 
 ## CI enforcement
 

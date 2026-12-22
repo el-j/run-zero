@@ -87,7 +87,7 @@ func (b *BridgeDriver) SpawnRunner(ctx context.Context, spec RunnerSpec) (*state
 	payload := map[string]any{
 		"repo":         spec.Repo,
 		"arch":         spec.Arch,
-		"labels":       strings.Join(spec.Labels, ","),
+		"labels":       strings.Join(spec.RegistrationLabels(), ","),
 		"runner_token": spec.Token,
 		"name":         spec.Name,
 		"extra_env":    spec.Env,

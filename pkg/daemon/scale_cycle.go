@@ -31,6 +31,7 @@ func (s *Scaler) ScaleCycle(ctx context.Context) {
 	allJobs, jobsByRepo := s.collectActiveJobs(ctx, tracked)
 	activeRunners = s.reapCompletedRunners(ctx, activeRunners, allJobs)
 	activeRunners = s.reapStaleRunners(ctx, activeRunners, tracked)
+	s.recoverStaleJobs(ctx, activeRunners, allJobs)
 	activeRunners = s.scaleUp(ctx, activeRunners, tracked, jobsByRepo)
 	activeRunners = s.topUpStandby(ctx, activeRunners, tracked)
 	enrichRunners(activeRunners, allJobs)
@@ -112,9 +113,15 @@ func (s *Scaler) stampFirstSeen(runners []state.RunnerInfo) {
 			delete(s.firstSeen, k)
 		}
 	}
+	for k := range s.spawnLabels {
+		if !activeNames[k] {
+			delete(s.spawnLabels, k)
+		}
+	}
 }
 
-// collectActiveJobs lists queued/in-progress jobs for every non-paused tracked repo.
+// collectActiveJobs lists queued/in-progress jobs, whatever labels they ask
+// for, of every non-paused tracked repo, each stamped with its routing reason.
 func (s *Scaler) collectActiveJobs(ctx context.Context, tracked []string) ([]state.QueuedJob, map[string][]state.QueuedJob) {
 	var allJobs []state.QueuedJob
 	jobsByRepo := make(map[string][]state.QueuedJob)
@@ -124,17 +131,20 @@ func (s *Scaler) collectActiveJobs(ctx context.Context, tracked []string) ([]sta
 		}
 		jobs, err := s.ghClient.ListActiveJobs(ctx, repo)
 		if err == nil {
+			s.routeRepoJobs(ctx, repo, jobs)
 			allJobs = append(allJobs, jobs...)
 			jobsByRepo[repo] = jobs
 		}
 	}
+	s.forgetOldRoutes()
 	return allJobs, jobsByRepo
 }
 
-// jobMatchesRunner reports whether j is the job a runner is serving.
+// jobMatchesRunner reports whether j is the job a runner is serving. Once GitHub
+// names a job's runner that is final, whichever job a runner was spawned for.
 func jobMatchesRunner(j state.QueuedJob, r *state.RunnerInfo) bool {
-	if j.RunnerName != nil && *j.RunnerName == r.Name {
-		return true
+	if j.RunnerName != nil && *j.RunnerName != "" {
+		return *j.RunnerName == r.Name
 	}
 	if r.JobID != nil && *r.JobID == j.ID {
 		return true
@@ -143,20 +153,23 @@ func jobMatchesRunner(j state.QueuedJob, r *state.RunnerInfo) bool {
 }
 
 // completionReason asks GitHub whether the runner's job or run has finished.
-func (s *Scaler) completionReason(ctx context.Context, r state.RunnerInfo) (string, bool) {
+// ranHere is false when the job was not (known to be) executed by r: it went to
+// another runner or never started, so r may be busy with a different job.
+func (s *Scaler) completionReason(ctx context.Context, r state.RunnerInfo) (reason string, done, ranHere bool) {
 	if r.JobID != nil {
 		job, err := s.ghClient.GetWorkflowJob(ctx, r.TargetRepo, *r.JobID)
 		if err == nil && job != nil && job.Status == "completed" {
-			return fmt.Sprintf("job #%d is completed (%s)", *r.JobID, job.Conclusion), true
+			return fmt.Sprintf("job #%d is completed (%s)", *r.JobID, job.Conclusion), true,
+				job.RunnerName != nil && *job.RunnerName == r.Name
 		}
 	}
 	if r.RunID != nil {
 		run, err := s.ghClient.GetWorkflowRun(ctx, r.TargetRepo, *r.RunID)
 		if err == nil && run != nil && run.Status == "completed" {
-			return fmt.Sprintf("workflow run #%d is completed (%s)", *r.RunID, run.Conclusion), true
+			return fmt.Sprintf("workflow run #%d is completed (%s)", *r.RunID, run.Conclusion), true, r.JobID == nil
 		}
 	}
-	return "", false
+	return "", false, false
 }
 
 // reapCompletedRunners stops runners whose job or workflow run has already
@@ -185,9 +198,18 @@ func (s *Scaler) runnerStillNeeded(ctx context.Context, r state.RunnerInfo, allJ
 			return true
 		}
 	}
-	reason, done := s.completionReason(ctx, r)
+	reason, done, ranHere := s.completionReason(ctx, r)
 	if !done {
 		return true
+	}
+	if !ranHere && s.reaper != nil {
+		// Its job is over, but r may be executing another one: only stop it when
+		// GitHub confirms it is idle. Otherwise IDLE_TTL takes care of it.
+		if !s.reaper.EvictIdle(ctx, r) {
+			return true
+		}
+		s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🧹 Stopped idle runner '%s' for %s: %s", r.Name, r.TargetRepo, reason))
+		return false
 	}
 	s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🧹 Reaped finished runner '%s' for %s: %s", r.Name, r.TargetRepo, reason))
 	s.runnersFinished.Store(true)
@@ -204,74 +226,13 @@ func (s *Scaler) reapStaleRunners(ctx context.Context, active []state.RunnerInfo
 		return active
 	}
 	// Up to MIN_RUNNERS idle runners are the standby pool, exempt from idle reaping.
-	reaped := s.reaper.Reconcile(ctx, active, s.cfg.MinRunners)
+	reaped := s.reaper.Reconcile(ctx, active, s.conf().MinRunners)
 	if len(reaped) == 0 {
 		return active
 	}
 	s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🧹 Reaped %d orphaned/idle runner(s) blocking capacity: %s", len(reaped), strings.Join(reaped, ", ")))
 	active = s.CollectRunners(ctx)
 	resolveRunnerRepos(active, tracked)
-	return active
-}
-
-// runnerServingJob reports whether an active runner is already assigned to job.
-func runnerServingJob(active []state.RunnerInfo, job state.QueuedJob) bool {
-	for i := range active {
-		if jobMatchesRunner(job, &active[i]) {
-			return true
-		}
-	}
-	return false
-}
-
-// scaleUp spawns runners for queued jobs not yet covered, by repo priority, up to MaxRunners.
-func (s *Scaler) scaleUp(ctx context.Context, active []state.RunnerInfo, tracked []string, jobsByRepo map[string][]state.QueuedJob) []state.RunnerInfo {
-	if s.state.GetSnapshot().AutoscalerStatus == "paused" || s.driver == nil {
-		return active
-	}
-	activeByRepo := make(map[string]int)
-	for _, r := range active {
-		activeByRepo[r.TargetRepo]++
-	}
-
-	for _, repo := range s.priorityMgr.SortRepos(tracked) {
-		if s.priorityMgr.IsPaused(repo) {
-			continue
-		}
-		var queued []state.QueuedJob
-		for _, j := range jobsByRepo[repo] {
-			if j.Status == "queued" {
-				queued = append(queued, j)
-			}
-		}
-		uncovered := len(queued) - activeByRepo[repo]
-		for _, job := range queued {
-			if uncovered <= 0 {
-				break
-			}
-			if runnerServingJob(active, job) {
-				continue
-			}
-
-			jobPlatform := scheduling.JobPlatform(job.Labels)
-			targetArch := s.resolveJobArch(job, repo)
-			if !s.driverSupports(jobPlatform, targetArch) {
-				s.state.AppendLog(fmt.Sprintf("[Autoscaler] ⏳ Job %s needs %s; no %s driver is configured", job.Name, scheduling.PlatformDisplayName(jobPlatform), scheduling.PlatformDisplayName(jobPlatform)))
-				continue
-			}
-
-			if s.isPlatformAtCapacity(active, jobPlatform) {
-				continue
-			}
-
-			info := s.spawnForJob(ctx, repo, job)
-			if info == nil {
-				continue
-			}
-			active = append(active, *info)
-			uncovered--
-		}
-	}
 	return active
 }
 
@@ -286,17 +247,19 @@ func (s *Scaler) driverSupports(platform, targetArch string) bool {
 	return platform == scheduling.PlatformLinux
 }
 
+// platformLimit is a configured macOS or Windows runner limit, 2 when unset.
+func platformLimit(configured int) int {
+	if configured < 1 {
+		return 2
+	}
+	return configured
+}
+
 // isPlatformAtCapacity reports whether runners for the given platform have reached their capacity limit.
 func (s *Scaler) isPlatformAtCapacity(active []state.RunnerInfo, platform string) bool {
 	switch platform {
 	case scheduling.PlatformMacOS:
-		maxMacOS := s.cfg.MaxRunnersMacOS
-		if maxMacOS <= 0 {
-			maxMacOS = 2
-		}
-		if maxMacOS > 2 {
-			maxMacOS = 2
-		}
+		maxMacOS := min(platformLimit(s.conf().MaxRunnersMacOS), 2) // Apple allows two macOS VMs per host
 		count := 0
 		for _, r := range active {
 			if r.Platform == scheduling.PlatformMacOS {
@@ -306,10 +269,7 @@ func (s *Scaler) isPlatformAtCapacity(active []state.RunnerInfo, platform string
 		return count >= maxMacOS
 
 	case scheduling.PlatformWindows:
-		maxWindows := s.cfg.MaxRunnersWindows
-		if maxWindows <= 0 {
-			maxWindows = 2
-		}
+		maxWindows := platformLimit(s.conf().MaxRunnersWindows)
 		count := 0
 		for _, r := range active {
 			if r.Platform == scheduling.PlatformWindows {
@@ -325,22 +285,23 @@ func (s *Scaler) isPlatformAtCapacity(active []state.RunnerInfo, platform string
 				count++
 			}
 		}
-		return count >= s.cfg.MaxRunners
+		return count >= s.conf().MaxRunners
 	}
 }
 
 // policy is the scheduling configuration currently in effect.
 func (s *Scaler) policy() scheduling.Policy {
+	cfg := s.conf()
 	return scheduling.Policy{
-		Backend:         s.cfg.RunnerBackend,
-		AutoRouteVM:     s.cfg.AutoRouteVM,
-		VMTriggerLabels: s.cfg.VMTriggerLabels,
-		RunnerArch:      s.cfg.RunnerArch,
+		Backend:         cfg.RunnerBackend,
+		AutoRouteVM:     cfg.AutoRouteVM,
+		VMTriggerLabels: cfg.VMTriggerLabels,
+		RunnerArch:      cfg.RunnerArch,
 		ArchOverride:    s.archOverride,
-		RunnerCPUs:      s.cfg.RunnerCPUs,
-		RunnerMemory:    s.cfg.RunnerMemory,
-		Unlimited:       s.cfg.RunnerSizing == "unlimited",
-		MaxRunners:      s.cfg.MaxRunners,
+		RunnerCPUs:      cfg.RunnerCPUs,
+		RunnerMemory:    cfg.RunnerMemory,
+		Unlimited:       cfg.RunnerSizing == "unlimited",
+		MaxRunners:      cfg.MaxRunners,
 		HostArch:        s.hostArch(),
 		Host:            s.host,
 	}
@@ -374,14 +335,12 @@ func (s *Scaler) resolveSizing(labels []string) (cpus, memMB int) {
 }
 
 // spawnForJob provisions a runner for one queued job; nil means nothing was
-// spawned (backing off, token failure or spawn failure).
-func (s *Scaler) spawnForJob(ctx context.Context, repo string, job state.QueuedJob) *state.RunnerInfo {
-	info := s.spawnRunner(ctx, repo, &job)
+// spawned (backing off, token failure or spawn failure). hostedLabel is the
+// GitHub-hosted label the runner claims, or "".
+func (s *Scaler) spawnForJob(ctx context.Context, repo string, job state.QueuedJob, hostedLabel string) *state.RunnerInfo {
+	info := s.spawnRunner(ctx, repo, &job, hostedLabel)
 	if info == nil {
 		return nil
-	}
-	if info.Platform == "" {
-		info.Platform = scheduling.JobPlatform(job.Labels)
 	}
 	applyJob(info, job)
 	runURL := fmt.Sprintf("https://github.com/%s/actions/runs/%d", repo, job.RunID)
@@ -389,9 +348,21 @@ func (s *Scaler) spawnForJob(ctx context.Context, repo string, job state.QueuedJ
 	return info
 }
 
+// registrationToken requests a runner registration token for repo; "" means
+// GitHub refused, which is logged.
+func (s *Scaler) registrationToken(ctx context.Context, repo string) string {
+	token, err := s.ghClient.CreateRegistrationToken(ctx, repo, s.conf().Org)
+	if err != nil {
+		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ❌ Failed to get registration token for %s: %v", repo, err))
+		return ""
+	}
+	return token
+}
+
 // spawnRunner provisions a runner for repo: job-scoped when job is non-nil,
-// otherwise an idle standby runner that takes the repo's next job.
-func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.QueuedJob) *state.RunnerInfo {
+// otherwise an idle standby runner that takes the repo's next job. A non-empty
+// hostedLabel is registered in addition to the usual labels.
+func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.QueuedJob, hostedLabel string) *state.RunnerInfo {
 	forJob := state.QueuedJob{}
 	if job != nil {
 		forJob = *job
@@ -403,14 +374,18 @@ func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.Queued
 		return nil
 	}
 
-	token, err := s.ghClient.CreateRegistrationToken(ctx, repo, s.cfg.Org)
-	if err != nil {
-		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ❌ Failed to get registration token for %s: %v", repo, err))
-		return nil
+	token := s.tokens[repo]
+	if token == "" {
+		if token = s.registrationToken(ctx, repo); token == "" {
+			return nil
+		}
 	}
 
 	spec := s.runnerSpec(repo, targetArch, backend, job)
 	spec.Token = token
+	if hostedLabel != "" {
+		spec.ExtraLabels = []string{hostedLabel}
+	}
 	info, err := s.driver.SpawnRunner(ctx, spec)
 	if err != nil {
 		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ❌ Failed to spawn %s runner for %s: %v", backend, repo, err))
@@ -418,6 +393,7 @@ func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.Queued
 		return nil
 	}
 	delete(s.spawnBackoff, spawnKey)
+	s.spawnLabels[info.Name] = spec.RegistrationLabels()
 
 	purpose := "standby"
 	if job != nil {
@@ -438,18 +414,20 @@ func sliceContains(list []string, item string) bool {
 
 // runnerSpec describes a new runner (without its registration token).
 func (s *Scaler) runnerSpec(repo, targetArch, backend string, job *state.QueuedJob) driver.RunnerSpec {
+	cfg := s.conf()
 	id := randomHex(3)
 	spec := driver.RunnerSpec{
 		ID:       id,
-		Name:     driver.ManualRunnerName(repo, targetArch, id),
+		Name:     driver.StandbyRunnerName(repo, targetArch, id),
 		Repo:     repo,
 		Platform: scheduling.PlatformLinux,
 		Arch:     targetArch,
 		Backend:  backend,
 		Labels:   []string{"self-hosted", "local", targetArch},
-		CacheDir: s.cfg.HostCacheDir,
+		CacheDir: cfg.HostCacheDir,
 		Network:  "host",
-		Proxies:  s.cfg.ProxiesEnabled,
+		Proxies:  cfg.ProxiesEnabled,
+		Env:      driver.ActionsCacheRunnerEnv(cfg.ActionsCacheEnabled, cfg.ActionsCacheServerURL),
 	}
 	scope := repo + "_standby"
 	if job != nil {
@@ -473,7 +451,7 @@ func (s *Scaler) runnerSpec(repo, targetArch, backend string, job *state.QueuedJ
 		scope = fmt.Sprintf("%s_%s", repo, job.Name)
 	}
 	spec.CPUs, spec.MemoryMB = s.resolveSizing(spec.Labels)
-	spec.Mounts = cache.InitCacheDirs(s.cfg.HostCacheDir, targetArch, s.cfg.CacheEnabled, scope)
+	spec.Mounts = cache.InitCacheDirs(cfg.HostCacheDir, targetArch, cfg.CacheEnabled, scope)
 	return spec
 }
 
@@ -520,9 +498,11 @@ func enrichRunners(active []state.RunnerInfo, allJobs []state.QueuedJob) {
 
 // publishFleet reconciles queue vs capacity and pushes fleet state to the dashboard.
 func (s *Scaler) publishFleet(ctx context.Context, active []state.RunnerInfo, allJobs []state.QueuedJob, tracked []string) {
-	reconciled := s.reconciler.Reconcile(allJobs, len(active), s.cfg.MaxRunners)
+	ours, left := s.splitLeft(allJobs)
+	reconciled := append(s.reconciler.Reconcile(ours, len(active), s.conf().MaxRunners), left...)
 	s.refreshCompletedJobsAsync(ctx, tracked)
 
+	active = s.markIdle(active, allJobs)
 	fleet := active
 	if s.providerMgr != nil {
 		if remote, _ := s.providerMgr.FetchAllRemoteRunners(ctx); len(remote) > 0 {
@@ -530,7 +510,8 @@ func (s *Scaler) publishFleet(ctx context.Context, active []state.RunnerInfo, al
 		}
 	}
 	if s.cfg != nil {
-		s.state.SetPlatformLimits(s.cfg.MaxRunnersMacOS, s.cfg.MaxRunnersWindows)
+		cfg := s.conf()
+		s.state.SetPlatformLimits(cfg.MaxRunnersMacOS, cfg.MaxRunnersWindows)
 	}
 	if r, ok := s.driver.(*driver.Router); ok {
 		s.state.SetPlatformDrivers(r.PlatformDrivers())

@@ -42,7 +42,7 @@ type modeRouting struct {
 	MinutesRemaining int    `json:"minutes_remaining"`
 	MinutesKnown     bool   `json:"minutes_known"`
 	BillingOK        bool   `json:"billing_ok"`
-	// Active is absent (false) on daemons that do not report it; treated as not enforced.
+	// Active is absent (false) on older daemons, which save the mode without acting on it.
 	Active    bool   `json:"active"`
 	Effective string `json:"effective"`
 }
@@ -53,7 +53,7 @@ func runMode(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	envFile := fs.String("config", ".env", "Path to .env configuration file")
 	api := fs.String("api", "", "Dashboard API base URL (default http://127.0.0.1:<DASHBOARD_PORT>)")
-	threshold := fs.Int("threshold", -1, "Minutes threshold below which jobs stay on GitHub-hosted runners")
+	threshold := fs.Int("threshold", -1, "Remaining minutes at or below which run-zero takes hosted-label jobs")
 	onUnknown := fs.String("on-unknown", "", "Behaviour when minutes are unknown: take|leave")
 	included := fs.Int("included-minutes", -1, "Included Actions minutes of the plan")
 
@@ -190,7 +190,7 @@ func printModeStatus(client *http.Client, base string, stdout, stderr io.Writer)
 	if r.BillingOK {
 		billing = "ok"
 	}
-	effective := "not enforced yet (scaler integration pending)"
+	effective := "unknown (this daemon only saves the mode; upgrade the run-zero stack)"
 	if r.Active {
 		effective = "GitHub"
 		if r.Effective == "run-zero" {
@@ -203,5 +203,8 @@ func printModeStatus(client *http.Client, base string, stdout, stderr io.Writer)
 	_, _ = fmt.Fprintf(stdout, "Minutes remaining:  %s\n", remaining)
 	_, _ = fmt.Fprintf(stdout, "Billing:            %s\n", billing)
 	_, _ = fmt.Fprintf(stdout, "Effective runner:   %s\n", effective)
+	if effective == "run-zero" {
+		_, _ = fmt.Fprintln(stdout, "Note: it is unverified that GitHub hands ubuntu-latest jobs to a self-hosted runner carrying that label; run docs/superpowers/spikes/2026-12-09-label-claim-runbook.md first.")
+	}
 	return 0
 }

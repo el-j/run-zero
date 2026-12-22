@@ -157,3 +157,22 @@ func TestQueuedJobRouteReasonJSON(t *testing.T) {
 		t.Fatalf("empty route_reason must be omitted: %s", b)
 	}
 }
+
+func TestIdleRunnersAreNotBusy(t *testing.T) {
+	s := NewState(3, "t", nil)
+	s.UpdateFleet([]RunnerInfo{{ID: "a", State: "running"}, {ID: "b", State: "running", Idle: true}}, nil)
+	if snap := s.GetSnapshot(); snap.BusyRunners != 1 || snap.FreeSlots != 2 {
+		t.Fatalf("busy %d, free %d", snap.BusyRunners, snap.FreeSlots)
+	}
+}
+
+func TestRoutedToZero(t *testing.T) {
+	s := NewState(1, "t", nil)
+	if s.RoutedToZero() {
+		t.Fatal("starts on GitHub's side")
+	}
+	s.SetRoutedToZero(true)
+	if !s.RoutedToZero() {
+		t.Fatal("not recorded")
+	}
+}

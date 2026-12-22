@@ -42,21 +42,18 @@ func TestServer_CacheHandlers(t *testing.T) {
 		t.Errorf("expected 405 on GET /api/cache/purge, got %d", respPurgeBad.StatusCode)
 	}
 
-	cleanBody, _ := json.Marshal(map[string]string{"category": "npm"})
-	respClean, _ := http.Post("http://"+addr+"/api/actions/clean-cache", "application/json", bytes.NewReader(cleanBody))
-	if respClean.StatusCode != http.StatusOK {
-		t.Errorf("expected 200 on clean-cache, got %d", respClean.StatusCode)
-	}
-
-	badCleanBody, _ := json.Marshal(map[string]int{"category": 123})
-	respBadClean, _ := http.Post("http://"+addr+"/api/actions/clean-cache", "application/json", bytes.NewReader(badCleanBody))
-	if respBadClean.StatusCode != http.StatusBadRequest {
-		t.Errorf("expected 400 for non-string category, got %d", respBadClean.StatusCode)
-	}
-
-	respBadCleanJSON, _ := http.Post("http://"+addr+"/api/actions/clean-cache", "application/json", strings.NewReader("bad{{{"))
-	if respBadCleanJSON.StatusCode != http.StatusBadRequest {
-		t.Errorf("expected 400 for bad json in clean-cache, got %d", respBadCleanJSON.StatusCode)
+	// The legacy action never deleted anything; it now says where to go instead.
+	for _, body := range []string{`{"category":"npm"}`, "", "bad{{{"} {
+		resp, err := http.Post("http://"+addr+"/api/actions/clean-cache", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var answer map[string]string
+		_ = json.NewDecoder(resp.Body).Decode(&answer)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusGone || !strings.Contains(answer["error"], "/api/cache/purge") {
+			t.Errorf("clean-cache %q: got %d %v", body, resp.StatusCode, answer)
+		}
 	}
 
 	respCleanBadMethod, _ := http.Get("http://" + addr + "/api/actions/clean-cache")

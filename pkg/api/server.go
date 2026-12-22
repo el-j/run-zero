@@ -87,7 +87,7 @@ func NewServerWithDeps(
 	mux.HandleFunc("/api/settings", handleSettings(cfg, st))
 	mux.HandleFunc("/api/cache", handleCache(cfg, st))
 	mux.HandleFunc("/api/cache/purge", handleCachePurge(cfg, st))
-	mux.HandleFunc("/api/actions/clean-cache", handleCleanCacheLegacy(st))
+	mux.HandleFunc("/api/actions/clean-cache", handleCleanCacheLegacy)
 
 	// Actions
 	var prioMgr *github.PriorityManager
@@ -100,7 +100,7 @@ func NewServerWithDeps(
 	mux.HandleFunc("/api/actions/prune", handlePrune(st, runnerDriver))
 
 	// Real-time SSE
-	sseHandler := handleSSEStream(st, heartbeatInterval)
+	sseHandler := handleSSEStream(cfg, st, heartbeatInterval)
 	mux.HandleFunc("/api/events", sseHandler)
 	mux.HandleFunc("/api/stream", sseHandler)
 

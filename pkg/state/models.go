@@ -69,6 +69,8 @@ type RunnerInfo struct {
 	Status string `json:"status"`
 	// State RunZero lifecycle state.
 	State string `json:"state"`
+	// Idle Whether the runner is online on GitHub without a job.
+	Idle bool `json:"idle,omitempty"`
 	// TargetRepo Repository or provider scope targeted by the runner.
 	TargetRepo string `json:"target_repo"`
 	// TargetArch CPU architecture requested for the runner.
@@ -150,14 +152,17 @@ type QueuedJob struct {
 	// RunURL Browser URL for the workflow run.
 	RunURL *string `json:"run_url,omitempty"`
 	// RouteReason Why the scaler routed the job to hosted or self-hosted
-	// capacity (a routing decision reason such as "minutes-low"). Populated by
-	// the scaler; empty until then.
+	// capacity (a routing decision reason such as "minutes-low").
 	RouteReason string `json:"route_reason,omitempty"`
+	// StaleReason Why no runner can finish this in-progress job; empty while its runner is alive.
+	StaleReason string `json:"stale_reason,omitempty"`
 	// WorkflowPath Repository path of the run's workflow file (internal; used
 	// to detect services/container jobs for VM routing).
 	WorkflowPath string `json:"-"`
 	// HeadSHA Commit the run executes (internal).
 	HeadSHA string `json:"-"`
+	// RunIncomplete The run has further jobs that could not be listed (internal).
+	RunIncomplete bool `json:"-"`
 	// RunnerName Name of the runner that handled the job.
 	RunnerName *string `json:"runner_name,omitempty"`
 	// StagesDone Number of completed workflow stages.
@@ -202,7 +207,7 @@ type FleetState struct {
 	QueuedJobs []QueuedJob `json:"queued_jobs"`
 	// CompletedJobs Recently completed workflow jobs.
 	CompletedJobs []CompletedJob `json:"completed_jobs"`
-	// BusyRunners Number of busy non-cloud runners.
+	// BusyRunners Number of non-cloud runners that are up and not idle.
 	BusyRunners int `json:"busy_runners"`
 	// MaxRunners Configured runner capacity.
 	MaxRunners int `json:"max_runners"`

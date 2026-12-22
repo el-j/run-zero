@@ -22,7 +22,7 @@ ensure-images: ## Build runner images that `docker compose up` skips (docker run
 # the dashboard (run `make ensure-images` to build them up front instead).
 start: check-env init-cache bridge-start ## Start autoscaler + host VM bridge + proxies + dashboard (containerized)
 	@echo "$(CYAN)Starting RunZero containerized stack (Autoscaler, Dashboard, Proxy registries)...$(RESET)"
-	@docker compose up -d --build
+	@docker compose $(COMPOSE_CACHE_PROFILE) up -d --build
 	@echo "$(GREEN)RunZero Fleet & Observability Stack is running!$(RESET)"
 	@echo "  • 📊 Web Dashboard:  $(BOLD)http://localhost:49505$(RESET) (Run $(BOLD)make dashboard$(RESET))"
 	@echo "  • 🔨 Runner images & golden VMs build in the background — progress shows in the dashboard."
@@ -33,6 +33,7 @@ start: check-env init-cache bridge-start ## Start autoscaler + host VM bridge + 
 	@echo "  • 🐳 Docker Mirror:  $(BOLD)http://localhost:49502$(RESET)"
 	@echo "  • 🐍 devpi (pip/uv): $(BOLD)http://localhost:49507/root/pypi/+simple/$(RESET)"
 	@echo "  • 🦀 kellnr (Cargo): $(BOLD)http://localhost:49506$(RESET)"
+	@$(if $(ACTIONS_CACHE_ON),echo "  • ⚡ Actions cache:  $(BOLD)http://localhost:49508/health$(RESET)",true)
 	@echo "Use $(BOLD)make logs$(RESET) to stream logs or $(BOLD)make status$(RESET) to see active runners."
 
 .PHONY: up
@@ -41,7 +42,7 @@ up: start
 .PHONY: start-host
 start-host: check-env init-cache build-go build-ui bridge-start ## Start the autoscaler natively on the host (proxies stay in Docker)
 	@echo "$(CYAN)Starting caching proxy registries...$(RESET)"
-	@docker compose up -d verdaccio athens docker-mirror apt-cacher devpi kellnr
+	@docker compose up -d verdaccio athens docker-mirror apt-cacher devpi kellnr $(if $(ACTIONS_CACHE_ON),actions-cache)
 	@if [ -f $(AUTOSCALER_PID_FILE) ] && kill -0 "$$(cat $(AUTOSCALER_PID_FILE))" 2>/dev/null; then \
 		echo "$(YELLOW)Autoscaler already running on host (PID $$(cat $(AUTOSCALER_PID_FILE))).$(RESET)"; \
 	else \
@@ -54,7 +55,7 @@ start-host: check-env init-cache build-go build-ui bridge-start ## Start the aut
 .PHONY: run-dev
 run-dev: check-env init-cache build-go build-ui ## Run the engine in the foreground for interactive debugging
 	@echo "$(CYAN)Starting caching proxy registries...$(RESET)"
-	docker compose up -d verdaccio athens docker-mirror apt-cacher devpi kellnr
+	docker compose up -d verdaccio athens docker-mirror apt-cacher devpi kellnr $(if $(ACTIONS_CACHE_ON),actions-cache)
 	@echo "$(CYAN)Running Go engine in interactive foreground mode...$(RESET)"
 	@./bin/runzero -dist=web/dist
 
@@ -66,7 +67,7 @@ stop: bridge-stop ## Stop autoscaler, host VM bridge, proxies and runner contain
 		if kill -0 "$$pid" 2>/dev/null; then kill "$$pid"; fi; \
 		rm -f $(AUTOSCALER_PID_FILE); \
 	fi
-	docker compose down
+	docker compose --profile actions-cache down
 	@echo "$(GREEN)Autoscaler, VM bridge, and proxies stopped.$(RESET)"
 
 .PHONY: down
@@ -81,13 +82,13 @@ logs: ## Stream live logs from the autoscaler
 
 .PHONY: logs-all
 logs-all: ## Stream live logs from all compose services
-	@docker compose logs -f
+	@docker compose --profile actions-cache logs -f
 
 .PHONY: status
 status: bridge-status ## Show autoscaler, bridge, proxies and active runners (containers + VMs)
 	@echo ""
 	@echo "$(BOLD)$(CYAN)=== RunZero Container Stack (Autoscaler & Proxies) ===$(RESET)"
-	@docker compose ps
+	@docker compose --profile actions-cache ps
 	@echo ""
 	@echo "$(BOLD)$(CYAN)=== Active Ephemeral Runner Containers ===$(RESET)"
 	@docker ps --filter "label=managed-by=local-autoscaler" --format "table {{.ID}}\t{{.Names}}\t{{.Status}}\t{{.Labels}}"
@@ -102,7 +103,7 @@ ps: status
 .PHONY: clean
 clean: ## Remove compose containers/volumes and leftover runner containers
 	@echo "$(YELLOW)Cleaning up stopped runner containers and volumes...$(RESET)"
-	docker compose down -v
+	docker compose --profile actions-cache down -v
 	@docker rm -f $$(docker ps -a -q --filter "label=managed-by=local-autoscaler") 2>/dev/null || true
 	@echo "$(GREEN)Cleaned up successfully.$(RESET)"
 

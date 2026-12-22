@@ -21,6 +21,7 @@ const full = {
   poll_interval: 20,
   discovery_interval: 600,
   cache_enabled: true,
+  actions_cache_enabled: true,
   proxies_enabled: true,
   host_cache_dir: "/c",
 };
@@ -48,12 +49,23 @@ describe("openSettingsModal", () => {
     expect(dom.settingsModal!.open).toBe(true);
   });
 
+  it("labels the local Actions cache as experimental and leaves it off by default", async () => {
+    stubFetch(() => jsonResponse({}));
+    await openSettingsModal();
+    const box = document.getElementById("checkbox-actions-cache-enabled") as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    expect(box.closest("label")!.textContent).toContain("EXPERIMENTAL, OPT-IN");
+    const help = document.getElementById(box.getAttribute("aria-describedby")!)!.textContent!;
+    expect(help).toContain("patches the runner");
+    expect(help).toContain("not verified");
+  });
+
   it("applies defaults for an empty config", async () => {
     stubFetch(() => jsonResponse({}));
     await openSettingsModal();
     expect(dom.inputMaxRunners!.value).toBe("3");
-    expect(dom.inputRunnerCpus!.value).toBe("2");
-    expect(dom.inputRunnerMemory!.value).toBe("4G");
+    expect(dom.inputRunnerCpus!.value).toBe("0");
+    expect(dom.inputRunnerMemory!.value).toBe("");
     expect(dom.selectRunnerBackend!.value).toBe("auto");
     expect(dom.selectRunnerArch!.value).toBe("both");
     expect(dom.selectNativeOverride!.value).toBe("off");
@@ -89,9 +101,57 @@ describe("openSettingsModal", () => {
 });
 
 describe("saveSettings", () => {
-  it("posts the form values and refreshes", async () => {
+  const save = async () => {
+    const f = stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    return JSON.parse(f.mock.calls.find((c) => c[1]?.method === "POST")![1]!.body as string);
+  };
+
+  it("posts nothing the user did not change, whatever is unset", async () => {
+    for (const settings of [full, {}, { ...full, runner_memory: "", runner_cpus: 0 }]) {
+      stubFetch(() => jsonResponse(settings));
+      await openSettingsModal();
+      expect(await save()).toEqual({});
+    }
+  });
+
+  it("posts only the changed field, and an emptied memory as empty", async () => {
     stubFetch(() => jsonResponse(full));
     await openSettingsModal();
+    dom.inputRunnerMemory!.value = "";
+    expect(await save()).toEqual({ runner_memory: "" });
+    stubFetch(() => jsonResponse(full));
+    await openSettingsModal();
+    dom.checkboxCacheEnabled!.checked = false;
+    expect(await save()).toEqual({ cache_enabled: false });
+  });
+
+  it("does not overwrite a setting changed elsewhere while the dialog is open", async () => {
+    stubFetch(() => jsonResponse(full));
+    await openSettingsModal();
+    stubFetch(() => jsonResponse({ ...full, max_runners: 9 }));
+    await loadSettings();
+    dom.inputMinRunners!.value = "1";
+    expect(await save()).toEqual({ min_runners: 1 });
+  });
+
+  it("posts every changed form value and refreshes", async () => {
+    stubFetch(() => jsonResponse({ auto_route_vm: false }));
+    await openSettingsModal();
+    dom.inputMaxRunners!.value = "7";
+    dom.inputMinRunners!.value = "2";
+    dom.inputRunnerCpus!.value = "4";
+    dom.inputRunnerMemory!.value = "8G";
+    dom.selectRunnerBackend!.value = "vm";
+    dom.selectRunnerArch!.value = "arm64";
+    dom.checkboxAutoRouteVm!.checked = true;
+    dom.selectNativeOverride!.value = "on";
+    dom.inputPollInterval!.value = "20";
+    dom.inputDiscoveryInterval!.value = "600";
+    dom.checkboxCacheEnabled!.checked = true;
+    dom.checkboxActionsCacheEnabled!.checked = true;
+    dom.checkboxProxiesEnabled!.checked = true;
+    dom.inputCacheDir!.value = "/c";
     const f = stubFetch(() => jsonResponse({ success: true }));
     await saveSettings();
     const post = f.mock.calls.find((c) => c[1]?.method === "POST")!;
@@ -113,6 +173,8 @@ describe("saveSettings", () => {
       if (!["input-max-runners", "input-min-runners"].includes(el.id)) el.remove();
     }
     initDom();
+    stubFetch(() => jsonResponse(full));
+    await openSettingsModal();
     dom.inputMaxRunners!.value = "1";
     dom.inputMinRunners!.value = "0";
     const f = stubFetch(() => jsonResponse({ success: true }));
@@ -185,20 +247,14 @@ describe("runner mode and minutes in the dialog", () => {
     expect(dom.runnerModeHelp!.textContent).toContain("minutes remain");
   });
 
-  it("shows the not-enforced line unless the daemon reports active routing", async () => {
+  it("says the hosted-label claim is unverified while run-zero may claim it", async () => {
     stubFetch(() => jsonResponse(routed));
-    state.latestRouting = null;
     await openSettingsModal();
-    const note = dom.runnerModeNote!;
-    expect(note.hidden).toBe(false);
-    expect(note.textContent).toBe("Saved, but takes effect only once the scaler integration ships.");
-    state.latestRouting = { active: false } as unknown as NonNullable<typeof state.latestRouting>;
-    await openSettingsModal();
-    expect(note.hidden).toBe(false);
-    state.latestRouting = { active: true } as unknown as NonNullable<typeof state.latestRouting>;
-    await openSettingsModal();
-    expect(note.hidden).toBe(true);
-    state.latestRouting = null;
+    expect(dom.runnerModeNote!.textContent).toContain("Not verified yet");
+    expect(dom.runnerModeNote!.hidden).toBe(false);
+    pickMode("github");
+    expect(dom.runnerModeNote!.hidden).toBe(true);
+    expect(dom.runnerModeHelp!.textContent).toContain("LEAVE_GRACE does not apply");
   });
 
   it("tolerates a dialog without the explanation line", async () => {
@@ -368,7 +424,7 @@ describe("settings dialog accessibility", () => {
     expect(group).not.toBeNull();
     const name = group.getAttribute("aria-labelledby");
     expect(name ? document.getElementById(name)?.textContent?.trim() : group.getAttribute("aria-label")).toBeTruthy();
-    expect(group.getAttribute("aria-describedby")).toBe("runner-mode-help");
+    expect(group.getAttribute("aria-describedby")).toBe("runner-mode-help runner-mode-note");
     expect(document.getElementById("runner-mode-help")).not.toBeNull();
   });
 
@@ -420,8 +476,8 @@ describe("settings dialog without optional markup", () => {
     expect(dom.settingsModal!.open).toBe(true);
   });
 
-  it("tolerates a missing not-enforced note", async () => {
-    await openWithout("runner-mode-enforcement-note");
+  it("tolerates a missing label-claim note", async () => {
+    await openWithout("runner-mode-note");
     expect(dom.runnerModeNote).toBeNull();
     expect(dom.settingsModal!.open).toBe(true);
   });

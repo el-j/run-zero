@@ -22,6 +22,7 @@ type State struct {
 	rateLimitRemaining *int
 	rateLimitLimit     *int
 	actionsBilling     *ActionsBilling
+	routedToZero       bool
 	maxRunnersMacOS    int
 	maxRunnersWindows  int
 	platformDrivers    map[string]string
@@ -68,7 +69,7 @@ func (s *State) GetSnapshot() FleetState {
 	runnersCopy := make([]RunnerInfo, len(s.runners))
 	for i, r := range s.runners {
 		runnersCopy[i] = r
-		if r.IsCloud {
+		if r.IsCloud || r.Idle {
 			continue
 		}
 		statusLower := strings.ToLower(r.Status)

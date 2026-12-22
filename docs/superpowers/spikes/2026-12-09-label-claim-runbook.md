@@ -33,9 +33,31 @@ Needs a **throwaway private repo** on the account whose minutes run-zero should 
 
 "No minutes" is hard to create: set the repo/org Actions **budget to $0** and use up the included minutes, or if you cannot, skip C–E and say so. In that case we rely on the pre-warm and grace-flip logic and treat C–E as unverified.
 
-## Cache check (Task 8 input)
+## GitHub behaviour the enforcement relies on
 
-On the spike runner, before `./run.sh`, set `ACTIONS_RESULTS_URL` / `ACTIONS_CACHE_URL` to a local cache server (candidate: an open-source `actions/cache`-compatible server) in the runner's `.env` file and run a workflow with `actions/cache@v4` twice. Record whether the second run reports a cache hit from the local server and whether the runner honoured the override.
+run-zero assumes both of these; neither has been verified. Record the answers with the experiments.
+
+1. **GitHub refuses to deregister a busy runner.** run-zero deletes an idle runner's registration before it stops the runner, so a job that arrived in between is never killed. Change the probe step to `sleep 300`, and while `spike-1` executes it run
+   `gh api -X DELETE repos/<owner>/runzero-spike/actions/runners/<id> -i` (`<id>` from `gh api repos/<owner>/runzero-spike/actions/runners`).
+   Expected: HTTP 422 and the job carries on. If it returns 204, evicting idle runners is unsafe: set `MIN_RUNNERS=0` and report it.
+2. **`rerun-failed-jobs` also covers cancelled jobs.** run-zero cancels a run whose runner died and then re-runs its failed jobs. Dispatch `spike` with the same `sleep 300`, cancel it with `gh run cancel <run>`, wait until it is completed, then run
+   `gh api -X POST repos/<owner>/runzero-spike/actions/runs/<run>/rerun-failed-jobs -i`.
+   Expected: HTTP 201 and the cancelled job runs again as attempt 2. If not, stale jobs are cancelled but not re-run: use "Re-run" in the dashboard and report it.
+
+## Cache check (Task 8)
+
+The local Actions cache is experimental and stays opt-in until every box is ticked. Background: `2026-12-22-actions-cache-server.md`. Setting `ACTIONS_RESULTS_URL` in the runner's `.env` does not work, because the runner overwrites it; run-zero patches the runner instead.
+
+Set `ACTIONS_CACHE_ENABLED=true` in `.env`, run `make restart`, and use the throwaway repo.
+
+- [ ] **Real GitHub job.** Run `examples/workflows/runzero-cache-canary.yml` twice. The second run prints `actions_cache_hit=true`, and `cache_requests_total` at `http://localhost:49508/metrics` rises during both runs (this also shows that GitHub's job token is accepted). Upload and download an artifact from a normal job and from a `container:` job.
+- [ ] **Real `actions/cache` client.** The canary covers `actions/cache@v4`. Also run one `setup-*` action with `cache:` set, twice.
+- [ ] **Compose service and smoke test.** `make start` starts `local-runner-actions-cache`, and `make cache-smoke` passes its three Actions cache checks. With the setting off, the service does not start.
+- [ ] **Other backends.** Repeat the canary on each one you use: Windows (its patch has never been executed), Multipass, WSL2, Tart, Linux Docker Engine. The runner log says `Actions cache server connected`, or that it fell back to GitHub's cache.
+- [ ] **Loopback reachability.** The port is published on `127.0.0.1`. On OrbStack, containers, VMs and containers inside VMs reached a loopback-bound port on 2026-12-22. For every other engine this is unverified: if its runner log shows the fallback, set `ACTIONS_CACHE_PUBLISH_ADDR` to the address of the bridge it uses, run `make restart` and repeat the canary. Until then those runners stay stock, which is safe but uses GitHub's cache.
+- [ ] **Rebuilt images.** Rebuild the runner image and the golden VMs with the current `docker/actions-cache.sh` and `docker/start.sh`, then run the canary on both.
+
+Then stop the server (`docker stop local-runner-actions-cache`) and run the canary again: new runners must use GitHub's cache and the job must pass.
 
 ## Decision
 

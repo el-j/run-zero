@@ -66,6 +66,7 @@ describe("loadCacheStats", () => {
           { category: "pnpm", bytes: 100, human_readable: "100 B" },
           { category: "Unknown Cat", bytes: 1, human_readable: "1 B" },
           { category: "Go Pkg", bytes: 50, human_readable: "50 B" },
+          { category: "actions-cache", bytes: 25, human_readable: "25 B" },
         ]),
       ),
     );
@@ -75,6 +76,7 @@ describe("loadCacheStats", () => {
     expect(document.getElementById("sz-pnpm")!.textContent).toBe("100 B");
     expect(document.getElementById("bar-cache-pnpm")!.style.width).toBe("100%");
     expect(document.getElementById("bar-cache-go-pkg")!.style.width).toBe("50%");
+    expect(document.getElementById("sz-actions-cache")!.textContent).toBe("25 B");
   });
 
   it("falls back to defaults for empty stats", async () => {

@@ -219,12 +219,13 @@ func respondOpenTerminal(st *state.State, w http.ResponseWriter, r *http.Request
 }
 
 // buildManualSpec assembles the RunnerSpec for a manually started runner.
-func buildManualSpec(cfg *config.Config, payload RunnerActionPayload, repo, arch, token string) driver.RunnerSpec {
+func buildManualSpec(live *config.Config, payload RunnerActionPayload, repo, arch, token string) driver.RunnerSpec {
+	cfg := live.Snapshot()
 	id := randomHex(3)
 	backend := "docker"
 	if payload.Backend != "" {
 		backend = payload.Backend
-	} else if cfg != nil && cfg.RunnerBackend != "" && cfg.RunnerBackend != "auto" {
+	} else if cfg.RunnerBackend != "" && cfg.RunnerBackend != "auto" {
 		backend = cfg.RunnerBackend
 	}
 	spec := driver.RunnerSpec{
@@ -238,17 +239,16 @@ func buildManualSpec(cfg *config.Config, payload RunnerActionPayload, repo, arch
 		CPUs:     3,
 		MemoryMB: 4096,
 		Network:  "host",
+		CacheDir: cfg.HostCacheDir,
+		Env:      driver.ActionsCacheRunnerEnv(cfg.ActionsCacheEnabled, cfg.ActionsCacheServerURL),
 	}
 	if payload.CPUs > 0 {
 		spec.CPUs = payload.CPUs
-	} else if cfg != nil && cfg.RunnerCPUs > 0 {
+	} else if cfg.RunnerCPUs > 0 {
 		spec.CPUs = cfg.RunnerCPUs
 	}
 	if payload.MemoryMB > 0 {
 		spec.MemoryMB = payload.MemoryMB
-	}
-	if cfg != nil {
-		spec.CacheDir = cfg.HostCacheDir
 	}
 	return spec
 }

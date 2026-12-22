@@ -2,6 +2,8 @@ package driver
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"github.com/el-j/run-zero/pkg/state"
 )
@@ -21,15 +23,29 @@ type RunnerSpec struct {
 	CPUs         int
 	MemoryMB     int
 	Labels       []string
-	Token        string
-	CacheDir     string
-	Mounts       map[string]string
-	Env          map[string]string
-	Network      string
-	ImageName    string
+	// ExtraLabels are registered on top of Labels: the GitHub-hosted label
+	// (e.g. ubuntu-latest) a runner claims for a job routed to run-zero.
+	ExtraLabels []string
+	Token       string
+	CacheDir    string
+	Mounts      map[string]string
+	Env         map[string]string
+	Network     string
+	ImageName   string
 	// Proxies points the runner's package managers at the host's caching
 	// proxies (PROXIES_ENABLED); used by stock VM guests.
 	Proxies bool
+}
+
+// RegistrationLabels returns Labels plus the ExtraLabels not already among them.
+func (s RunnerSpec) RegistrationLabels() []string {
+	labels := slices.Clone(s.Labels)
+	for _, extra := range s.ExtraLabels {
+		if !slices.ContainsFunc(labels, func(l string) bool { return strings.EqualFold(l, extra) }) {
+			labels = append(labels, extra)
+		}
+	}
+	return labels
 }
 
 // PlatformProvider reports which platforms and architectures a driver can serve.

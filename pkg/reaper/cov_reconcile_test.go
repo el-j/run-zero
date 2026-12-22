@@ -40,8 +40,14 @@ func TestReaper_Reconcile_WithGitHub(t *testing.T) {
 	}
 	d := &mockDriver{}
 	r := NewReaper(d, github.NewClient("t", srv.URL, srv.Client()), Timeouts{})
-	reaped := r.Reconcile(context.Background(), runners, 0)
-	if len(reaped) != 2 {
+	r.SetExecutor(&mockCmdExecutor{})
+	now := time.Now()
+	r.Now = func() time.Time { return now }
+	if reaped := r.Reconcile(context.Background(), runners, 0); len(reaped) != 1 || reaped[0] != "id-ghost" {
+		t.Fatalf("reaped %v", reaped)
+	}
+	now = now.Add(time.Duration(DefaultTimeouts().UnregisteredSeconds+1) * time.Second)
+	if reaped := r.Reconcile(context.Background(), runners[:1], 0); len(reaped) != 1 || reaped[0] != "id-dead" {
 		t.Fatalf("reaped %v", reaped)
 	}
 	mu.Lock()

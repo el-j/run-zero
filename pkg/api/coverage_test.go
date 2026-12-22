@@ -476,19 +476,19 @@ func TestSettingsApplyAll(t *testing.T) {
 	p := SettingsPayload{
 		MaxRunners: i(6), MinRunners: i(1), RunnerCPUs: i(2), RunnerMemory: s("8G"), PollInterval: i(30),
 		MaxRunnersMacOS: i(1), MaxRunnersWindows: i(3),
-		AutoDiscover: b(true), AutoRouteVM: b(true), ProxiesEnabled: b(true), CacheEnabled: b(true),
+		AutoDiscover: b(true), AutoRouteVM: b(true), ProxiesEnabled: b(true), CacheEnabled: b(true), ActionsCacheEnabled: b(true),
 		RunnerBackend: s("docker"), RunnerArch: s("arm64"), NativeArchOverride: s("amd64"),
 		HostCacheDir: s("/c"), AccessToken: s("tok"),
 	}
 	u, err := prepareSettingsUpdate(cfg, &p)
-	if err != nil || len(u) != 16 {
+	if err != nil || len(u) != 17 || u["ACTIONS_CACHE_ENABLED"] != "true" {
 		t.Fatalf("u=%v err=%v", u, err)
 	}
 	if cfg.MaxRunners != 4 || cfg.AccessToken != "" {
 		t.Fatalf("prepareSettingsUpdate must not mutate cfg: %+v", cfg)
 	}
 	applySettingsInMemory(cfg, st, &p)
-	if cfg.AccessToken != "tok" || cfg.MaxRunners != 6 || cfg.MaxRunnersMacOS != 1 || cfg.MaxRunnersWindows != 3 {
+	if !cfg.ActionsCacheEnabled || cfg.AccessToken != "tok" || cfg.MaxRunners != 6 || cfg.MaxRunnersMacOS != 1 || cfg.MaxRunnersWindows != 3 {
 		t.Fatalf("cfg=%+v", cfg)
 	}
 
@@ -567,7 +567,7 @@ func runSSE(st *state.State, w http.ResponseWriter, hb time.Duration, ctx contex
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		handleSSEStream(st, hb).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stream", nil).WithContext(ctx))
+		handleSSEStream(&config.Config{}, st, hb).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stream", nil).WithContext(ctx))
 	}()
 	return done
 }

@@ -43,7 +43,7 @@ export interface DashboardState {
   terminalExpanded: boolean;
   totalLogLines: number;
   latestSettings: SystemSettings | null;
-  /** Last routing block seen; SSE snapshots omit it, so the chip keeps this between refetches. */
+  /** Last routing block seen; kept when a snapshot comes without one. */
   latestRouting: RoutingStatus | null;
   latestCacheStats: CacheStats | null;
   terminalHeightPx: number;

@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -149,6 +150,54 @@ func TestGetWorkflowFile(t *testing.T) {
 		body, code = tc.body, tc.code
 		if _, err := c.GetWorkflowFile(context.Background(), "o/r", ".github/workflows/ci.yml", "abc"); err == nil {
 			t.Errorf("%s: expected error", name)
+		}
+	}
+}
+
+// A run's jobs span several pages; when one cannot be read, the jobs that were
+// listed say so.
+func TestListActiveJobs_ReadsEveryPageOfARun(t *testing.T) {
+	for name, c := range map[string]struct {
+		page2      string // "" fails
+		jobs       int
+		incomplete bool
+	}{
+		"both pages":    {`{"total_count":120,"jobs":[%s]}`, 120, false},
+		"failed page":   {"", 100, true},
+		"shorter now":   {`{"total_count":120,"jobs":[]}`, 100, true},
+		"total unknown": {`{"jobs":[%s]}`, 120, false},
+	} {
+		page := func(from, to int) string {
+			var jobs []string
+			for i := from; i < to; i++ {
+				jobs = append(jobs, fmt.Sprintf(`{"id":%d,"name":"j%d","status":"in_progress"}`, i+1, i+1))
+			}
+			return strings.Join(jobs, ",")
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch q := r.URL.Query(); {
+			case q.Get("status") == "queued":
+				_, _ = fmt.Fprint(w, `{"workflow_runs":[]}`)
+			case q.Get("status") == "in_progress":
+				_, _ = fmt.Fprint(w, `{"workflow_runs":[{"id":7}]}`)
+			case q.Get("page") == "2" && c.page2 == "":
+				w.WriteHeader(http.StatusBadGateway)
+			case q.Get("page") == "2" && !strings.Contains(c.page2, "%s"):
+				_, _ = fmt.Fprint(w, c.page2)
+			case q.Get("page") == "2":
+				_, _ = fmt.Fprintf(w, c.page2, page(100, 120))
+			default:
+				_, _ = fmt.Fprintf(w, `{"total_count":120,"jobs":[%s]}`, page(0, 100))
+			}
+		}))
+		jobs, err := NewClient("", srv.URL, srv.Client()).ListActiveJobs(context.Background(), "o/r")
+		srv.Close()
+		if err != nil || len(jobs) != c.jobs {
+			t.Errorf("%s: %d jobs, %v; want %d", name, len(jobs), err, c.jobs)
+			continue
+		}
+		if last := jobs[len(jobs)-1]; *last.StagesTotal != c.jobs || last.RunIncomplete != c.incomplete || jobs[0].RunIncomplete != c.incomplete {
+			t.Errorf("%s: stages %d, incomplete %v", name, *last.StagesTotal, last.RunIncomplete)
 		}
 	}
 }

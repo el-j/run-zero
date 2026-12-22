@@ -301,6 +301,11 @@ unset TOKEN PAT_TOKEN RUNNER_TOKEN REGISTRATION_TOKEN
 
 cd /home/runner/actions-runner
 
+# Serve actions/cache from the local cache server (RUNZERO_ACTIONS_CACHE_URL).
+# shellcheck source=docker/actions-cache.sh
+. ./actions-cache.sh
+runzero_use_actions_cache . || true
+
 # Configure runner arguments
 CONFIG_ARGS=(
   --url "${RUNNER_URL}"

@@ -65,6 +65,7 @@ export class CachePanelComponent {
       { category: "go-build", bytes: 0, human_readable: "0 MB" },
       { category: "playwright", bytes: 0, human_readable: "0 MB" },
       { category: "apt", bytes: 0, human_readable: "0 MB" },
+      { category: "actions-cache", bytes: 0, human_readable: "0 MB" },
     ];
 
     const total = this.stats?.total_human || "0 MB";

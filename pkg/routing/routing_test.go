@@ -54,6 +54,12 @@ func TestDecide(t *testing.T) {
 		{"auto public leave", pol(ModeAuto, bill(0, 2000)), Job{Labels: []string{"ubuntu-latest"}}, false, "", "public-repo"},
 		{"self-hosted only", pol(ModeGitHub, bill(5000, 2000)), Job{Private: true, Labels: []string{"self-hosted", "linux"}}, true, "", "self-hosted-only"},
 		{"hosted+self-hosted", pol(ModeAuto, bill(5000, 2000)), Job{Private: true, Labels: []string{"self-hosted", "ubuntu-latest"}}, true, "", "self-hosted-only"},
+		{"hosted+custom github", pol(ModeGitHub, bill(5000, 2000)), Job{Private: true, Labels: []string{"ubuntu-latest", "gpu"}}, true, "ubuntu-latest", "custom-label"},
+		{"custom+hosted auto", pol(ModeAuto, bill(5000, 2000)), Job{Private: true, Labels: []string{"local", "Ubuntu-22.04"}}, true, "Ubuntu-22.04", "custom-label"},
+		{"hosted+custom public", pol(ModeAuto, bill(5000, 2000)), Job{Labels: []string{"ubuntu-latest", "gpu"}}, true, "ubuntu-latest", "custom-label"},
+		{"hosted+custom zero", pol(ModeZero, nil), Job{Labels: []string{"ubuntu-latest", "gpu"}}, true, "ubuntu-latest", "custom-label"},
+		{"hosted+standard labels", pol(ModeAuto, bill(5000, 2000)), Job{Private: true, Labels: []string{"ubuntu-latest", "Linux", "X64"}}, false, "", "minutes-ok"},
+		{"two hosted labels", pol(ModeGitHub, nil), Job{Private: true, Labels: []string{"ubuntu-latest", "windows-latest"}}, false, "", "mode:github"},
 		{"custom label only", pol(ModeAuto, bill(5000, 2000)), Job{Labels: []string{"gpu"}}, true, "", "self-hosted-only"},
 		{"nil billing take", pol(ModeAuto, nil), hosted, true, "ubuntu-latest", "billing-unknown"},
 		{"nil billing leave", leaveUnknown(pol(ModeAuto, nil)), hosted, false, "", "billing-unknown"},
@@ -134,5 +140,17 @@ func TestDecide_FutureAsOfIsFreshAndKnown(t *testing.T) {
 	b.AsOf = now.Add(time.Hour)
 	if got := Decide(pol(ModeAuto, b), hosted); !got.Take || got.Reason != "minutes-low" {
 		t.Errorf("future AsOf low minutes: %+v", got)
+	}
+}
+
+func TestServes(t *testing.T) {
+	runner := []string{"self-hosted", "Linux", "ARM64"}
+	for _, c := range []struct {
+		job  []string
+		want bool
+	}{{nil, true}, {[]string{"Self-Hosted", "linux"}, true}, {[]string{"self-hosted", "gpu"}, false}, {[]string{"ubuntu-latest"}, false}} {
+		if got := Serves(runner, c.job); got != c.want {
+			t.Errorf("Serves(%v) = %v", c.job, got)
+		}
 	}
 }

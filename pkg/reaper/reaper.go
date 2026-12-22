@@ -16,7 +16,19 @@ type Reaper struct {
 	ghClient  *github.Client
 	timeouts  Timeouts
 	firstSeen map[string]float64
-	exec      driver.CmdExecutor
+	// observed is what GitHub last reported about each local runner, by name.
+	observed map[string]observation
+	// presences is whether GitHub saw a runner online or offline, by name.
+	presences map[string]presence
+	// recoveries are the runs being cancelled and re-run after losing their runner,
+	// by run ID, kept in recoveryFile (when set) across restarts.
+	recoveries   map[int64]*recovery
+	recoveryFile string
+	// orphansListed is when a repo's jobs were last listed to find a zombie's, by repo.
+	orphansListed map[string]time.Time
+	exec          driver.CmdExecutor
+	// Now is the clock; nil means time.Now.
+	Now func() time.Time
 	// Logf, when set, receives notable actions such as cancelled zombie jobs.
 	Logf func(format string, args ...any)
 }
@@ -32,6 +44,12 @@ func NewReaper(d driver.RunnerDriver, ghClient *github.Client, timeouts Timeouts
 		timeouts:  timeouts,
 		firstSeen: make(map[string]float64),
 		exec:      &driver.OSExecutor{},
+
+		observed:   make(map[string]observation),
+		presences:  make(map[string]presence),
+		recoveries: make(map[int64]*recovery),
+
+		orphansListed: make(map[string]time.Time),
 	}
 }
 
@@ -54,7 +72,7 @@ func (r *Reaper) Reconcile(
 	}
 
 	registrations, conclusiveRepos := r.fetchRegistrations(ctx, localRunners)
-	nowUnix := float64(time.Now().Unix())
+	nowUnix := float64(r.now().Unix())
 	reaped := r.ReconcileLocalRunners(ctx, localRunners, registrations, conclusiveRepos, nowUnix, standbyCount)
 	r.deleteReapedRegistrations(ctx, localRunners, registrations, reaped)
 	_ = r.ReapOrphanedEmulators(ctx, localRunners)
@@ -63,8 +81,9 @@ func (r *Reaper) Reconcile(
 
 // fetchRegistrations lists GitHub runner registrations (by runner name) for
 // every repo with a local runner, deleting dead offline runzero registrations on
-// the way. conclusiveRepos records the repos whose listing succeeded: a runner
-// may only be judged "unregistered" against its own repo's listing.
+// the way. conclusiveRepos records the repos whose listing succeeded and is not
+// truncated: a runner may only be judged "unregistered" against its own repo's
+// complete listing.
 func (r *Reaper) fetchRegistrations(
 	ctx context.Context,
 	localRunners []state.RunnerInfo,
@@ -75,6 +94,7 @@ func (r *Reaper) fetchRegistrations(
 		return registrations, conclusiveRepos
 	}
 
+	local := runnerNames(localRunners)
 	repoMap := make(map[string]bool)
 	for _, runner := range localRunners {
 		if runner.TargetRepo != "" {
@@ -86,7 +106,7 @@ func (r *Reaper) fetchRegistrations(
 		if err != nil {
 			continue
 		}
-		conclusiveRepos[repo] = true
+		conclusiveRepos[repo] = len(regs) < fullRunnerPage
 		for _, reg := range regs {
 			registrations[reg.Name] = Registration{
 				ID:     reg.ID,
@@ -94,40 +114,63 @@ func (r *Reaper) fetchRegistrations(
 				Status: reg.Status,
 				Busy:   reg.Busy,
 				Scope:  reg.Scope,
-			}
-			// Auto-clean dead offline runzero runners from GitHub. A zombie (offline
-			// but still busy) holds an orphaned job, and GitHub refuses to delete a
-			// busy runner, so its job is cancelled first.
-			if reg.Status == "offline" && strings.HasPrefix(reg.Name, "runzero-") {
-				if reg.Busy {
-					r.cancelOrphanedJobs(ctx, repo, reg.Name)
-				}
-				_ = r.ghClient.DeleteRunner(ctx, repo, "", reg.ID)
+				Labels: reg.Labels,
 			}
 		}
+		r.cleanOfflineRunners(ctx, repo, regs, local)
 	}
 	return registrations, conclusiveRepos
 }
 
-// cancelOrphanedJobs cancels the workflow runs whose in-progress jobs are held
-// by runnerName, a runner GitHub reports offline but still busy.
-func (r *Reaper) cancelOrphanedJobs(ctx context.Context, repo, runnerName string) {
+// cleanOfflineRunners deletes the registrations of runzero runners that have
+// been offline for staleAfter and do not run locally. A zombie (offline but
+// still busy) holds an orphaned job, and GitHub refuses to delete a busy
+// runner, so its job is cancelled first.
+func (r *Reaper) cleanOfflineRunners(ctx context.Context, repo string, regs []github.RunnerRegistration, local map[string]bool) {
+	var dead []int64
+	zombies := false
+	for _, reg := range regs {
+		if !strings.HasPrefix(reg.Name, runnerPrefix) {
+			continue
+		}
+		if reg.Status != "offline" {
+			r.noteOnline(reg.Name, !local[reg.Name])
+			continue
+		}
+		if r.noteOffline(reg.Name) && !local[reg.Name] {
+			dead = append(dead, reg.ID)
+			zombies = zombies || reg.Busy
+		}
+	}
+	if zombies {
+		r.cancelOrphanedJobs(ctx, repo, local)
+	}
+	for _, id := range dead {
+		_ = r.ghClient.DeleteRunner(ctx, repo, "", id)
+	}
+}
+
+// cancelOrphanedJobs recovers the jobs of repo held by dead runners. The repo
+// need not be tracked, so its jobs are listed here (compare RecoverStaleJobs),
+// every staleAfter only: a recovery may wait for other jobs for hours.
+func (r *Reaper) cancelOrphanedJobs(ctx context.Context, repo string, local map[string]bool) {
+	if r.now().Sub(r.orphansListed[repo]) < staleAfter {
+		return
+	}
+	r.orphansListed[repo] = r.now()
 	jobs, err := r.ghClient.ListActiveJobs(ctx, repo)
 	if err != nil {
 		return
 	}
-	cancelled := map[int64]bool{}
-	for _, j := range jobs {
-		if j.Status != "in_progress" || j.RunnerName == nil || *j.RunnerName != runnerName || cancelled[j.RunID] {
-			continue
-		}
-		cancelled[j.RunID] = true
-		if err := r.ghClient.TriggerWorkflowAction(ctx, repo, j.RunID, "cancel"); err != nil {
-			r.logf("[Reaper] ⚠️ Could not cancel run #%d orphaned on dead runner %s (%s): %v", j.RunID, runnerName, repo, err)
-			continue
-		}
-		r.logf("[Reaper] 🧟 Cancelled run #%d: job %q was orphaned on dead runner %s (%s)", j.RunID, j.Name, runnerName, repo)
+	r.recoverJobs(ctx, local, jobs)
+}
+
+// now returns the current time on the reaper's clock.
+func (r *Reaper) now() time.Time {
+	if r.Now != nil {
+		return r.Now()
 	}
+	return time.Now()
 }
 
 func (r *Reaper) logf(format string, args ...any) {
@@ -178,22 +221,31 @@ func (r *Reaper) ReconcileLocalRunners(
 		if reg, ok := registrations[runner.Name]; ok {
 			regPtr = &reg
 		}
+		conclusive := conclusiveRepos[runner.TargetRepo]
+		idle, busy := r.observe(runner.Name, regPtr, conclusive, nowUnix)
 
-		action := Classify(r.runnerAge(runner, nowUnix), regPtr, conclusiveRepos[runner.TargetRepo], r.timeouts)
-
-		if action == ActionReapIdle && standbyLeft > 0 {
-			standbyLeft--
+		age := r.runnerAge(runner, nowUnix)
+		if p := r.presences[runner.Name]; regPtr != nil && regPtr.Status == "offline" && !p.offlineSince.IsZero() {
+			age = min(age, r.now().Sub(p.offlineSince).Seconds()) // a blip is not a death
+		}
+		switch Classify(age, idle, busy, regPtr, conclusive, r.timeouts) {
+		case ActionReapIdle:
+			// Only standby runners are exempt: one spawned for a job that went
+			// elsewhere, or started by hand, is not kept warm.
+			if standbyLeft > 0 && runner.JobID == nil && runner.RunID == nil && !driver.IsManualRunner(runner.Name) {
+				standbyLeft--
+				continue
+			}
+			if !r.stopIdle(ctx, runner, regPtr.ID) {
+				continue
+			}
+			delete(registrations, runner.Name) // already deregistered
+		case ActionReapUnregistered, ActionCheckStaleBusy:
+			r.stop(ctx, runner)
+		default:
 			continue
 		}
-
-		if action == ActionReapUnregistered || action == ActionReapIdle || action == ActionCheckStaleBusy {
-			if r.driver != nil {
-				if err := r.driver.StopRunner(ctx, runner.ID); err != nil && runner.Name != "" && runner.Name != runner.ID {
-					_ = r.driver.StopRunner(ctx, runner.Name)
-				}
-			}
-			reapedIDs = append(reapedIDs, runner.ID)
-		}
+		reapedIDs = append(reapedIDs, runner.ID)
 	}
 
 	r.forgetGoneRunners(localRunners)
@@ -221,11 +273,18 @@ func (r *Reaper) runnerAge(runner state.RunnerInfo, nowUnix float64) float64 {
 	return nowUnix - seen
 }
 
-// forgetGoneRunners drops first-seen times of runners that no longer exist.
+// forgetGoneRunners drops what was remembered about runners that no longer exist.
 func (r *Reaper) forgetGoneRunners(localRunners []state.RunnerInfo) {
 	liveKeys := make(map[string]bool, len(localRunners))
+	liveNames := make(map[string]bool, len(localRunners))
 	for _, runner := range localRunners {
 		liveKeys[runnerKey(runner)] = true
+		liveNames[runner.Name] = true
+	}
+	for name := range r.observed {
+		if !liveNames[name] {
+			delete(r.observed, name)
+		}
 	}
 	for k := range r.firstSeen {
 		if !liveKeys[k] {

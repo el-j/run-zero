@@ -4,22 +4,17 @@ import { escapeHtml } from "./format";
 /** Runner mode as stored in settings. */
 export type RunnerMode = NonNullable<SystemSettings["runner_mode"]>;
 
-/** Mode options in display order. */
-export const RUNNER_MODES: { value: RunnerMode; label: string }[] = [
-  { value: "auto", label: "Auto" },
-  { value: "zero", label: "Always run-zero" },
-  { value: "github", label: "Always GitHub" },
-];
-
 /** One-line explanation shown under the mode control. */
 export const MODE_HELP: Record<RunnerMode, string> = {
-  auto: "Hosted-label jobs go to GitHub while Actions minutes remain above the threshold, then to run-zero.",
+  auto: "Hosted-label jobs of private repos go to GitHub while Actions minutes remain above the threshold, then to run-zero. run-zero also takes a job GitHub has not started within LEAVE_GRACE (90 s by default).",
   zero: "run-zero takes every hosted-label job, whatever minutes remain.",
-  github: "GitHub runs every hosted-label job; run-zero leaves them alone.",
+  github:
+    "GitHub runs every hosted-label job. run-zero never takes one, however long it waits (LEAVE_GRACE does not apply).",
 };
 
-/** Shown in the settings dialog while the scaler does not act on the saved mode. */
-export const NOT_ENFORCED_NOTE = "Saved, but takes effect only once the scaler integration ships.";
+/** Shown under the mode explanation: what run-zero does not know about GitHub's behaviour yet. */
+export const LABEL_CLAIM_NOTE =
+  "Not verified yet: that GitHub hands ubuntu-latest jobs to a self-hosted runner carrying that label. Run the label-claim runbook in docs/superpowers/spikes before relying on it.";
 
 /** Chip content for the header; `warn` marks unknown minutes or failing billing. */
 export interface RoutingChip {
@@ -30,30 +25,26 @@ export interface RoutingChip {
 
 /**
  * Describes the routing state for the header chip, or null without routing data.
- * Never includes a number unless the minutes are known and the mode is auto.
+ * Starts with where jobs go, so truncation cuts the least important part. Never
+ * includes a number unless the minutes are known and the mode is auto. A daemon
+ * that only saves the mode (no `active`) gets no claim about where jobs go.
  */
 export function routingChip(r?: RoutingStatus): RoutingChip | null {
   if (!r) return null;
-  let text: string;
-  if (r.active) {
-    const where = r.effective === "github" ? "GitHub" : "run-zero";
-    if (r.mode !== "auto") text = `${r.mode} · ${where}`;
-    else if (r.minutes_known) text = `auto · ${r.minutes_remaining} min left · ${where}`;
-    else text = `auto · minutes unknown · ${where}`;
-  } else {
-    // Not enforced (or a daemon that omits `active`): never claim where jobs run.
-    if (r.mode !== "auto") text = `${r.mode} · saved, not enforced yet`;
-    else if (r.minutes_known) text = `auto · ${r.minutes_remaining} min left · not enforced yet`;
-    else text = `auto · minutes unknown · not enforced yet`;
+  if (!r.active) {
+    const text = `mode not enforced · ${r.mode}`;
+    return { text, warn: true, title: `${text} (this daemon only saves the mode; upgrade the run-zero stack)` };
   }
-  const unknown = r.mode === "auto" && !r.minutes_known;
-  if (!r.billing_ok) text += " · billing error";
+  const parts = [r.effective === "github" ? "GitHub" : "run-zero"];
+  if (!r.billing_ok) parts.push("billing error");
+  if (r.mode === "auto")
+    parts.push(r.minutes_known ? `${r.minutes_remaining} min left` : "minutes unknown");
+  parts.push(r.mode);
+  const text = parts.join(" · ");
   return {
     text,
-    warn: unknown || !r.billing_ok,
-    title: r.billing_ok
-      ? `Runner mode: ${r.mode}${r.active ? "" : " (saved, not enforced by the scaler yet)"}`
-      : "GitHub billing could not be read",
+    warn: !r.billing_ok || (r.mode === "auto" && !r.minutes_known),
+    title: `${text}${r.billing_ok ? "" : " (GitHub billing could not be read)"}`,
   };
 }
 
@@ -103,5 +94,12 @@ export function routingChanges(
 export function routeReasonBadge(reason?: string): string {
   return reason
     ? `<span class="route-reason-badge font-mono" title="Routing decision">${escapeHtml(reason)}</span>`
+    : "";
+}
+
+/** Warning badge for an in-progress job whose runner is gone; empty while it is alive. */
+export function staleBadge(reason?: string): string {
+  return reason
+    ? `<span class="badge badge-warn font-mono" style="font-size: 10px;" title="${escapeHtml(reason)}">STALE</span> <span style="font-size: 11px; color: var(--solar);">${escapeHtml(reason)}</span>`
     : "";
 }

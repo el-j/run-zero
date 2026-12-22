@@ -22,6 +22,7 @@ function describe(r: RunnerInfo) {
     origin,
     isLocal: origin === "local",
     engine,
+    status: r.idle ? "IDLE" : (r.status || "RUNNING").toUpperCase(),
     arch: (r.target_arch || "amd64").toUpperCase(),
     provider: (r.provider || "github").toLowerCase(),
   };
@@ -175,7 +176,7 @@ function runnerCardHtml(r: RunnerInfo): string {
             </div>
             ${progressBlock}
             <div class="runner-card-bottom" style="margin-top: 10px;">
-              <span class="stat-label">STATUS: <b class="runner-status-val" style="color: var(--emerald);">${escapeHtml((r.status || "RUNNING").toUpperCase())}</b></span>
+              <span class="stat-label">STATUS: <b class="runner-status-val" style="color: var(--emerald);">${escapeHtml(d.status)}</b></span>
               <div style="display: flex; align-items: center; gap: 0.5rem;">
                 <span class="runner-duration font-mono">⏱️ ${duration}</span>
                 ${actionButtons(r, d, "")}
@@ -212,7 +213,7 @@ function runnerRowHtml(r: RunnerInfo): string {
               <span class="tech-chip solar font-mono" style="font-size: 10px;">${d.arch}</span>
             </td>
             <td>
-              <span class="badge font-mono" style="color: var(--emerald);">${escapeHtml((r.status || "RUNNING").toUpperCase())}</span>
+              <span class="badge font-mono" style="color: var(--emerald);">${escapeHtml(d.status)}</span>
             </td>
             <td>
               ${

@@ -24,8 +24,8 @@
         </td>
         <td>
           GitHub Personal Access Token (classic with <code>repo</code> scope).
-          For Actions minutes panel, token must also have billing-read access
-          for target owner/org.
+          The Actions minutes panel and runner mode auto also need billing-read
+          access for the target owner/org.
         </td>
       </tr>
       <tr>
@@ -223,8 +223,11 @@
         <td>
           Routing of jobs asking for a GitHub-hosted label: auto (take them when
           remaining Actions minutes are low), zero (always run-zero) or github
-          (always leave to GitHub) (preview: saved but not yet enforced by the
-          scaler).
+          (always leave to GitHub). Public repos are left to GitHub except in
+          zero mode. Changes apply to queued jobs; busy runners are never
+          stopped. See <a href="#runner-mode">Runner Mode</a>. That GitHub hands
+          ubuntu-latest jobs to a self-hosted runner carrying the label is
+          unverified until the label-claim runbook in the repository is run.
         </td>
       </tr>
       <tr>
@@ -236,8 +239,8 @@
         </td>
         <td>
           In auto mode, take hosted-label jobs once remaining Actions minutes
-          are at or below this value (preview: saved but not yet enforced by the
-          scaler).
+          are at or below this value. Shortly above it, the MIN_RUNNERS standby
+          pool already registers with the ubuntu-latest label.
         </td>
       </tr>
       <tr>
@@ -249,7 +252,7 @@
         </td>
         <td>
           In auto mode, take or leave jobs when remaining minutes cannot be
-          determined (preview: saved but not yet enforced by the scaler).
+          determined. A left job is still taken after LEAVE_GRACE.
         </td>
       </tr>
       <tr>
@@ -260,9 +263,8 @@
           <code>10</code>
         </td>
         <td>
-          Hysteresis margin (0-100, percent of included minutes) before handing
-          jobs back to GitHub (reserved — takes effect with the scaler
-          integration).
+          Hysteresis margin (0-100, percent of included minutes) above the
+          threshold before jobs go back to GitHub (0 means the default).
         </td>
       </tr>
       <tr>
@@ -273,8 +275,9 @@
           <code>90</code>
         </td>
         <td>
-          Seconds a job left to GitHub is given before run-zero reconsiders
-          (minimum 10) (reserved — takes effect with the scaler integration).
+          In auto mode, seconds a private repo's job left to GitHub may stay
+          queued before run-zero takes it (minimum 10). Does not apply in github
+          mode, where jobs are never taken.
         </td>
       </tr>
       <tr>
@@ -285,8 +288,9 @@
           <code>300</code>
         </td>
         <td>
-          Seconds an idle runner lives before it is reaped (minimum 30)
-          (reserved — takes effect with the scaler integration).
+          Seconds a runner may be online without a job before it is removed
+          (minimum 30). Busy runners and up to MIN_RUNNERS standby runners are
+          exempt.
         </td>
       </tr>
       <tr>
@@ -298,9 +302,8 @@
         </td>
         <td>
           Plan allowance override used when the billing API cannot report it (0
-          means unset) (preview: saved but not yet enforced by the scaler); the
-          override itself is reserved — takes effect with the scaler
-          integration.
+          means unset). Without it, an account that reports 0 included minutes
+          counts as unknown.
         </td>
       </tr>
       <tr>
@@ -390,6 +393,32 @@
       </tr>
       <tr>
         <td>
+          <code>ACTIONS_CACHE_ENABLED</code>
+        </td>
+        <td>
+          <code>false</code>
+        </td>
+        <td>
+          <strong>Experimental, opt-in.</strong> Patch runners to use the local{" "}
+          <code>actions/cache</code> server. Not verified with real GitHub jobs.
+          If the server does not answer when a runner starts, that runner uses
+          GitHub's cache.
+        </td>
+      </tr>
+      <tr>
+        <td>
+          <code>ACTIONS_CACHE_SERVER_URL</code>
+        </td>
+        <td>
+          <code>http://host.orb.internal:49508</code>
+        </td>
+        <td>
+          Address of that server as runners and job containers reach it: scheme,
+          host and port only.
+        </td>
+      </tr>
+      <tr>
+        <td>
           <code>DASHBOARD_ENABLED</code>
         </td>
         <td>
@@ -456,9 +485,8 @@
         </td>
         <td>
           Warm standby pool: idle runners kept ready after queued jobs are
-          served (org scope in <code>ORG</code> mode, else round-robin across
-          repos by priority; capped by <code>MAX_RUNNERS</code>; exempt from
-          idle reaping).
+          served (round-robin across repos by priority, each serving its own
+          repo; capped by <code>MAX_RUNNERS</code>; exempt from idle reaping).
         </td>
       </tr>
       <tr>
@@ -478,8 +506,8 @@
           <em>Optional</em>
         </td>
         <td>
-          Organization mode: runners register at org scope and serve the org's
-          active repositories.
+          Organization mode: watch the org's active repositories. Each runner
+          registers with, and only serves, the repository it was started for.
         </td>
       </tr>
       <tr>

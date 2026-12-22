@@ -119,3 +119,35 @@ func TestCache_Purge(t *testing.T) {
 		t.Errorf("expected nil error on empty dir")
 	}
 }
+
+// The actions/cache server keeps its storage directory bind-mounted: removing the
+// directory itself would leave the server writing to an unlinked one.
+func TestCache_ActionsCacheIsCountedAndPurgedInPlace(t *testing.T) {
+	for name, purge := range map[string]func(dir string) error{
+		"category": func(dir string) error { return Purge(dir, ActionsCacheDir, "", false) },
+		"all":      func(dir string) error { return Purge(dir, "", "", true) },
+	} {
+		dir := t.TempDir()
+		entry := filepath.Join(dir, ActionsCacheDir, "location", "parts")
+		if err := os.MkdirAll(entry, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(entry, "0"), make([]byte, 512), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		InvalidateStatsCache()
+		if s := CalculateStats(dir); len(s.Categories) != 1 || s.Categories[0].Category != "actions-cache" || s.Categories[0].Bytes != 512 {
+			t.Errorf("%s: stats = %+v", name, s)
+		}
+		if err := purge(dir); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		left, err := os.ReadDir(filepath.Join(dir, ActionsCacheDir))
+		if err != nil || len(left) != 0 {
+			t.Errorf("%s: want an empty directory left in place, got %v (%v)", name, left, err)
+		}
+	}
+	if err := Purge(t.TempDir(), ActionsCacheDir, "", false); err != nil {
+		t.Errorf("purging a cache that was never created: %v", err)
+	}
+}

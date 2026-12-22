@@ -48,3 +48,65 @@ func TestDefaultMarginPercent(t *testing.T) {
 		t.Fatalf("DefaultMarginPercent=%d", DefaultMarginPercent)
 	}
 }
+
+// Every label a GitHub-hosted runner could carry is standard; anything else,
+// even a near miss, can only be served by a self-hosted runner.
+func TestHasCustomLabel(t *testing.T) {
+	for _, l := range []string{"linux", "windows", "macos", "x64", "x86", "arm", "arm64", "ARM64", " Linux ", "", " ", "macos-14"} {
+		if hasCustomLabel([]string{"ubuntu-latest", l}) {
+			t.Errorf("%q must be standard", l)
+		}
+	}
+	for _, l := range []string{"gpu", "local", "amd64", "linux2", "ubuntu"} {
+		if !hasCustomLabel([]string{"ubuntu-latest", l}) || !hasCustomLabel([]string{l, "ubuntu-latest"}) {
+			t.Errorf("%q must be custom", l)
+		}
+	}
+	if hasCustomLabel(nil) {
+		t.Error("no labels means no custom label")
+	}
+}
+
+func TestAsksForHosted(t *testing.T) {
+	for _, c := range []struct {
+		labels []string
+		want   bool
+	}{
+		{[]string{"ubuntu-latest"}, true},
+		{[]string{"ubuntu-latest", "gpu"}, true},
+		{[]string{"ubuntu-latest", "Self-Hosted"}, false},
+		{[]string{"gpu"}, false},
+		{nil, false},
+	} {
+		if got := AsksForHosted(c.labels); got != c.want {
+			t.Errorf("AsksForHosted(%v) = %v", c.labels, got)
+		}
+	}
+}
+
+// Only the shapes GitHub itself uses are hosted; custom names that merely start
+// like one belong to self-hosted runners.
+func TestHostedLabel_StrictShapes(t *testing.T) {
+	for _, l := range []string{
+		"ubuntu-latest", "ubuntu-slim", "ubuntu-24.04", "ubuntu-24.04-arm", "Ubuntu-22.04", "macos-14", "macos-15-intel",
+		"macos-latest-xlarge", "macos-14-large", "windows-2022", "windows-11-arm", "windows-latest-arm64",
+	} {
+		if got := HostedLabel([]string{"x", l}); got != l {
+			t.Errorf("%q must be hosted, got %q", l, got)
+		}
+	}
+	for _, l := range []string{
+		"macos-mini", "ubuntu-gpu", "windows-", "ubuntu-24.", "ubuntu-.04", "ubuntu-24..04", "ubuntu-24x04", "ubuntu-latest-gpu",
+		"ubuntu-latest-", "ubuntu-latest-arm-large", "my-ubuntu-latest", "debian-12", "ubuntu-latest2",
+	} {
+		if got := HostedLabel([]string{l}); got != "" {
+			t.Errorf("%q must not be hosted, got %q", l, got)
+		}
+		if d := Decide(Policy{Mode: ModeGitHub}, Job{Labels: []string{l}}); !d.Take || d.Reason != ReasonSelfHosted {
+			t.Errorf("%q must always be taken: %+v", l, d)
+		}
+		if !hasCustomLabel([]string{"ubuntu-latest", l}) {
+			t.Errorf("%q next to a hosted label must be custom", l)
+		}
+	}
+}

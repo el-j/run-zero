@@ -3,10 +3,14 @@ package reaper
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/el-j/run-zero/pkg/driver"
+	"github.com/el-j/run-zero/pkg/github"
 	"github.com/el-j/run-zero/pkg/state"
 )
 
@@ -32,29 +36,29 @@ func TestClassify(t *testing.T) {
 	}
 
 	// 1. Not registered, conclusive, past grace period
-	if act := Classify(200, nil, true, timeouts); act != ActionReapUnregistered {
+	if act := Classify(200, 200, 200, nil, true, timeouts); act != ActionReapUnregistered {
 		t.Errorf("expected ReapUnregistered, got %s", act)
 	}
 	// 2. Not registered, inconclusive
-	if act := Classify(200, nil, false, timeouts); act != ActionKeep {
+	if act := Classify(200, 200, 200, nil, false, timeouts); act != ActionKeep {
 		t.Errorf("expected Keep for inconclusive, got %s", act)
 	}
 
 	// 3. Registered & busy
 	busyReg := &Registration{Busy: true}
-	if act := Classify(1000, busyReg, true, timeouts); act != ActionKeep {
+	if act := Classify(1000, 1000, 1000, busyReg, true, timeouts); act != ActionKeep {
 		t.Errorf("expected Keep for busy runner within limit, got %s", act)
 	}
-	if act := Classify(8000, busyReg, true, timeouts); act != ActionCheckStaleBusy {
+	if act := Classify(8000, 8000, 8000, busyReg, true, timeouts); act != ActionCheckStaleBusy {
 		t.Errorf("expected CheckStaleBusy, got %s", act)
 	}
 
 	// 4. Registered & idle
 	idleReg := &Registration{Busy: false}
-	if act := Classify(300, idleReg, true, timeouts); act != ActionKeep {
+	if act := Classify(300, 300, 300, idleReg, true, timeouts); act != ActionKeep {
 		t.Errorf("expected Keep for idle runner within timeout, got %s", act)
 	}
-	if act := Classify(700, idleReg, true, timeouts); act != ActionReapIdle {
+	if act := Classify(700, 700, 700, idleReg, true, timeouts); act != ActionReapIdle {
 		t.Errorf("expected ReapIdle, got %s", act)
 	}
 }
@@ -79,8 +83,8 @@ func TestReconcileLocalRunners(t *testing.T) {
 		"runzero-fresh":  {Name: "runzero-fresh", Busy: false},
 	}
 
-	now := float64(2000)
-	reaped := reaper.ReconcileLocalRunners(context.Background(), runners, registrations, map[string]bool{"": true}, now, 1)
+	reaper.ReconcileLocalRunners(context.Background(), runners[1:3], registrations, map[string]bool{"": true}, 1000, 1) // idle from here on
+	reaped := reaper.ReconcileLocalRunners(context.Background(), runners, registrations, map[string]bool{"": true}, 2000, 1)
 
 	if len(reaped) != 2 {
 		t.Fatalf("expected 2 reaped runners (r-unreg, r-idle-reap), got %d: %v", len(reaped), reaped)
@@ -234,4 +238,71 @@ func TestReapOrphanedEmulators(t *testing.T) {
 	rNilExec := NewReaper(nil, nil, Timeouts{})
 	rNilExec.exec = nil
 	_ = rNilExec.ReapOrphanedEmulators(ctx, noAndroidRunners)
+}
+
+// The busy timeout runs from when GitHub first called the runner busy, not from
+// its creation: a standby runner may be hours old when it gets its job.
+func TestReconcileLocalRunners_BusyTimeoutStartsWithTheJob(t *testing.T) {
+	d := &mockDriver{}
+	r := NewReaper(d, nil, Timeouts{IdleSeconds: 300, UnregisteredSeconds: 180, BusySeconds: 7200})
+	created := time.Unix(1000, 0).UTC().Format(time.RFC3339)
+	runners := []state.RunnerInfo{{ID: "s", Name: "runzero-s", TargetRepo: "o/r", CreatedAt: &created}}
+	start := 1000 + 3*3600.0
+	for i, step := range []struct {
+		reg    *Registration
+		listed bool
+		after  float64
+		reaped int
+	}{
+		{&Registration{Status: "online"}, true, 0, 0},
+		{&Registration{Status: "online", Busy: true}, true, 10, 0}, // picks up a job, 3 h old
+		{&Registration{Status: "online", Busy: true}, true, 7000, 0},
+		{nil, false, 7100, 0}, // a failed listing does not restart the clock
+		{&Registration{Status: "online", Busy: true}, true, 7210, 0},
+		{&Registration{Status: "online", Busy: true}, true, 7211, 1},
+	} {
+		regs := map[string]Registration{}
+		if step.reg != nil {
+			regs["runzero-s"] = *step.reg
+		}
+		reaped := r.ReconcileLocalRunners(context.Background(), runners, regs, map[string]bool{"o/r": step.listed}, start+step.after, 1)
+		if len(reaped) != step.reaped {
+			t.Fatalf("step %d: reaped %v, want %d", i, reaped, step.reaped)
+		}
+	}
+}
+
+// GitHub lists at most fullRunnerPage registrations: a runner missing from a
+// full page may just be on the next one.
+func TestReconcile_TruncatedListingIsNotConclusive(t *testing.T) {
+	created := time.Unix(1000, 0).UTC().Format(time.RFC3339)
+	runners := []state.RunnerInfo{{ID: "m", Name: "runzero-m", TargetRepo: "o/r", CreatedAt: &created}}
+	for n, want := range map[int]int{fullRunnerPage - 1: 1, fullRunnerPage: 0} {
+		page := make([]string, n)
+		for i := range page {
+			page[i] = fmt.Sprintf(`{"id":%d,"name":"other%d","status":"online"}`, i+1, i)
+		}
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = fmt.Fprintf(w, `{"runners":[%s]}`, strings.Join(page, ","))
+		}))
+		r := NewReaper(&mockDriver{}, github.NewClient("t", srv.URL, srv.Client()), Timeouts{})
+		r.SetExecutor(&mockCmdExecutor{})
+		if reaped := r.Reconcile(context.Background(), runners, 0); len(reaped) != want {
+			t.Errorf("%d registrations listed: reaped %v, want %d", n, reaped, want)
+		}
+		srv.Close()
+	}
+}
+
+// The standby exemption from idle reaping is not spent on a manually started runner.
+func TestReconcileLocalRunners_ManualRunnerIsNotStandby(t *testing.T) {
+	r := NewReaper(&mockDriver{}, nil, Timeouts{IdleSeconds: 300, UnregisteredSeconds: 180, BusySeconds: 7200})
+	manual, standby := driver.ManualRunnerName("o/r", "amd64", "m"), driver.StandbyRunnerName("o/r", "amd64", "s")
+	runners := []state.RunnerInfo{{ID: "m", Name: manual, TargetRepo: "o/r"}, {ID: "s", Name: standby, TargetRepo: "o/r"}}
+	regs := map[string]Registration{manual: {Status: "online"}, standby: {Status: "online"}}
+	listed := map[string]bool{"o/r": true}
+	r.ReconcileLocalRunners(context.Background(), runners, regs, listed, 1000, 1)
+	if got := r.ReconcileLocalRunners(context.Background(), runners, regs, listed, 1301, 1); len(got) != 1 || got[0] != "m" {
+		t.Fatalf("reaped %v, want the manual runner", got)
+	}
 }

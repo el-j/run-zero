@@ -84,10 +84,24 @@ func JobScopedRunnerName(repo, arch string, runID, jobID int64, entropy string) 
 	return runnerName(fmt.Sprintf("runzero-j%d-r%d-%s-", jobID, runID, nameArch(arch)), repo, entropy)
 }
 
+// Prefixes of the names of runners spawned without a job.
+const (
+	manualPrefix  = "runzero-manual-"
+	standbyPrefix = "runzero-standby-"
+)
+
 // ManualRunnerName builds a clear manually-started runner name.
 func ManualRunnerName(repo, arch, entropy string) string {
-	return runnerName(fmt.Sprintf("runzero-manual-%s-", nameArch(arch)), repo, entropy)
+	return runnerName(manualPrefix+nameArch(arch)+"-", repo, entropy)
 }
+
+// StandbyRunnerName builds the name of a runner spawned for the standby pool.
+func StandbyRunnerName(repo, arch, entropy string) string {
+	return runnerName(standbyPrefix+nameArch(arch)+"-", repo, entropy)
+}
+
+// IsManualRunner reports whether name is a ManualRunnerName.
+func IsManualRunner(name string) bool { return strings.HasPrefix(name, manualPrefix) }
 
 // runnerName joins prefix, the repo token (shortened to fit) and the entropy
 // suffix ("rand" when entropy is empty or unusable).
@@ -132,6 +146,8 @@ func ResolveRepoFromMachineName(name string, repos []string) string {
 	var build func(repo string) string
 	if tokens[0] == "manual" {
 		build = func(repo string) string { return ManualRunnerName(repo, tokens[1], entropy) }
+	} else if tokens[0] == "standby" {
+		build = func(repo string) string { return StandbyRunnerName(repo, tokens[1], entropy) }
 	} else if len(tokens) >= 5 && strings.HasPrefix(tokens[0], "j") && strings.HasPrefix(tokens[1], "r") {
 		jobID, errJ := strconv.ParseInt(tokens[0][1:], 10, 64)
 		runID, errR := strconv.ParseInt(tokens[1][1:], 10, 64)
