@@ -50,6 +50,8 @@ type Scaler struct {
 	historyFetcher     *github.HistoryFetcher
 	lastDiscovery      time.Time
 	lastBilling        time.Time
+	billingRetryAt     time.Time     // no billing request before this, after a failure
+	billingRetryDelay  time.Duration // the current backoff; 0 after a success
 	lastRateLimit      time.Time
 	standbyCursor      int
 	pacing             bool             // polling is currently slowed by a low API quota

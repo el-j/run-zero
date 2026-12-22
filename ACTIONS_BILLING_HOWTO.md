@@ -76,7 +76,8 @@ Check panel: `GitHub Actions Minutes`
 
 - `Live billing synced from GitHub API.` means permissions are correct.
 - `Waiting for billing sync...` that does not go away means billing could not be read: update the token's permissions and
-  restart.
+  restart. The log says why (`Could not read the Actions minutes`). RunZero retries after 1, 2, 4, ... minutes, at most
+  every `ACTIONS_BILLING_REFRESH_INTERVAL`.
 - Remaining minutes `unknown` although billing is synced: set `ACTIONS_INCLUDED_MINUTES`.
 
 `runzero mode status` shows the same minutes and where hosted-label jobs go now.

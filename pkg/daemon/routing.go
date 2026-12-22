@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/el-j/run-zero/pkg/github"
@@ -19,6 +20,8 @@ const (
 	// nearThresholdBillingInterval is the billing refresh interval while the
 	// remaining minutes are within twice the threshold.
 	nearThresholdBillingInterval = time.Minute
+	// billingRetryMin is the first pause after a failed billing request.
+	billingRetryMin = time.Minute
 
 	reasonGraceExpired      = "leave-grace-expired"
 	reasonVisibilityUnknown = "visibility-unknown"
@@ -152,16 +155,28 @@ func (s *Scaler) splitLeft(jobs []state.QueuedJob) (ours, left []state.QueuedJob
 	return ours, left
 }
 
-// refreshBilling re-reads the Actions minutes when they are due.
+// refreshBilling re-reads the Actions minutes when they are due. A failure is
+// logged and retried after a minute, then twice as long each time, up to
+// ACTIONS_BILLING_REFRESH_INTERVAL.
 func (s *Scaler) refreshBilling(ctx context.Context) {
-	if !s.lastBilling.IsZero() && s.since(s.lastBilling) < s.billingInterval() {
+	if s.conf().Owner == "" && s.conf().Org == "" {
+		return // no account to ask
+	}
+	if s.clock().Before(s.billingRetryAt) || !s.lastBilling.IsZero() && s.since(s.lastBilling) < s.billingInterval() {
 		return
 	}
 	billing, err := s.ghClient.GetActionsBillingWithAllowance(ctx, s.conf().Owner, s.conf().Org, s.conf().ActionsIncludedMinutes)
-	if err == nil {
-		s.lastBilling = s.clock()
-		s.state.SetActionsBilling(billing)
+	if err != nil {
+		maxDelay := time.Duration(s.conf().ActionsBillingRefreshInterval) * time.Second
+		s.billingRetryDelay = min(max(2*s.billingRetryDelay, billingRetryMin), maxDelay)
+		s.billingRetryAt = s.clock().Add(s.billingRetryDelay)
+		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ⚠️ Could not read the Actions minutes, next try in %s (see ACTIONS_BILLING_HOWTO.md): %s",
+			s.billingRetryDelay, strings.ReplaceAll(err.Error(), "\n", "; ")))
+		return
 	}
+	s.billingRetryDelay = 0
+	s.lastBilling = s.clock()
+	s.state.SetActionsBilling(billing)
 }
 
 // billingInterval is ACTIONS_BILLING_REFRESH_INTERVAL, shortened while the

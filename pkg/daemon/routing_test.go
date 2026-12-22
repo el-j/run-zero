@@ -423,3 +423,71 @@ func TestDiscoverAndSync_BillingUsesAllowanceAndSpeedsUpNearThreshold(t *testing
 		}
 	}
 }
+
+func TestFailedBillingRequestsBackOffAndAreLoggedOncePerAttempt(t *testing.T) {
+	const legacy, usage = "/users/me/settings/billing/actions", "/users/me/settings/billing/usage/summary"
+	cfg := routingCfg("auto")
+	cfg.Owner = "me"
+	cfg.ActionsIncludedMinutes = 1000
+	cfg.ActionsBillingRefreshInterval = 300
+	r := newRoutingRig(t, cfg, `[]`, -1)
+	r.gh.codes[legacy], r.gh.codes[usage] = 404, 404
+	start := r.now
+	logged := func() (n int) {
+		for _, l := range r.st.GetLogs() {
+			if strings.Contains(l.Message, "Could not read the Actions minutes") {
+				n++
+				if strings.Contains(l.Message, "\n") {
+					t.Errorf("a log entry must be one line: %q", l.Message)
+				}
+			}
+		}
+		return n
+	}
+	at := func(seconds, attempts int) {
+		t.Helper()
+		r.now = start.Add(time.Duration(seconds) * time.Second)
+		r.refreshBilling(context.Background())
+		if hits := r.gh.hit("GET " + legacy); hits != attempts || logged() != attempts {
+			t.Errorf("after %d s: %d attempts, %d logged, want %d", seconds, hits, logged(), attempts)
+		}
+	}
+	at(0, 1)
+	at(10, 1)
+	at(59, 1)
+	at(60, 2) // 1 minute later, then 2, 4 and at most the refresh interval
+	at(179, 2)
+	at(180, 3)
+	at(419, 3)
+	at(420, 4)
+	at(719, 4)
+	at(720, 5)
+	at(1019, 5)
+
+	// Reading them again ends the backoff: the next failure starts at a minute.
+	r.gh.codes[legacy] = 0
+	r.gh.routes[legacy] = `{"total_minutes_used":100}`
+	r.now = start.Add(1020 * time.Second)
+	r.refreshBilling(context.Background())
+	if b := r.st.GetSnapshot().ActionsBilling; b == nil || b.MinutesRemaining != 900 || logged() != 5 {
+		t.Fatalf("billing must be read again: %+v, %d logged", b, logged())
+	}
+	r.gh.codes[legacy] = 404
+	r.now = start.Add(1320 * time.Second)
+	r.refreshBilling(context.Background())
+	r.now = r.now.Add(time.Minute)
+	r.refreshBilling(context.Background())
+	if logged() != 7 {
+		t.Errorf("the backoff must restart at a minute, %d logged", logged())
+	}
+}
+
+// With REPOS alone there is no account to ask, which is not a failure to log.
+func TestBillingWithoutAnAccountIsNotLogged(t *testing.T) {
+	r := newRoutingRig(t, routingCfg("auto"), `[]`, -1)
+	before := len(r.st.GetLogs())
+	r.refreshBilling(context.Background())
+	if logs := r.st.GetLogs(); len(logs) != before {
+		t.Errorf("unexpected log: %+v", logs[before:])
+	}
+}
