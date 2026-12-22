@@ -28,6 +28,8 @@ func removeCategory(hostCacheDir, category string) error {
 }
 
 // Purge removes cached files based on category, repo scope, or entire host cache directory.
+// A category that cannot be deleted does not keep the others from being purged; the
+// error names everything that is left.
 func Purge(hostCacheDir string, category, repo string, all bool) error {
 	defer InvalidateStatsCache()
 	if strings.TrimSpace(hostCacheDir) == "" {
@@ -39,10 +41,11 @@ func Purge(hostCacheDir string, category, repo string, all bool) error {
 		if err != nil {
 			return err
 		}
+		var errs []error
 		for _, e := range entries {
-			_ = removeCategory(hostCacheDir, e.Name())
+			errs = append(errs, removeCategory(hostCacheDir, e.Name()))
 		}
-		return nil
+		return errors.Join(errs...)
 	}
 
 	if category != "" {

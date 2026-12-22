@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 
@@ -37,16 +38,25 @@ func handleCachePurge(cfg *config.Config, st *state.State) http.HandlerFunc {
 		}
 
 		var payload CachePurgePayload
-		if r.Body != nil {
-			_ = json.NewDecoder(r.Body).Decode(&payload)
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			writeError(w, http.StatusBadRequest, "Invalid JSON payload")
+			return
+		}
+
+		label := cmp.Or(payload.Category, payload.Repo)
+		if payload.All {
+			label = "all"
+		}
+		if label == "" {
+			writeError(w, http.StatusBadRequest, "Set category, repo or all")
+			return
 		}
 
 		dir := cfg.Snapshot().HostCacheDir
-		_ = cache.Purge(dir, payload.Category, payload.Repo, payload.All)
-
-		label := payload.Category
-		if payload.All || label == "" {
-			label = "all"
+		if err := cache.Purge(dir, payload.Category, payload.Repo, payload.All); err != nil {
+			st.AppendLog("[Go Engine] ⚠️ Cache purge failed: " + label + ": " + err.Error())
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
 		}
 
 		st.AppendLog("[Go Engine] 🧹 Purged cache: " + label)

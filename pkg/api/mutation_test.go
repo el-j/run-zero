@@ -57,6 +57,58 @@ func TestHandleCachePurge_PurgesTheRequestedCategoryOfTheConfiguredDir(t *testin
 	}
 }
 
+func TestHandleCachePurge_ReportsFailures(t *testing.T) {
+	for name, tc := range map[string]struct {
+		dir, body string
+		status    int
+		message   string
+	}{
+		"category cannot be deleted": {t.TempDir(), `{"category":"a\u0000b"}`, http.StatusInternalServerError, "invalid argument"},
+		"cache directory is missing": {filepath.Join(t.TempDir(), "gone"), `{"all":true}`, http.StatusInternalServerError, "gone"},
+		"malformed body":             {t.TempDir(), `{"all":`, http.StatusBadRequest, "Invalid JSON"},
+		"no scope":                   {t.TempDir(), `{}`, http.StatusBadRequest, "category, repo or all"},
+		"no body":                    {t.TempDir(), ``, http.StatusBadRequest, "Invalid JSON"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := state.NewState(1, "t", nil)
+			rec := serve(handleCachePurge(&config.Config{HostCacheDir: tc.dir}, st), http.MethodPost, tc.body)
+
+			var body struct {
+				OK    bool   `json:"ok"`
+				Error string `json:"error"`
+			}
+			_ = json.Unmarshal(rec.Body.Bytes(), &body)
+			if rec.Code != tc.status || body.OK || !strings.Contains(body.Error, tc.message) {
+				t.Errorf("got %d %s", rec.Code, rec.Body)
+			}
+			for _, l := range st.GetLogs() {
+				if strings.Contains(l.Message, "Purged cache") {
+					t.Errorf("a failed purge must not be logged as done: %q", l.Message)
+				}
+			}
+			if tc.status == http.StatusInternalServerError && !strings.Contains(lastLog(st), tc.message) {
+				t.Errorf("the failure must be logged, last log is %q", lastLog(st))
+			}
+		})
+	}
+}
+
+func TestHandleCachePurge_NamesThePurgedRepo(t *testing.T) {
+	st := state.NewState(1, "t", nil)
+	rec := serve(handleCachePurge(&config.Config{HostCacheDir: t.TempDir()}, st), http.MethodPost, `{"repo":"o/r"}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"cleared":["o/r"]`) || !strings.HasSuffix(lastLog(st), "Purged cache: o/r") {
+		t.Errorf("got %d %s, log %q", rec.Code, rec.Body, lastLog(st))
+	}
+}
+
+func lastLog(st *state.State) string {
+	logs := st.GetLogs()
+	if len(logs) == 0 {
+		return ""
+	}
+	return logs[len(logs)-1].Message
+}
+
 func TestHandleSettings_ReportsWhetherATokenIsConfigured(t *testing.T) {
 	for token, want := range map[string]bool{"tok": true, "": false} {
 		var body map[string]any

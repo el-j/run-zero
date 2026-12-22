@@ -1,8 +1,10 @@
 package cache
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -45,5 +47,40 @@ func TestPurgeGaps(t *testing.T) {
 	dir := t.TempDir()
 	if err := Purge(dir, "", "", false); err != nil {
 		t.Error(err)
+	}
+}
+
+// lockedDir makes dir's entries undeletable for the rest of the test.
+func lockedDir(t *testing.T, dir string) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "file"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+}
+
+func TestPurgeAllReportsWhatItCouldNotDelete(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []string{"aaa", "npm", "zzz"} {
+		if err := os.Mkdir(filepath.Join(dir, c), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lockedDir(t, filepath.Join(dir, "npm"))
+
+	err := Purge(dir, "", "", true)
+	if !errors.Is(err, os.ErrPermission) || !strings.Contains(err.Error(), "npm") {
+		t.Errorf("got %v, want a permission error naming npm", err)
+	}
+	for _, c := range []string{"aaa", "zzz"} {
+		if _, err := os.Stat(filepath.Join(dir, c)); !os.IsNotExist(err) {
+			t.Errorf("%s must be deleted although npm could not be", c)
+		}
 	}
 }
