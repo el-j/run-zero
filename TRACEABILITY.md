@@ -32,8 +32,8 @@ Claimed in: **R** = `README.md`, **W** = website (`website/src`), **E** = `E2E_T
 | F-13 | Persistent per-runner package caches (`CACHE_ENABLED`, `HOST_CACHE_DIR`) | R, W | `pkg/cache/manager.go` | `pkg/cache/cache_test.go` | ✅ |
 | F-14 | Cache size stats and purge from the dashboard | W | `pkg/cache/stats.go`, `pkg/cache/purge.go`, `pkg/api/handlers_cache.go` | `pkg/cache/cache_test.go`, `pkg/api/cache_test.go` | ✅ |
 | F-15 | Local proxy registries (apt-cacher-ng, Verdaccio, Athens, Docker mirror, devpi, kellnr) | R, W | `docker-compose.yml`, `docker/start.sh` | — (manual `make cache-smoke`) | ⚠️ no automated test |
-| F-16 | Reaping of idle, unregistered and stale-busy runners (`RUNNER_BUSY_TIMEOUT_SECONDS`) | R, W | `pkg/reaper/reaper.go`, `pkg/reaper/classify.go`, `pkg/daemon/init.go` | `pkg/reaper/reaper_test.go`, `pkg/reaper/cov_classify_test.go`, `pkg/daemon/scale_cycle_test.go` | ✅ |
-| F-17 | Zombie healing: cancel jobs orphaned on runners GitHub reports offline but busy, then delete the registration | R, W | `pkg/reaper/reaper.go` | `pkg/reaper/zombie_test.go` | ✅ |
+| F-16 | Reaping of idle, unregistered and stale-busy runners (`IDLE_TTL`, `RUNNER_BUSY_TIMEOUT_SECONDS`) | R, W | `pkg/reaper/reaper.go`, `pkg/reaper/classify.go`, `pkg/daemon/init.go` | `pkg/reaper/reaper_test.go`, `pkg/reaper/cov_classify_test.go`, `pkg/daemon/scale_cycle_test.go` | ✅ |
+| F-17 | Zombie healing: cancel jobs orphaned on runners GitHub reports offline but busy, then delete the registration; cancel and re-run runs whose runner is gone, and flag their jobs as stale | R, W | `pkg/reaper/reaper.go`, `pkg/reaper/stale.go` | `pkg/reaper/zombie_test.go`, `pkg/reaper/stale_test.go`, `pkg/daemon/enforcement_test.go` | ✅ |
 | F-18 | Warm standby pool (`MIN_RUNNERS`) | R | `pkg/daemon/standby.go`, `pkg/daemon/scale_cycle.go` | `pkg/daemon/standby_test.go` | ✅ |
 | F-19 | Adaptive GitHub API rate limiting: ETag caching, quota refresh every `RATE_LIMIT_REFRESH_INTERVAL`, polling slowed 2×/4×/8× as the quota drops below 50/20/10%, hard stop when exhausted | R, W | `pkg/github/client.go`, `pkg/daemon/autoscaler.go`, `pkg/daemon/pacing.go` | `pkg/github/client_etag_test.go`, `pkg/github/client_test.go`, `pkg/daemon/pacing_test.go` | ✅ |
 | F-20 | Real-time dashboard over server-sent events | R, W | `pkg/api/handlers_stream.go`, `pkg/state/events.go`, `web/src/stream.ts` | `pkg/state/broker_test.go`, `web/src/stream.test.ts` | ✅ |
@@ -42,13 +42,14 @@ Claimed in: **R** = `README.md`, **W** = website (`website/src`), **E** = `E2E_T
 | F-23 | Stop and prune runners from the dashboard; retained runner logs | R, E | `pkg/api/handlers_runner_actions.go`, `pkg/driver/prune.go` | `pkg/api/handlers_runner_actions_test.go`, `pkg/api/runner_log_test.go`, `website/e2e/dashboard.spec.js` | ✅ |
 | F-24 | Open a terminal into a runner | W | `pkg/bridge/handlers.go`, `web/src/terminal.ts` | `pkg/bridge/coverage_test.go` | ⚠️ no dashboard test for `web/src/terminal.ts` |
 | F-25 | Repo priority and pause | R | `pkg/github/priority.go`, `pkg/github/priority_store.go` | `pkg/github/priority_test.go` | ✅ |
-| F-26 | Live settings edited from the dashboard, persisted to `.env` | W | `pkg/api/handlers_settings.go`, `pkg/settings/manager.go` | `pkg/api/settings_test.go`, `pkg/settings/settings_test.go`, `web/src/settings.test.ts` | ✅ |
+| F-26 | Live settings edited from the dashboard, persisted to `.env` | W | `pkg/api/handlers_settings.go`, `pkg/settings/dotenv.go` | `pkg/api/settings_test.go`, `pkg/settings/settings_test.go`, `web/src/settings.test.ts` | ✅ |
 | F-27 | GitHub Actions minutes panel | R | `pkg/github/registration.go` | `pkg/github/registration_test.go` | ✅ |
 | F-28 | GitLab runners and jobs, multi-instance providers (`PROVIDERS_CONFIG`) | R | `pkg/gitlab/runners.go`, `pkg/gitlab/jobs.go`, `pkg/provider/manager.go`, `pkg/provider/config.go` | `pkg/gitlab/runners_test.go`, `pkg/gitlab/jobs_test.go`, `pkg/provider/manager_test.go` | ✅ |
 | F-29 | `runzero doctor` host diagnostics | R | `pkg/doctor/checks.go`, `cmd/runzero/doctor_cmd.go` | `pkg/doctor/checks_test.go` | ✅ |
 | F-30 | Control-plane API matches the TypeSpec contract | R | `spec/main.tsp`, `pkg/api/server.go` | `pkg/api/spec_drift_test.go` | ✅ |
 | F-31 | Mutation tested: each Go package catches ≥ 97% of injected bugs (weekly CI) | W | `mk/go.mk`, `.github/workflows/mutation.yml` | `MUTATION_TESTING.md` | ✅ (dashboard: coverage-gated, no mutation testing yet) |
 | F-32 | `runzero parity`: self-check of scheduling decisions against baseline scenarios | R | `pkg/parity/runner.go`, `pkg/parity/fixtures.go`, `cmd/runzero/parity_cmd.go` | `pkg/parity/parity_test.go`, `cmd/runzero/main_test.go` | ✅ |
+| F-33 | Runner mode: jobs asking for a GitHub-hosted label run on GitHub or run-zero by remaining minutes (`RUNNER_MODE`, `MINUTES_THRESHOLD`, `MINUTES_ON_UNKNOWN`, `MINUTES_MARGIN_PERCENT`, `LEAVE_GRACE`) | R, W | `pkg/routing/routing.go`, `pkg/daemon/routing.go`, `pkg/daemon/coverage.go`, `cmd/runzero/mode_cmd.go`, `web/src/routing.ts` | `pkg/routing/routing_test.go`, `pkg/daemon/routing_test.go`, `pkg/daemon/enforcement_test.go`, `cmd/runzero/mode_cmd_test.go`, `web/src/routing.test.ts` | ⚠️ hosted-label claim unverified on GitHub (see the label-claim runbook) |
 
 ## Unlinked
 

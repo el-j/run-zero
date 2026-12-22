@@ -127,7 +127,7 @@ func TestServer_EdgeCases(t *testing.T) {
 		t.Error("expected start error with invalid IP")
 	}
 
-	handler := handleSSEStream(st, 0)
+	handler := handleSSEStream(&config.Config{}, st, 0)
 	req := httptest.NewRequest("GET", "/api/stream", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(&nonFlusherWriter{rec}, req)

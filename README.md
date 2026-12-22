@@ -400,7 +400,7 @@ build, and `bash -n` + shellcheck on every maintained shell script.
 | `make fmt` / `make fmt-check` | Format / verify formatting (Go + website) |
 | `make e2e` | Playwright end-to-end tests for website + dashboard lifecycle/retry/cleanup flows |
 | `runzero doctor` | Check the host: Docker, OrbStack, GitHub token, cache directory and proxies |
-| `runzero mode [status\|auto\|zero\|github]` | Show or set the runner mode (preview: saved but not yet enforced by the scaler); flags `--threshold N`, `--on-unknown take\|leave`, `--included-minutes N`, `--api URL` |
+| `runzero mode [status\|auto\|zero\|github]` | Show or set the runner mode, applied to queued jobs on the next poll; flags `--threshold N`, `--on-unknown take\|leave`, `--included-minutes N`, `--api URL` |
 | `runzero parity` | Check the autoscaler's scheduling decisions (backend, arch, sizing) against baseline scenarios |
 
 See [`E2E_TESTING.md`](E2E_TESTING.md) for what is automated in CI versus what requires a human
@@ -448,7 +448,7 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `RUNNER_ARCH` | Runner architectures to spawn (`arm64`, `amd64`, or `both`) | `both` |
 | `PROXIES_ENABLED` | Enable apt-cacher, Verdaccio & Athens proxy registries for runners | `true` |
 | `CACHE_ENABLED` | Enable persistent package/tool caching across runners | `true` |
-| `MIN_RUNNERS` | Warm standby pool: idle runners kept ready after queued jobs are served (org scope in ORG mode, else round-robin across tracked repos by priority; capped by `MAX_RUNNERS`; exempt from idle reaping) | `0` |
+| `MIN_RUNNERS` | Warm standby pool: idle runners kept ready after queued jobs are served (org scope in ORG mode, else round-robin across tracked repos by priority; capped by `MAX_RUNNERS`; exempt from idle reaping, but an idle one gives way to a waiting job it cannot serve) | `0` |
 | `MAX_RUNNERS` | Maximum concurrent runner instances | `4` |
 | `MAX_RUNNERS_MACOS` | Maximum concurrent macOS VM runners (hard-capped at 2 per Apple Virtualization framework limit) | `2` |
 | `MAX_RUNNERS_WINDOWS` | Maximum concurrent Windows VM runners | `2` |
@@ -456,13 +456,13 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `DISCOVERY_INTERVAL` | Auto-discovery refresh interval in seconds | `900` |
 | `RATE_LIMIT_REFRESH_INTERVAL` | How often (seconds) to re-read the GitHub API quota from `/rate_limit`, which costs no quota; every API response also updates it | `60` |
 | `ACTIONS_BILLING_REFRESH_INTERVAL` | Actions minutes refresh interval in seconds | `300` |
-| `RUNNER_MODE` | Routing of jobs asking for a GitHub-hosted label: `auto` (take them when remaining Actions minutes are low), `zero` (always run-zero), `github` (always leave to GitHub) (preview: saved but not yet enforced by the scaler) | `auto` |
-| `MINUTES_THRESHOLD` | In `auto` mode, take hosted-label jobs once remaining Actions minutes are at or below this value (>= 0) (preview: saved but not yet enforced by the scaler) | `50` |
-| `MINUTES_ON_UNKNOWN` | In `auto` mode, what to do when remaining minutes cannot be determined: `take` or `leave` (preview: saved but not yet enforced by the scaler) | `take` |
-| `MINUTES_MARGIN_PERCENT` | Hysteresis margin (0-100, percent of included minutes) before switching back to GitHub (reserved — takes effect with the scaler integration) | `10` |
-| `LEAVE_GRACE` | Seconds a job left to GitHub is given before run-zero reconsiders (min 10) (reserved — takes effect with the scaler integration) | `90` |
-| `IDLE_TTL` | Seconds an idle runner lives before being reaped (min 30) (reserved — takes effect with the scaler integration) | `300` |
-| `ACTIONS_INCLUDED_MINUTES` | Plan allowance override used when the billing API cannot report it (`0` = unset) (preview: saved but not yet enforced by the scaler); the override itself is reserved — takes effect with the scaler integration | `0` |
+| `RUNNER_MODE` | Routing of jobs asking for a GitHub-hosted label: `auto` (take them when remaining Actions minutes are low), `zero` (always run-zero), `github` (always leave to GitHub). Public repos are left to GitHub except in `zero`. Changes apply to jobs already queued; a busy runner is never stopped. GitHub handing `ubuntu-latest` jobs to a self-hosted runner that carries the label is unverified until the [label-claim runbook](docs/superpowers/spikes/2026-12-09-label-claim-runbook.md) is run | `auto` |
+| `MINUTES_THRESHOLD` | In `auto` mode, take hosted-label jobs once remaining Actions minutes are at or below this value (>= 0). Within `MINUTES_MARGIN_PERCENT` above it, the `MIN_RUNNERS` standby pool already registers with `ubuntu-latest`, so a runner is online when the minutes run out | `50` |
+| `MINUTES_ON_UNKNOWN` | In `auto` mode, what to do when remaining minutes cannot be determined: `take` or `leave` (a left job is still taken after `LEAVE_GRACE`) | `take` |
+| `MINUTES_MARGIN_PERCENT` | Hysteresis margin (0-100, percent of included minutes) above `MINUTES_THRESHOLD` that remaining minutes must exceed before jobs go back to GitHub; `0` means the default | `10` |
+| `LEAVE_GRACE` | `auto` mode: seconds a private repo's job left to GitHub may stay queued before run-zero takes it (min 10). Does not apply in `github` mode, where jobs are never taken however long they wait | `90` |
+| `IDLE_TTL` | Seconds a runner may be online on GitHub without a job before it is removed, e.g. when GitHub ran its job elsewhere (min 30). Busy runners and up to `MIN_RUNNERS` standby runners are exempt | `300` |
+| `ACTIONS_INCLUDED_MINUTES` | Plan allowance override used when the billing API cannot report it (`0` = unset). Without it, an account whose billing reports 0 included minutes counts as unknown (see `MINUTES_ON_UNKNOWN`) | `0` |
 | `GITLAB_URL` | Base URL for GitLab API (supports self-hosted instances like `https://git.eckelmann.de`) | `https://gitlab.com` |
 | `GITLAB_TOKEN` | GitLab Personal / Group Access Token with `api` scope | *None* |
 | `GITLAB_GROUP` | GitLab group to discover and monitor runners and queued jobs | *None* |

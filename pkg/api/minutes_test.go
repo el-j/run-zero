@@ -74,8 +74,8 @@ func TestStatusRoutingBlock(t *testing.T) {
 		return r
 	}
 	r := get()
-	if r["active"] != false {
-		t.Errorf("routing must report active=false until the scaler consults it: %v", r)
+	if r["active"] != true {
+		t.Errorf("the scaler enforces the mode, so active must be true: %v", r)
 	}
 	if r["mode"] != "auto" || r["billing_ok"] != false || r["effective"] != "run-zero" || r["on_unknown"] != "take" {
 		t.Errorf("unknown billing + take: %v", r)
@@ -92,6 +92,16 @@ func TestStatusRoutingBlock(t *testing.T) {
 	st.SetActionsBilling(&state.ActionsBilling{MinutesKnown: true, MinutesRemaining: 400, AsOf: time.Now()})
 	if r = get(); r["effective"] != "github" {
 		t.Errorf("ok minutes: %v", r)
+	}
+	// Inside the hysteresis margin the last decision stands, as in the scaler.
+	st.SetActionsBilling(&state.ActionsBilling{IncludedMinutes: 1000, MinutesKnown: true, MinutesRemaining: 100, AsOf: time.Now()})
+	cfg.MinutesMarginPercent = 10
+	if r = get(); r["effective"] != "github" {
+		t.Errorf("inside the margin, coming from above: %v", r)
+	}
+	st.SetRoutedToZero(true)
+	if r = get(); r["effective"] != "run-zero" {
+		t.Errorf("inside the margin, coming from below: %v", r)
 	}
 	cfg.RunnerMode = "zero"
 	if r = get(); r["effective"] != "run-zero" {

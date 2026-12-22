@@ -414,7 +414,7 @@ body {
   min-width: 220px;
 }
 
-/* The routing chip text can be long ("auto · minutes unknown · GitHub · billing error"):
+/* The routing chip text can be long ("run-zero · billing error · minutes unknown · auto"):
    let its box shrink and truncate with an ellipsis (the full text is in the title). */
 .header-routing-box {
   max-width: 260px;
@@ -3651,7 +3651,7 @@ body {
   min-width: 0;
 }
 #runner-mode-help,
-#runner-mode-enforcement-note,
+#runner-mode-note,
 #minutes-threshold-note {
   overflow-wrap: anywhere;
 }

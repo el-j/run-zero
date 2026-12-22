@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseMinutes, routeReasonBadge, routingChanges, routingChip } from "./routing";
+import { parseMinutes, routeReasonBadge, routingChanges, routingChip, staleBadge } from "./routing";
 
 describe("parseMinutes", () => {
   it.each([
@@ -51,5 +51,40 @@ describe("routingChip and routeReasonBadge", () => {
     expect(routingChip(undefined)).toBeNull();
     expect(routeReasonBadge(undefined)).toBe("");
     expect(routeReasonBadge("<b>")).toContain("&lt;b&gt;");
+  });
+});
+
+describe("routingChip", () => {
+  const base = { mode: "auto", threshold: 50, on_unknown: "take", billing_ok: true, active: true, minutes_known: true, minutes_remaining: 412, effective: "github" } as const;
+
+  it("leads with where jobs go, then the minutes", () => {
+    expect(routingChip(base)).toEqual({ text: "GitHub · 412 min left · auto", warn: false, title: "GitHub · 412 min left · auto" });
+    expect(routingChip({ ...base, minutes_remaining: 38, effective: "run-zero" })!.text).toBe("run-zero · 38 min left · auto");
+  });
+
+  it("shows the forced modes without a number", () => {
+    expect(routingChip({ ...base, mode: "zero", effective: "run-zero" })!.text).toBe("run-zero · zero");
+    expect(routingChip({ ...base, mode: "github", minutes_known: false })).toMatchObject({ text: "GitHub · github", warn: false });
+  });
+
+  it("never shows a number when minutes are unknown, and warns", () => {
+    expect(routingChip({ ...base, minutes_remaining: 0, minutes_known: false, effective: "run-zero" })).toMatchObject({ text: "run-zero · minutes unknown · auto", warn: true });
+  });
+
+  it("warns when billing could not be read, in every mode", () => {
+    expect(routingChip({ ...base, billing_ok: false, minutes_known: false })).toEqual({
+      text: "GitHub · billing error · minutes unknown · auto",
+      warn: true,
+      title: "GitHub · billing error · minutes unknown · auto (GitHub billing could not be read)",
+    });
+    expect(routingChip({ ...base, mode: "zero", billing_ok: false, effective: "run-zero" })!.warn).toBe(true);
+  });
+});
+
+describe("staleBadge", () => {
+  it("is empty for a live job and escapes the reason", () => {
+    expect(staleBadge(undefined)).toBe("");
+    expect(staleBadge("runner <gone>")).toContain("runner &lt;gone&gt;");
+    expect(staleBadge("x")).toContain("STALE");
   });
 });

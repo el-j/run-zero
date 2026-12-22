@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sync"
 
 	"github.com/el-j/run-zero/pkg/config"
 	"github.com/el-j/run-zero/pkg/settings"
@@ -41,6 +42,7 @@ type SettingsPayload struct {
 }
 
 func handleSettings(cfg *config.Config, st *state.State) http.HandlerFunc {
+	var mu sync.Mutex // one update at a time: they share a file and the config
 	return func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:
@@ -77,11 +79,14 @@ func handleSettings(cfg *config.Config, st *state.State) http.HandlerFunc {
 				writeError(w, http.StatusBadRequest, "Invalid JSON payload")
 				return
 			}
+			mu.Lock()
+			defer mu.Unlock()
 			envUp, err := prepareSettingsUpdate(cfg, &p)
 			if err != nil {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
 			}
+			// Persist first: a failed write leaves the running configuration as it was.
 			// Saved in the persistent state dir (not ./.env, which in the container
 			// is thrown away on restart); loaded over the environment at startup.
 			if err := settings.UpdateDotEnv(config.SettingsOverridesPath(), envUp); err != nil {

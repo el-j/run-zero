@@ -91,6 +91,14 @@ describe("renderRunners", () => {
     expect(dom.runnersTableEmpty!.classList.contains("hidden")).toBe(true);
   });
 
+  it("shows a runner that is online without a job as idle, whatever its container status", () => {
+    state.currentViewMode = "table";
+    renderRunners([runner({ id: "i", name: "waiting", status: "Up 3 minutes", idle: true })]);
+    expect(document.body.innerHTML).toContain("IDLE</b>");
+    expect(document.body.innerHTML).toContain(">IDLE</span>");
+    expect(document.body.innerHTML).not.toContain("UP 3 MINUTES");
+  });
+
   it("shows the empty states with no runners", () => {
     renderRunners([]);
     expect(dom.runnersEmptyState!.classList.contains("hidden")).toBe(false);

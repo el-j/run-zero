@@ -567,7 +567,7 @@ func runSSE(st *state.State, w http.ResponseWriter, hb time.Duration, ctx contex
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		handleSSEStream(st, hb).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stream", nil).WithContext(ctx))
+		handleSSEStream(&config.Config{}, st, hb).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/stream", nil).WithContext(ctx))
 	}()
 	return done
 }

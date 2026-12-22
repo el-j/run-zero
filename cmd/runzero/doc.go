@@ -7,7 +7,9 @@
 //	mode          show or change the runner routing mode via the daemon API
 //	              (runzero mode [status|auto|zero|github] [--threshold N]
 //	              [--on-unknown take|leave] [--included-minutes N])
-//	              (preview: saved but not yet enforced by the scaler)
+//	              (that GitHub hands ubuntu-latest jobs to a self-hosted runner
+//	              carrying that label is unverified until the label-claim
+//	              runbook in docs/superpowers/spikes is run)
 //	parity        check the autoscaler's scheduling decisions against the
 //	              baseline scenarios and exit 1 on any drift
 package main

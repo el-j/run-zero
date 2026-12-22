@@ -173,14 +173,14 @@ describe("renderState", () => {
       effective: "github",
     };
     renderState(snap({ routing }));
-    expect(dom.statRouting!.textContent!.trim()).toBe("auto · 412 min left · GitHub");
+    expect(dom.statRouting!.textContent!.trim()).toBe("GitHub · 412 min left · auto");
     expect(dom.statRouting!.hidden).toBe(false);
     expect(dom.statRouting!.classList.contains("badge-warn")).toBe(false);
-    // SSE snapshots carry no routing block: the last known chip stays.
+    // A snapshot without a routing block keeps the last known chip.
     renderState(snap({}));
-    expect(dom.statRouting!.textContent!.trim()).toBe("auto · 412 min left · GitHub");
+    expect(dom.statRouting!.textContent!.trim()).toBe("GitHub · 412 min left · auto");
     renderState(snap({ routing: { ...routing, minutes_known: false, effective: "run-zero" } }));
-    expect(dom.statRouting!.textContent!.trim()).toBe("auto · minutes unknown · run-zero");
+    expect(dom.statRouting!.textContent!.trim()).toBe("run-zero · minutes unknown · auto");
     expect(dom.statRouting!.classList.contains("badge-warn")).toBe(true);
   });
 
@@ -193,15 +193,15 @@ describe("renderState", () => {
     const box = dom.statRouting!.closest<HTMLElement>(".header-routing-box")!;
     renderState(snap({}));
     expect(box.hidden).toBe(true);
-    renderState(snap({ routing: { mode: "zero", threshold: 1, on_unknown: "take", minutes_remaining: 0, minutes_known: false, billing_ok: true, active: false, effective: "run-zero" } }));
+    renderState(snap({ routing: { mode: "zero", threshold: 1, on_unknown: "take", minutes_remaining: 0, minutes_known: false, billing_ok: true, active: true, effective: "run-zero" } }));
     expect(box.hidden).toBe(false);
-    expect(dom.statRouting!.textContent!.trim()).toBe("zero · saved, not enforced yet");
+    expect(dom.statRouting!.textContent!.trim()).toBe("run-zero · zero");
   });
 
   it("renders the routing chip when the ROUTING box wrapper is missing", () => {
     document.body.append(dom.statRouting!);
-    renderState(snap({ routing: { mode: "zero", threshold: 1, on_unknown: "take", minutes_remaining: 0, minutes_known: false, billing_ok: true, active: false, effective: "run-zero" } }));
-    expect(dom.statRouting!.textContent!.trim()).toBe("zero · saved, not enforced yet");
+    renderState(snap({ routing: { mode: "zero", threshold: 1, on_unknown: "take", minutes_remaining: 0, minutes_known: false, billing_ok: true, active: true, effective: "run-zero" } }));
+    expect(dom.statRouting!.textContent!.trim()).toBe("run-zero · zero");
     expect(dom.statRouting!.hidden).toBe(false);
   });
 

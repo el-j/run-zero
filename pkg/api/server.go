@@ -100,7 +100,7 @@ func NewServerWithDeps(
 	mux.HandleFunc("/api/actions/prune", handlePrune(st, runnerDriver))
 
 	// Real-time SSE
-	sseHandler := handleSSEStream(st, heartbeatInterval)
+	sseHandler := handleSSEStream(cfg, st, heartbeatInterval)
 	mux.HandleFunc("/api/events", sseHandler)
 	mux.HandleFunc("/api/stream", sseHandler)
 

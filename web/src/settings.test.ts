@@ -185,20 +185,14 @@ describe("runner mode and minutes in the dialog", () => {
     expect(dom.runnerModeHelp!.textContent).toContain("minutes remain");
   });
 
-  it("shows the not-enforced line unless the daemon reports active routing", async () => {
+  it("says the hosted-label claim is unverified while run-zero may claim it", async () => {
     stubFetch(() => jsonResponse(routed));
-    state.latestRouting = null;
     await openSettingsModal();
-    const note = dom.runnerModeNote!;
-    expect(note.hidden).toBe(false);
-    expect(note.textContent).toBe("Saved, but takes effect only once the scaler integration ships.");
-    state.latestRouting = { active: false } as unknown as NonNullable<typeof state.latestRouting>;
-    await openSettingsModal();
-    expect(note.hidden).toBe(false);
-    state.latestRouting = { active: true } as unknown as NonNullable<typeof state.latestRouting>;
-    await openSettingsModal();
-    expect(note.hidden).toBe(true);
-    state.latestRouting = null;
+    expect(dom.runnerModeNote!.textContent).toContain("Not verified yet");
+    expect(dom.runnerModeNote!.hidden).toBe(false);
+    pickMode("github");
+    expect(dom.runnerModeNote!.hidden).toBe(true);
+    expect(dom.runnerModeHelp!.textContent).toContain("LEAVE_GRACE does not apply");
   });
 
   it("tolerates a dialog without the explanation line", async () => {
@@ -368,7 +362,7 @@ describe("settings dialog accessibility", () => {
     expect(group).not.toBeNull();
     const name = group.getAttribute("aria-labelledby");
     expect(name ? document.getElementById(name)?.textContent?.trim() : group.getAttribute("aria-label")).toBeTruthy();
-    expect(group.getAttribute("aria-describedby")).toBe("runner-mode-help");
+    expect(group.getAttribute("aria-describedby")).toBe("runner-mode-help runner-mode-note");
     expect(document.getElementById("runner-mode-help")).not.toBeNull();
   });
 
@@ -420,8 +414,8 @@ describe("settings dialog without optional markup", () => {
     expect(dom.settingsModal!.open).toBe(true);
   });
 
-  it("tolerates a missing not-enforced note", async () => {
-    await openWithout("runner-mode-enforcement-note");
+  it("tolerates a missing label-claim note", async () => {
+    await openWithout("runner-mode-note");
     expect(dom.runnerModeNote).toBeNull();
     expect(dom.settingsModal!.open).toBe(true);
   });
