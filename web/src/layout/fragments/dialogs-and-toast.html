@@ -112,7 +112,8 @@
             id="input-runner-cpus"
             name="runner_cpus"
             class="form-input font-mono"
-            min="1"
+            title="0 = an equal share of the host's CPUs"
+            min="0"
             max="16"
           />
         </div>
@@ -123,7 +124,8 @@
             id="input-runner-memory"
             name="runner_memory"
             class="form-input font-mono"
-            placeholder="4G"
+            title="Empty = an equal share of the host's memory"
+            placeholder="auto"
           />
         </div>
 

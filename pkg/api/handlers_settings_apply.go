@@ -47,10 +47,8 @@ func applySettingsFields(u map[string]string, cfg *config.Config, p *SettingsPay
 	applyInt(u, "MAX_RUNNERS_MACOS", &cfg.MaxRunnersMacOS, p.MaxRunnersMacOS)
 	applyInt(u, "MAX_RUNNERS_WINDOWS", &cfg.MaxRunnersWindows, p.MaxRunnersWindows)
 	applyInt(u, "MIN_RUNNERS", &cfg.MinRunners, p.MinRunners)
-	if p.RunnerCPUs != nil && *p.RunnerCPUs >= 1 {
-		applyInt(u, "RUNNER_CPUS", &cfg.RunnerCPUs, p.RunnerCPUs)
-	}
-	applyString(u, "RUNNER_MEMORY", &cfg.RunnerMemory, nonEmpty(p.RunnerMemory))
+	applyInt(u, "RUNNER_CPUS", &cfg.RunnerCPUs, p.RunnerCPUs)          // 0 = automatic
+	applyString(u, "RUNNER_MEMORY", &cfg.RunnerMemory, p.RunnerMemory) // "" = automatic
 	applyInt(u, "POLL_INTERVAL", &cfg.PollInterval, p.PollInterval)
 	applyBool(u, "AUTO_DISCOVER_REPOS", &cfg.AutoDiscover, p.AutoDiscover)
 	applyBool(u, "AUTO_ROUTE_VM", &cfg.AutoRouteVM, p.AutoRouteVM)
@@ -84,6 +82,9 @@ func validateSettings(maxRunners int, p *SettingsPayload) error {
 		if *p.MinRunners > maxRunners {
 			return fmt.Errorf("min_runners cannot exceed max_runners")
 		}
+	}
+	if p.RunnerCPUs != nil && *p.RunnerCPUs < 0 {
+		return fmt.Errorf("runner_cpus must be >= 0")
 	}
 	if p.PollInterval != nil && (*p.PollInterval < 1 || *p.PollInterval > 3600) {
 		return fmt.Errorf("poll_interval must be between 1 and 3600")

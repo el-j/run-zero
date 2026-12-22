@@ -64,8 +64,8 @@ describe("openSettingsModal", () => {
     stubFetch(() => jsonResponse({}));
     await openSettingsModal();
     expect(dom.inputMaxRunners!.value).toBe("3");
-    expect(dom.inputRunnerCpus!.value).toBe("2");
-    expect(dom.inputRunnerMemory!.value).toBe("4G");
+    expect(dom.inputRunnerCpus!.value).toBe("0");
+    expect(dom.inputRunnerMemory!.value).toBe("");
     expect(dom.selectRunnerBackend!.value).toBe("auto");
     expect(dom.selectRunnerArch!.value).toBe("both");
     expect(dom.selectNativeOverride!.value).toBe("off");
@@ -101,9 +101,57 @@ describe("openSettingsModal", () => {
 });
 
 describe("saveSettings", () => {
-  it("posts the form values and refreshes", async () => {
+  const save = async () => {
+    const f = stubFetch(() => jsonResponse({ success: true }));
+    await saveSettings();
+    return JSON.parse(f.mock.calls.find((c) => c[1]?.method === "POST")![1]!.body as string);
+  };
+
+  it("posts nothing the user did not change, whatever is unset", async () => {
+    for (const settings of [full, {}, { ...full, runner_memory: "", runner_cpus: 0 }]) {
+      stubFetch(() => jsonResponse(settings));
+      await openSettingsModal();
+      expect(await save()).toEqual({});
+    }
+  });
+
+  it("posts only the changed field, and an emptied memory as empty", async () => {
     stubFetch(() => jsonResponse(full));
     await openSettingsModal();
+    dom.inputRunnerMemory!.value = "";
+    expect(await save()).toEqual({ runner_memory: "" });
+    stubFetch(() => jsonResponse(full));
+    await openSettingsModal();
+    dom.checkboxCacheEnabled!.checked = false;
+    expect(await save()).toEqual({ cache_enabled: false });
+  });
+
+  it("does not overwrite a setting changed elsewhere while the dialog is open", async () => {
+    stubFetch(() => jsonResponse(full));
+    await openSettingsModal();
+    stubFetch(() => jsonResponse({ ...full, max_runners: 9 }));
+    await loadSettings();
+    dom.inputMinRunners!.value = "1";
+    expect(await save()).toEqual({ min_runners: 1 });
+  });
+
+  it("posts every changed form value and refreshes", async () => {
+    stubFetch(() => jsonResponse({ auto_route_vm: false }));
+    await openSettingsModal();
+    dom.inputMaxRunners!.value = "7";
+    dom.inputMinRunners!.value = "2";
+    dom.inputRunnerCpus!.value = "4";
+    dom.inputRunnerMemory!.value = "8G";
+    dom.selectRunnerBackend!.value = "vm";
+    dom.selectRunnerArch!.value = "arm64";
+    dom.checkboxAutoRouteVm!.checked = true;
+    dom.selectNativeOverride!.value = "on";
+    dom.inputPollInterval!.value = "20";
+    dom.inputDiscoveryInterval!.value = "600";
+    dom.checkboxCacheEnabled!.checked = true;
+    dom.checkboxActionsCacheEnabled!.checked = true;
+    dom.checkboxProxiesEnabled!.checked = true;
+    dom.inputCacheDir!.value = "/c";
     const f = stubFetch(() => jsonResponse({ success: true }));
     await saveSettings();
     const post = f.mock.calls.find((c) => c[1]?.method === "POST")!;
@@ -125,6 +173,8 @@ describe("saveSettings", () => {
       if (!["input-max-runners", "input-min-runners"].includes(el.id)) el.remove();
     }
     initDom();
+    stubFetch(() => jsonResponse(full));
+    await openSettingsModal();
     dom.inputMaxRunners!.value = "1";
     dom.inputMinRunners!.value = "0";
     const f = stubFetch(() => jsonResponse({ success: true }));
