@@ -494,6 +494,8 @@ export interface components {
             waiting_reason?: string;
             run_url?: string;
             route_reason?: string;
+            /** @description Why no runner can finish this in-progress job; absent while its runner is alive */
+            stale_reason?: string;
             runner_name?: string;
             /** Format: int32 */
             stages_done?: number;
@@ -525,9 +527,12 @@ export interface components {
             minutes_remaining: number;
             minutes_known: boolean;
             billing_ok: boolean;
-            /** @description True only when the scaler enforces the routing decision; false means saved but not enforced yet */
+            /** @description True when the scaler enforces the routing decision; older daemons that only save the mode omit it or report false */
             active: boolean;
-            /** @enum {string} */
+            /**
+             * @description Where a private repo's hosted-label job goes right now
+             * @enum {string}
+             */
             effective: "github" | "run-zero";
         };
         /** @description Manual runner control action */
@@ -549,6 +554,8 @@ export interface components {
             name: string;
             status: string;
             state: string;
+            /** @description The runner is online on GitHub without a job */
+            idle?: boolean;
             target_repo: string;
             target_arch: string;
             backend: string;

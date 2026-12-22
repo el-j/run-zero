@@ -15,7 +15,6 @@ import (
 	"github.com/el-j/run-zero/pkg/gitlab"
 	"github.com/el-j/run-zero/pkg/provider"
 	"github.com/el-j/run-zero/pkg/reaper"
-	"github.com/el-j/run-zero/pkg/settings"
 	"github.com/el-j/run-zero/pkg/state"
 )
 
@@ -29,7 +28,6 @@ type Daemon struct {
 	poller        *github.Poller
 	instanceStore *driver.InstanceStore
 	driver        driver.RunnerDriver
-	settingsMgr   *settings.Manager
 	reaper        *reaper.Reaper
 	scaler        *Scaler
 	buildMgr      *builder.BuildManager
@@ -114,7 +112,6 @@ func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *D
 		poller:        poller,
 		instanceStore: instStore,
 		driver:        runnerDriver,
-		settingsMgr:   initSettings(cfg),
 		reaper:        reaperInst,
 		scaler:        scaler,
 		buildMgr:      buildMgr,
@@ -152,9 +149,6 @@ func (d *Daemon) InstanceStore() *driver.InstanceStore { return d.instanceStore 
 
 // Driver returns the runner driver router.
 func (d *Daemon) Driver() driver.RunnerDriver { return d.driver }
-
-// SettingsManager returns the dynamic settings manager.
-func (d *Daemon) SettingsManager() *settings.Manager { return d.settingsMgr }
 
 // Reaper returns the runner reaper instance.
 func (d *Daemon) Reaper() *reaper.Reaper { return d.reaper }

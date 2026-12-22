@@ -33,8 +33,7 @@ type Config struct {
 	MinutesMarginPercent int
 	// LeaveGrace is how long (seconds) a left job is given to GitHub before run-zero takes it (auto mode, private repos).
 	LeaveGrace int
-	// IdleTTL is how long (seconds) an idle runner lives before it is reaped.
-	// Reserved: parsed but not read yet; takes effect with the scaler integration.
+	// IdleTTL is how long (seconds) a runner may be online without a job before it is reaped.
 	IdleTTL int
 	// ActionsIncludedMinutes overrides the plan allowance when the billing API cannot report it (0 = unset).
 	ActionsIncludedMinutes int

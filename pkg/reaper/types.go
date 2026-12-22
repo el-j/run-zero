@@ -16,6 +16,8 @@ const (
 
 // Timeouts defines thresholds in seconds for runner expiration and reaping.
 type Timeouts struct {
+	// IdleSeconds counts from when the runner was first seen online without a
+	// job, so a slow boot does not use it up.
 	IdleSeconds         int
 	UnregisteredSeconds int
 	BusySeconds         int
@@ -37,6 +39,8 @@ type Registration struct {
 	Status string `json:"status"`
 	Busy   bool   `json:"busy"`
 	Scope  string `json:"scope,omitempty"`
+	// Labels are the labels GitHub matches jobs against.
+	Labels []string `json:"labels,omitempty"`
 }
 
 // RepoScope formats repository runner API scope ("repos/owner/name").

@@ -69,7 +69,8 @@ type Scaler struct {
 	routes           map[int64]jobRoute   // routing memory by job ID
 	visibility       map[string]bool      // repo -> private, once known
 	visibilityLogged map[string]time.Time // repo -> last logged lookup failure
-	wasZero          bool                 // the last minutes-based decision was to take
+	spawnLabels      map[string][]string  // runner name -> labels it registers with
+	claimed          map[string]bool      // names of the runners queued jobs count on this cycle
 }
 
 // ImageBuilder rebuilds runner images; satisfied by *builder.BuildManager.
@@ -154,7 +155,7 @@ func NewScaler(
 	rp *reaper.Reaper,
 ) *Scaler {
 	override, _ := arch.NewNativeArchOverride(cfg.NativeArchOverride, hostCPU)
-	return &Scaler{
+	s := &Scaler{
 		cfg:              cfg,
 		state:            st,
 		driver:           drv,
@@ -170,7 +171,12 @@ func NewScaler(
 		routes:           make(map[int64]jobRoute),
 		visibility:       make(map[string]bool),
 		visibilityLogged: make(map[string]time.Time),
+		spawnLabels:      make(map[string][]string),
 	}
+	if rp != nil {
+		rp.Now = s.clock
+	}
+	return s
 }
 
 // clock returns the current time on the scaler's clock.

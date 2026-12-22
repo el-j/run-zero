@@ -153,6 +153,17 @@ func hasCustomLabel(labels []string) bool {
 	return false
 }
 
+// Serves reports whether GitHub can hand a job asking for jobLabels to a runner
+// registered with runnerLabels: the runner must carry every one of them.
+func Serves(runnerLabels, jobLabels []string) bool {
+	for _, l := range jobLabels {
+		if !hasLabel(runnerLabels, l) {
+			return false
+		}
+	}
+	return true
+}
+
 func hasLabel(labels []string, want string) bool {
 	for _, l := range labels {
 		if strings.EqualFold(l, want) {

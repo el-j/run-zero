@@ -32,29 +32,29 @@ func TestClassify(t *testing.T) {
 	}
 
 	// 1. Not registered, conclusive, past grace period
-	if act := Classify(200, nil, true, timeouts); act != ActionReapUnregistered {
+	if act := Classify(200, 200, nil, true, timeouts); act != ActionReapUnregistered {
 		t.Errorf("expected ReapUnregistered, got %s", act)
 	}
 	// 2. Not registered, inconclusive
-	if act := Classify(200, nil, false, timeouts); act != ActionKeep {
+	if act := Classify(200, 200, nil, false, timeouts); act != ActionKeep {
 		t.Errorf("expected Keep for inconclusive, got %s", act)
 	}
 
 	// 3. Registered & busy
 	busyReg := &Registration{Busy: true}
-	if act := Classify(1000, busyReg, true, timeouts); act != ActionKeep {
+	if act := Classify(1000, 1000, busyReg, true, timeouts); act != ActionKeep {
 		t.Errorf("expected Keep for busy runner within limit, got %s", act)
 	}
-	if act := Classify(8000, busyReg, true, timeouts); act != ActionCheckStaleBusy {
+	if act := Classify(8000, 8000, busyReg, true, timeouts); act != ActionCheckStaleBusy {
 		t.Errorf("expected CheckStaleBusy, got %s", act)
 	}
 
 	// 4. Registered & idle
 	idleReg := &Registration{Busy: false}
-	if act := Classify(300, idleReg, true, timeouts); act != ActionKeep {
+	if act := Classify(300, 300, idleReg, true, timeouts); act != ActionKeep {
 		t.Errorf("expected Keep for idle runner within timeout, got %s", act)
 	}
-	if act := Classify(700, idleReg, true, timeouts); act != ActionReapIdle {
+	if act := Classify(700, 700, idleReg, true, timeouts); act != ActionReapIdle {
 		t.Errorf("expected ReapIdle, got %s", act)
 	}
 }
@@ -79,8 +79,8 @@ func TestReconcileLocalRunners(t *testing.T) {
 		"runzero-fresh":  {Name: "runzero-fresh", Busy: false},
 	}
 
-	now := float64(2000)
-	reaped := reaper.ReconcileLocalRunners(context.Background(), runners, registrations, map[string]bool{"": true}, now, 1)
+	reaper.ReconcileLocalRunners(context.Background(), runners[1:3], registrations, map[string]bool{"": true}, 1000, 1) // idle from here on
+	reaped := reaper.ReconcileLocalRunners(context.Background(), runners, registrations, map[string]bool{"": true}, 2000, 1)
 
 	if len(reaped) != 2 {
 		t.Fatalf("expected 2 reaped runners (r-unreg, r-idle-reap), got %d: %v", len(reaped), reaped)

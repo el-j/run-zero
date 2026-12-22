@@ -11,7 +11,6 @@ import (
 	"github.com/el-j/run-zero/pkg/driver"
 	"github.com/el-j/run-zero/pkg/github"
 	"github.com/el-j/run-zero/pkg/reaper"
-	"github.com/el-j/run-zero/pkg/settings"
 	"github.com/el-j/run-zero/pkg/state"
 )
 
@@ -126,15 +125,14 @@ func initReaper(cfg *config.Config, d driver.RunnerDriver, gh *github.Client) *r
 	return reaper.NewReaper(d, gh, reaperTimeouts(cfg))
 }
 
-// reaperTimeouts applies RUNNER_BUSY_TIMEOUT_SECONDS to the default reaper timeouts.
+// reaperTimeouts applies RUNNER_BUSY_TIMEOUT_SECONDS and IDLE_TTL to the default reaper timeouts.
 func reaperTimeouts(cfg *config.Config) reaper.Timeouts {
 	t := reaper.DefaultTimeouts()
 	if cfg.BusyTimeoutSeconds > 0 {
 		t.BusySeconds = cfg.BusyTimeoutSeconds
 	}
+	if cfg.IdleTTL > 0 {
+		t.IdleSeconds = cfg.IdleTTL
+	}
 	return t
-}
-
-func initSettings(cfg *config.Config) *settings.Manager {
-	return settings.NewManager(cfg, config.SettingsOverridesPath())
 }

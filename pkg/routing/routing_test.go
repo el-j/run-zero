@@ -142,3 +142,15 @@ func TestDecide_FutureAsOfIsFreshAndKnown(t *testing.T) {
 		t.Errorf("future AsOf low minutes: %+v", got)
 	}
 }
+
+func TestServes(t *testing.T) {
+	runner := []string{"self-hosted", "Linux", "ARM64"}
+	for _, c := range []struct {
+		job  []string
+		want bool
+	}{{nil, true}, {[]string{"Self-Hosted", "linux"}, true}, {[]string{"self-hosted", "gpu"}, false}, {[]string{"ubuntu-latest"}, false}} {
+		if got := Serves(runner, c.job); got != c.want {
+			t.Errorf("Serves(%v) = %v", c.job, got)
+		}
+	}
+}

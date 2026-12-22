@@ -107,6 +107,21 @@ func (s *State) SetActionsBilling(billing *ActionsBilling) {
 	s.broker.Broadcast(Event{Type: "state", Data: s.GetSnapshot()})
 }
 
+// SetRoutedToZero records whether the last decision based on remaining minutes
+// sent a job to run-zero, for the routing hysteresis.
+func (s *State) SetRoutedToZero(zero bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.routedToZero = zero
+}
+
+// RoutedToZero returns what SetRoutedToZero last recorded.
+func (s *State) RoutedToZero() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.routedToZero
+}
+
 // RemoveRunner removes a single runner by ID or Name and broadcasts state.
 func (s *State) RemoveRunner(idOrName string) {
 	if idOrName == "" {

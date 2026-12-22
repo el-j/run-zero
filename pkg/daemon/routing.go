@@ -33,6 +33,20 @@ type jobRoute struct {
 	decision    routing.Decision
 }
 
+// routingPolicy is the routing configuration and billing currently in effect.
+func (s *Scaler) routingPolicy() routing.Policy {
+	return routing.Policy{
+		Mode:          routing.Mode(s.cfg.RunnerMode),
+		Threshold:     s.cfg.MinutesThreshold,
+		MarginPercent: s.cfg.MinutesMarginPercent,
+		OnUnknown:     s.cfg.MinutesOnUnknown,
+		Billing:       s.state.GetSnapshot().ActionsBilling,
+		Now:           s.clock(),
+		BillingMaxAge: billingMaxAgeIntervals * time.Duration(s.cfg.ActionsBillingRefreshInterval) * time.Second,
+		WasZero:       s.state.RoutedToZero(),
+	}
+}
+
 // routeJob decides whether run-zero takes a queued job or leaves it to
 // GitHub-hosted runners, under the current mode and minutes. It is called for
 // every queued job on every cycle, so mode and billing changes apply to jobs
@@ -41,16 +55,7 @@ type jobRoute struct {
 func (s *Scaler) routeJob(job state.QueuedJob, repo string) routing.Decision {
 	now := s.clock()
 	private, known := s.visibility[repo]
-	d := routing.Decide(routing.Policy{
-		Mode:          routing.Mode(s.cfg.RunnerMode),
-		Threshold:     s.cfg.MinutesThreshold,
-		MarginPercent: s.cfg.MinutesMarginPercent,
-		OnUnknown:     s.cfg.MinutesOnUnknown,
-		Billing:       s.state.GetSnapshot().ActionsBilling,
-		Now:           now,
-		BillingMaxAge: billingMaxAgeIntervals * time.Duration(s.cfg.ActionsBillingRefreshInterval) * time.Second,
-		WasZero:       s.wasZero,
-	}, routing.Job{Private: private, Labels: job.Labels})
+	d := routing.Decide(s.routingPolicy(), routing.Job{Private: private, Labels: job.Labels})
 
 	route, seen := s.routes[job.ID]
 	if !seen {
@@ -58,9 +63,9 @@ func (s *Scaler) routeJob(job state.QueuedJob, repo string) routing.Decision {
 	}
 	switch d.Reason {
 	case routing.ReasonMinutesLow:
-		s.wasZero = true
+		s.state.SetRoutedToZero(true)
 	case routing.ReasonMinutesOK:
-		s.wasZero = false
+		s.state.SetRoutedToZero(false)
 	case routing.ReasonPublicRepo:
 		if !known {
 			d.Reason = reasonVisibilityUnknown
@@ -101,22 +106,26 @@ func (s *Scaler) routeRepoJobs(ctx context.Context, repo string, jobs []state.Qu
 }
 
 // learnVisibility records whether repo is private when one of its queued jobs
-// asks for a hosted label. A failed lookup is logged (once per retry
-// window) and keeps the last known answer; without one, the repo's jobs are
-// left as visibility-unknown until LEAVE_GRACE.
+// asks for a hosted label.
 func (s *Scaler) learnVisibility(ctx context.Context, repo string, jobs []state.QueuedJob) {
 	for _, j := range jobs {
-		if j.Status != "queued" || !routing.AsksForHosted(j.Labels) {
-			continue
+		if j.Status == "queued" && routing.AsksForHosted(j.Labels) {
+			s.readVisibility(ctx, repo)
+			return
 		}
-		private, err := s.ghClient.IsPrivate(ctx, repo)
-		if err == nil {
-			s.visibility[repo] = private
-		} else if s.since(s.visibilityLogged[repo]) >= github.VisibilityRetry {
-			s.visibilityLogged[repo] = s.clock()
-			s.state.AppendLog(fmt.Sprintf("[Autoscaler] ⚠️ Could not read the visibility of %s: %v", repo, err))
-		}
-		return
+	}
+}
+
+// readVisibility looks up whether repo is private. A failed lookup is logged
+// (once per retry window) and keeps the last known answer; without one, the
+// repo's jobs are left as visibility-unknown until LEAVE_GRACE.
+func (s *Scaler) readVisibility(ctx context.Context, repo string) {
+	private, err := s.ghClient.IsPrivate(ctx, repo)
+	if err == nil {
+		s.visibility[repo] = private
+	} else if s.since(s.visibilityLogged[repo]) >= github.VisibilityRetry {
+		s.visibilityLogged[repo] = s.clock()
+		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ⚠️ Could not read the visibility of %s: %v", repo, err))
 	}
 }
 
@@ -127,54 +136,6 @@ func (s *Scaler) forgetOldRoutes() {
 			delete(s.routes, id)
 		}
 	}
-}
-
-// takenJob is a queued job run-zero serves; hostedLabel is the GitHub-hosted
-// label its runner must carry, or "".
-type takenJob struct {
-	state.QueuedJob
-	hostedLabel string
-}
-
-// takenJobs returns the queued jobs of repo that run-zero takes, and how many
-// of the self-hosted ones no active runner covers yet. Runners spawned for
-// hosted-label jobs do not count as cover for self-hosted jobs, nor (see
-// scaleUp) the other way round: their labels differ, so counting them would
-// leave a job waiting for a runner that cannot serve it.
-func (s *Scaler) takenJobs(repo string, jobs []state.QueuedJob, active []state.RunnerInfo) (taken []takenJob, uncovered int) {
-	var hosted []state.QueuedJob
-	for _, j := range jobs {
-		if routing.AsksForHosted(j.Labels) {
-			hosted = append(hosted, j)
-		}
-		if j.Status != "queued" {
-			continue
-		}
-		d := s.routeJob(j, repo)
-		if !d.Take {
-			continue
-		}
-		taken = append(taken, takenJob{QueuedJob: j, hostedLabel: d.HostedLabel})
-		if d.HostedLabel == "" {
-			uncovered++
-		}
-	}
-	for i := range active {
-		if active[i].TargetRepo == repo && !runnerServesAny(&active[i], hosted) {
-			uncovered--
-		}
-	}
-	return taken, uncovered
-}
-
-// runnerServesAny reports whether r is assigned to one of jobs.
-func runnerServesAny(r *state.RunnerInfo, jobs []state.QueuedJob) bool {
-	for _, j := range jobs {
-		if jobMatchesRunner(j, r) {
-			return true
-		}
-	}
-	return false
 }
 
 // splitLeft separates the jobs left to GitHub, which need none of our

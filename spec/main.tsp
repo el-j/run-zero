@@ -25,6 +25,8 @@ model RunnerInfo {
   name: string;
   status: string;
   state: string;
+  /** The runner is online on GitHub without a job */
+  idle?: boolean;
   target_repo: string;
   target_arch: string;
   backend: string;
@@ -75,6 +77,8 @@ model QueuedJob {
   waiting_reason?: string;
   run_url?: string;
   route_reason?: string;
+  /** Why no runner can finish this in-progress job; absent while its runner is alive */
+  stale_reason?: string;
   runner_name?: string;
   stages_done?: int32;
   stages_total?: int32;
@@ -107,8 +111,9 @@ model RoutingStatus {
   minutes_remaining: int32;
   minutes_known: boolean;
   billing_ok: boolean;
-  /** True only when the scaler enforces the routing decision; false means saved but not enforced yet */
+  /** True when the scaler enforces the routing decision; older daemons that only save the mode omit it or report false */
   active: boolean;
+  /** Where a private repo's hosted-label job goes right now */
   effective: "github" | "run-zero";
 }
 

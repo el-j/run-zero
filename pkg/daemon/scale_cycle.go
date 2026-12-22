@@ -31,6 +31,7 @@ func (s *Scaler) ScaleCycle(ctx context.Context) {
 	allJobs, jobsByRepo := s.collectActiveJobs(ctx, tracked)
 	activeRunners = s.reapCompletedRunners(ctx, activeRunners, allJobs)
 	activeRunners = s.reapStaleRunners(ctx, activeRunners, tracked)
+	s.recoverStaleJobs(ctx, activeRunners, allJobs)
 	activeRunners = s.scaleUp(ctx, activeRunners, tracked, jobsByRepo)
 	activeRunners = s.topUpStandby(ctx, activeRunners, tracked)
 	enrichRunners(activeRunners, allJobs)
@@ -112,6 +113,11 @@ func (s *Scaler) stampFirstSeen(runners []state.RunnerInfo) {
 			delete(s.firstSeen, k)
 		}
 	}
+	for k := range s.spawnLabels {
+		if !activeNames[k] {
+			delete(s.spawnLabels, k)
+		}
+	}
 }
 
 // collectActiveJobs lists queued/in-progress jobs, whatever labels they ask
@@ -134,10 +140,11 @@ func (s *Scaler) collectActiveJobs(ctx context.Context, tracked []string) ([]sta
 	return allJobs, jobsByRepo
 }
 
-// jobMatchesRunner reports whether j is the job a runner is serving.
+// jobMatchesRunner reports whether j is the job a runner is serving. Once GitHub
+// names a job's runner that is final, whichever job a runner was spawned for.
 func jobMatchesRunner(j state.QueuedJob, r *state.RunnerInfo) bool {
-	if j.RunnerName != nil && *j.RunnerName == r.Name {
-		return true
+	if j.RunnerName != nil && *j.RunnerName != "" {
+		return *j.RunnerName == r.Name
 	}
 	if r.JobID != nil && *r.JobID == j.ID {
 		return true
@@ -146,20 +153,23 @@ func jobMatchesRunner(j state.QueuedJob, r *state.RunnerInfo) bool {
 }
 
 // completionReason asks GitHub whether the runner's job or run has finished.
-func (s *Scaler) completionReason(ctx context.Context, r state.RunnerInfo) (string, bool) {
+// ranHere is false when the job was not (known to be) executed by r: it went to
+// another runner or never started, so r may be busy with a different job.
+func (s *Scaler) completionReason(ctx context.Context, r state.RunnerInfo) (reason string, done, ranHere bool) {
 	if r.JobID != nil {
 		job, err := s.ghClient.GetWorkflowJob(ctx, r.TargetRepo, *r.JobID)
 		if err == nil && job != nil && job.Status == "completed" {
-			return fmt.Sprintf("job #%d is completed (%s)", *r.JobID, job.Conclusion), true
+			return fmt.Sprintf("job #%d is completed (%s)", *r.JobID, job.Conclusion), true,
+				job.RunnerName != nil && *job.RunnerName == r.Name
 		}
 	}
 	if r.RunID != nil {
 		run, err := s.ghClient.GetWorkflowRun(ctx, r.TargetRepo, *r.RunID)
 		if err == nil && run != nil && run.Status == "completed" {
-			return fmt.Sprintf("workflow run #%d is completed (%s)", *r.RunID, run.Conclusion), true
+			return fmt.Sprintf("workflow run #%d is completed (%s)", *r.RunID, run.Conclusion), true, r.JobID == nil
 		}
 	}
-	return "", false
+	return "", false, false
 }
 
 // reapCompletedRunners stops runners whose job or workflow run has already
@@ -188,9 +198,18 @@ func (s *Scaler) runnerStillNeeded(ctx context.Context, r state.RunnerInfo, allJ
 			return true
 		}
 	}
-	reason, done := s.completionReason(ctx, r)
+	reason, done, ranHere := s.completionReason(ctx, r)
 	if !done {
 		return true
+	}
+	if !ranHere && s.reaper != nil {
+		// Its job is over, but r may be executing another one: only stop it when
+		// GitHub confirms it is idle. Otherwise IDLE_TTL takes care of it.
+		if !s.reaper.EvictIdle(ctx, r) {
+			return true
+		}
+		s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🧹 Stopped idle runner '%s' for %s: %s", r.Name, r.TargetRepo, reason))
+		return false
 	}
 	s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🧹 Reaped finished runner '%s' for %s: %s", r.Name, r.TargetRepo, reason))
 	s.runnersFinished.Store(true)
@@ -214,77 +233,6 @@ func (s *Scaler) reapStaleRunners(ctx context.Context, active []state.RunnerInfo
 	s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🧹 Reaped %d orphaned/idle runner(s) blocking capacity: %s", len(reaped), strings.Join(reaped, ", ")))
 	active = s.CollectRunners(ctx)
 	resolveRunnerRepos(active, tracked)
-	return active
-}
-
-// runningJobs maps the name of each runner executing a job to that job's ID,
-// across all repos: an org-level runner may serve any of them.
-func runningJobs(jobsByRepo map[string][]state.QueuedJob) map[string]int64 {
-	running := make(map[string]int64)
-	for _, jobs := range jobsByRepo {
-		for _, j := range jobs {
-			if j.Status == "in_progress" && j.RunnerName != nil {
-				running[*j.RunnerName] = j.ID
-			}
-		}
-	}
-	return running
-}
-
-// runnerServingJob reports whether an active runner is already assigned to job.
-// GitHub hands a job to any runner with matching labels, so a runner spawned
-// for job may be executing another one (see runningJobs) and does not count.
-func runnerServingJob(active []state.RunnerInfo, job state.QueuedJob, running map[string]int64) bool {
-	for i := range active {
-		if id, busy := running[active[i].Name]; busy && id != job.ID {
-			continue
-		}
-		if jobMatchesRunner(job, &active[i]) {
-			return true
-		}
-	}
-	return false
-}
-
-// scaleUp spawns runners for queued jobs run-zero takes and no runner covers
-// yet, by repo priority, up to MaxRunners. Jobs left to GitHub are skipped.
-func (s *Scaler) scaleUp(ctx context.Context, active []state.RunnerInfo, tracked []string, jobsByRepo map[string][]state.QueuedJob) []state.RunnerInfo {
-	if s.state.GetSnapshot().AutoscalerStatus == "paused" || s.driver == nil {
-		return active
-	}
-	running := runningJobs(jobsByRepo)
-	for _, repo := range s.priorityMgr.SortRepos(tracked) {
-		if s.priorityMgr.IsPaused(repo) {
-			continue
-		}
-		taken, uncovered := s.takenJobs(repo, jobsByRepo[repo], active)
-		for _, tj := range taken {
-			job, selfHosted := tj.QueuedJob, tj.hostedLabel == ""
-			if (selfHosted && uncovered <= 0) || runnerServingJob(active, job, running) {
-				continue
-			}
-
-			jobPlatform := scheduling.JobPlatform(job.Labels)
-			targetArch := s.resolveJobArch(job, repo)
-			if !s.driverSupports(jobPlatform, targetArch) {
-				s.state.AppendLog(fmt.Sprintf("[Autoscaler] ⏳ Job %s needs %s; no %s driver is configured", job.Name, scheduling.PlatformDisplayName(jobPlatform), scheduling.PlatformDisplayName(jobPlatform)))
-				continue
-			}
-
-			if s.isPlatformAtCapacity(active, jobPlatform) {
-				continue
-			}
-
-			info := s.spawnForJob(ctx, repo, job, tj.hostedLabel)
-			if info == nil {
-				continue
-			}
-			active = append(active, *info)
-			if selfHosted {
-				uncovered--
-			}
-		}
-	}
 	return active
 }
 
@@ -436,6 +384,7 @@ func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.Queued
 		return nil
 	}
 	delete(s.spawnBackoff, spawnKey)
+	s.spawnLabels[info.Name] = spec.RegistrationLabels()
 
 	purpose := "standby"
 	if job != nil {
@@ -542,6 +491,7 @@ func (s *Scaler) publishFleet(ctx context.Context, active []state.RunnerInfo, al
 	reconciled := append(s.reconciler.Reconcile(ours, len(active), s.cfg.MaxRunners), left...)
 	s.refreshCompletedJobsAsync(ctx, tracked)
 
+	active = s.markIdle(active, allJobs)
 	fleet := active
 	if s.providerMgr != nil {
 		if remote, _ := s.providerMgr.FetchAllRemoteRunners(ctx); len(remote) > 0 {

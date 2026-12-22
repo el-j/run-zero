@@ -30,7 +30,7 @@ func TestClassify_TimeoutsAreStrict(t *testing.T) {
 		{"idle past limit", 601, &Registration{Status: "online"}, ActionReapIdle},
 	}
 	for _, c := range cases {
-		if got := Classify(c.age, c.reg, true, to); got != c.want {
+		if got := Classify(c.age, c.age, c.reg, true, to); got != c.want {
 			t.Errorf("%s: got %s, want %s", c.name, got, c.want)
 		}
 	}

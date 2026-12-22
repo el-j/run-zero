@@ -570,7 +570,8 @@ func TestScaleCycle_EnrichesRunnersFromActiveJobs(t *testing.T) {
 	routes := map[string]string{
 		"/repos/o/r/actions/runs?status=in_progress": `{"workflow_runs":[{"id":50,"name":"CI"}]}`,
 		"/repos/o/r/actions/runs/50/jobs": `{"jobs":[
-			{"id":5,"run_id":50,"name":"deploy","status":"in_progress","html_url":"https://gh/5","runner_name":"by-name"}]}`,
+			{"id":4,"run_id":49,"name":"deploy","status":"in_progress","html_url":"https://gh/5","runner_name":"by-name"},
+			{"id":5,"run_id":50,"name":"deploy","status":"in_progress","html_url":"https://gh/5"}]}`,
 	}
 	_, gh := newFakeGH(t, routes)
 	runID := int64(77)
@@ -915,6 +916,15 @@ func TestJobMatchesRunner_DistinguishesDifferentJobsInSameRun(t *testing.T) {
 		t.Fatal("expected match by runner name")
 	}
 
+	other := "runzero-other"
+	if jobMatchesRunner(state.QueuedJob{ID: 101, RunID: 202, Repo: "o/r", RunnerName: &other}, r) {
+		t.Fatal("a job GitHub gave to another runner is not served by the one spawned for it")
+	}
+	unassigned := ""
+	if !jobMatchesRunner(state.QueuedJob{ID: 101, RunID: 202, Repo: "o/r", RunnerName: &unassigned}, r) {
+		t.Fatal("an empty runner name means not assigned yet")
+	}
+
 	// 2. Matches by exact JobID
 	if !jobMatchesRunner(state.QueuedJob{ID: 101, RunID: 202, Repo: "o/r"}, r) {
 		t.Fatal("expected match by job ID")
@@ -972,10 +982,10 @@ func TestScaleUp_DoesNotSpawnDuplicateRunnerForAlreadyCoveredJob(t *testing.T) {
 func TestRunnerServingJob(t *testing.T) {
 	jobID := int64(101)
 	active := []state.RunnerInfo{{ID: "r1", JobID: &jobID, TargetRepo: "o/r"}}
-	if !runnerServingJob(active, state.QueuedJob{ID: 101, Repo: "o/r"}, nil) {
+	if runnerServingJob(active, state.QueuedJob{ID: 101, Repo: "o/r"}, nil) == nil {
 		t.Fatal("expected match")
 	}
-	if runnerServingJob(active, state.QueuedJob{ID: 999, Repo: "o/r"}, nil) {
+	if runnerServingJob(active, state.QueuedJob{ID: 999, Repo: "o/r"}, nil) != nil {
 		t.Fatal("expected no match")
 	}
 }
@@ -1063,6 +1073,12 @@ func TestResolveSizing_DerivesFromHostWhenUnconfigured(t *testing.T) {
 func TestReaperTimeouts_AppliesBusyTimeout(t *testing.T) {
 	if got := reaperTimeouts(&config.Config{BusyTimeoutSeconds: 900}).BusySeconds; got != 900 {
 		t.Errorf("BusySeconds = %d, want 900", got)
+	}
+	if got := reaperTimeouts(&config.Config{IdleTTL: 42}).IdleSeconds; got != 42 {
+		t.Errorf("IdleSeconds = %d, want IDLE_TTL", got)
+	}
+	if got := reaperTimeouts(&config.Config{}).IdleSeconds; got != reaper.DefaultTimeouts().IdleSeconds {
+		t.Errorf("IdleSeconds without config = %d, want default", got)
 	}
 	if got := reaperTimeouts(&config.Config{}).BusySeconds; got != reaper.DefaultTimeouts().BusySeconds {
 		t.Errorf("BusySeconds without config = %d, want default", got)
