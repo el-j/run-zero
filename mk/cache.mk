@@ -106,19 +106,19 @@ cache-smoke: ## Validate proxy caches are reachable from host and runner-network
 	@echo "$(CYAN)Checking host-published cache endpoints...$(RESET)"
 	@fail=0; \
 	for e in "Verdaccio|http://localhost:49501/" "Athens|http://localhost:49500/" \
-	         "devpi|http://localhost:49507/root/pypi/+simple/" "apt-cacher|http://localhost:49503/acng-report.html" \
+	         "devpi|http://localhost:49507/+api" "apt-cacher|http://localhost:49503/acng-report.html" \
 	         "kellnr|http://localhost:49506/api/v1/cratesio/config.json" "Docker mirror|http://localhost:49502/v2/"; do \
 		name=$${e%%|*}; url=$${e#*|}; \
-		if curl -fsS "$$url" >/dev/null; then echo "  ✓ $$name (host): $$url"; else echo "  ✗ $$name host endpoint unavailable"; fail=1; fi; \
+		if curl -fsS --max-time 5 "$$url" >/dev/null; then echo "  ✓ $$name (host): $$url"; else echo "  ✗ $$name host endpoint unavailable"; fail=1; fi; \
 	done; [ $$fail -eq 0 ]
 	@echo "$(CYAN)Checking cache endpoints from runner-network DNS...$(RESET)"
 	@docker network inspect runner-network >/dev/null 2>&1 || (echo "  ✗ Docker network 'runner-network' not found. Run 'make start' first." && exit 1)
 	@fail=0; \
 	for e in "Verdaccio|http://verdaccio:4873/" "Athens|http://athens:3000/" \
-	         "devpi|http://devpi:3141/root/pypi/+simple/" "apt-cacher|http://apt-cacher:3142/acng-report.html" \
+	         "devpi|http://devpi:3141/+api" "apt-cacher|http://apt-cacher:3142/acng-report.html" \
 	         "kellnr|http://kellnr:8000/api/v1/cratesio/config.json"; do \
 		name=$${e%%|*}; url=$${e#*|}; \
-		if docker run --rm --network runner-network curlimages/curl:8.10.1 -fsS "$$url" >/dev/null; then echo "  ✓ $$name (runner-network): $$url"; else echo "  ✗ $$name runner-network endpoint unavailable"; fail=1; fi; \
+		if docker run --rm --network runner-network curlimages/curl:8.10.1 -fsS --max-time 5 "$$url" >/dev/null; then echo "  ✓ $$name (runner-network): $$url"; else echo "  ✗ $$name runner-network endpoint unavailable"; fail=1; fi; \
 	done; [ $$fail -eq 0 ]
 	$(if $(ACTIONS_CACHE_ON),$(smoke_actions_cache),@echo "  - Actions cache server is off (experimental, opt-in: ACTIONS_CACHE_ENABLED=true)")
 	@echo "$(CYAN)Inspecting host Docker daemon registry mirrors...$(RESET)"
