@@ -972,10 +972,10 @@ func TestScaleUp_DoesNotSpawnDuplicateRunnerForAlreadyCoveredJob(t *testing.T) {
 func TestRunnerServingJob(t *testing.T) {
 	jobID := int64(101)
 	active := []state.RunnerInfo{{ID: "r1", JobID: &jobID, TargetRepo: "o/r"}}
-	if !runnerServingJob(active, state.QueuedJob{ID: 101, Repo: "o/r"}) {
+	if !runnerServingJob(active, state.QueuedJob{ID: 101, Repo: "o/r"}, nil) {
 		t.Fatal("expected match")
 	}
-	if runnerServingJob(active, state.QueuedJob{ID: 999, Repo: "o/r"}) {
+	if runnerServingJob(active, state.QueuedJob{ID: 999, Repo: "o/r"}, nil) {
 		t.Fatal("expected no match")
 	}
 }

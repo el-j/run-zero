@@ -22,8 +22,8 @@ type repositoryItem struct {
 const (
 	// visibilityTTL is how long a repo's visibility is trusted.
 	visibilityTTL = time.Hour
-	// visibilityRetry spaces out lookups after a failed one.
-	visibilityRetry = time.Minute
+	// VisibilityRetry spaces out lookups after a failed one.
+	VisibilityRetry = time.Minute
 )
 
 // repoVisibility is a cached visibility lookup (or its error).
@@ -51,7 +51,7 @@ func (c *Client) IsPrivate(ctx context.Context, repo string) (bool, error) {
 
 	var item repositoryItem
 	if _, err := c.DoRequest(ctx, "GET", "/repos/"+repo, nil, &item); err != nil {
-		v = repoVisibility{err: fmt.Errorf("failed reading visibility of %s: %w", repo, err), until: c.now().Add(visibilityRetry)}
+		v = repoVisibility{err: fmt.Errorf("failed reading visibility of %s: %w", repo, err), until: c.now().Add(VisibilityRetry)}
 	} else {
 		v = repoVisibility{private: item.Private, until: c.now().Add(visibilityTTL)}
 	}

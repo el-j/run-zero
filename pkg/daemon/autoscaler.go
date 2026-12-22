@@ -61,14 +61,15 @@ type Scaler struct {
 	historyRunning     atomic.Bool
 	// runnersFinished is set when a runner's job ended, so the finished job
 	// shows up in history without waiting for the 5-minute sweep.
-	runnersFinished atomic.Bool
-	imageBuilder    ImageBuilder
-	providerMgr     *provider.Manager
-	spawnBackoff    map[string]spawnBackoff
-	firstSeen       map[string]time.Time
-	routes          map[int64]jobRoute // routing memory by job ID
-	visibility      map[string]bool    // repo -> private, once known
-	wasZero         bool               // the last minutes-based decision was to take
+	runnersFinished  atomic.Bool
+	imageBuilder     ImageBuilder
+	providerMgr      *provider.Manager
+	spawnBackoff     map[string]spawnBackoff
+	firstSeen        map[string]time.Time
+	routes           map[int64]jobRoute   // routing memory by job ID
+	visibility       map[string]bool      // repo -> private, once known
+	visibilityLogged map[string]time.Time // repo -> last logged lookup failure
+	wasZero          bool                 // the last minutes-based decision was to take
 }
 
 // ImageBuilder rebuilds runner images; satisfied by *builder.BuildManager.
@@ -154,20 +155,21 @@ func NewScaler(
 ) *Scaler {
 	override, _ := arch.NewNativeArchOverride(cfg.NativeArchOverride, hostCPU)
 	return &Scaler{
-		cfg:            cfg,
-		state:          st,
-		driver:         drv,
-		ghClient:       gh,
-		priorityMgr:    pm,
-		reconciler:     rec,
-		poller:         poller,
-		reaper:         rp,
-		archOverride:   override,
-		historyFetcher: github.NewHistoryFetcher(gh),
-		host:           sizing.DetectHostCapacity(),
-		firstSeen:      make(map[string]time.Time),
-		routes:         make(map[int64]jobRoute),
-		visibility:     make(map[string]bool),
+		cfg:              cfg,
+		state:            st,
+		driver:           drv,
+		ghClient:         gh,
+		priorityMgr:      pm,
+		reconciler:       rec,
+		poller:           poller,
+		reaper:           rp,
+		archOverride:     override,
+		historyFetcher:   github.NewHistoryFetcher(gh),
+		host:             sizing.DetectHostCapacity(),
+		firstSeen:        make(map[string]time.Time),
+		routes:           make(map[int64]jobRoute),
+		visibility:       make(map[string]bool),
+		visibilityLogged: make(map[string]time.Time),
 	}
 }
 

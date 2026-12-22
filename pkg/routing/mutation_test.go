@@ -83,3 +83,30 @@ func TestAsksForHosted(t *testing.T) {
 		}
 	}
 }
+
+// Only the shapes GitHub itself uses are hosted; custom names that merely start
+// like one belong to self-hosted runners.
+func TestHostedLabel_StrictShapes(t *testing.T) {
+	for _, l := range []string{
+		"ubuntu-latest", "ubuntu-slim", "ubuntu-24.04", "ubuntu-24.04-arm", "Ubuntu-22.04", "macos-14", "macos-15-intel",
+		"macos-latest-xlarge", "macos-14-large", "windows-2022", "windows-11-arm", "windows-latest-arm64",
+	} {
+		if got := HostedLabel([]string{"x", l}); got != l {
+			t.Errorf("%q must be hosted, got %q", l, got)
+		}
+	}
+	for _, l := range []string{
+		"macos-mini", "ubuntu-gpu", "windows-", "ubuntu-24.", "ubuntu-.04", "ubuntu-24..04", "ubuntu-24x04", "ubuntu-latest-gpu",
+		"ubuntu-latest-", "ubuntu-latest-arm-large", "my-ubuntu-latest", "debian-12", "ubuntu-latest2",
+	} {
+		if got := HostedLabel([]string{l}); got != "" {
+			t.Errorf("%q must not be hosted, got %q", l, got)
+		}
+		if d := Decide(Policy{Mode: ModeGitHub}, Job{Labels: []string{l}}); !d.Take || d.Reason != ReasonSelfHosted {
+			t.Errorf("%q must always be taken: %+v", l, d)
+		}
+		if !hasCustomLabel([]string{"ubuntu-latest", l}) {
+			t.Errorf("%q next to a hosted label must be custom", l)
+		}
+	}
+}

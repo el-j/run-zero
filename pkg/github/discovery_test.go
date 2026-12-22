@@ -102,6 +102,6 @@ func TestIsPrivate(t *testing.T) {
 		t.Errorf("failed lookup repeated %d times", hits["/repos/x/z"])
 	}
 	status = http.StatusOK
-	now = now.Add(visibilityRetry)
+	now = now.Add(VisibilityRetry)
 	check("x/z", false, 2)
 }

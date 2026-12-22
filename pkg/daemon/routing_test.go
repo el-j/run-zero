@@ -5,11 +5,13 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/el-j/run-zero/pkg/config"
 	"github.com/el-j/run-zero/pkg/driver"
+	"github.com/el-j/run-zero/pkg/github"
 	"github.com/el-j/run-zero/pkg/routing"
 	"github.com/el-j/run-zero/pkg/state"
 )
@@ -190,6 +192,70 @@ func TestUnknownVisibilityLeavesUntilKnown(t *testing.T) {
 	r.visibility["o/r"] = true // learned later, e.g. from discovery
 	r.cycle()
 	r.want(t, 1, "minutes-low") // a failed lookup keeps the last known value
+}
+
+// A token that may not read the repo must not strand its jobs, but a repo known
+// to be public stays with GitHub.
+func TestUnreadableVisibilityIsTakenAfterGraceAndLogged(t *testing.T) {
+	const failed = "Could not read the visibility of o/r"
+	count := func(st *state.State) (n int) {
+		for _, l := range st.GetLogs() {
+			if strings.Contains(l.Message, failed) {
+				n++
+			}
+		}
+		return n
+	}
+	r := newRoutingRig(t, routingCfg("auto"), hostedJob, 0)
+	r.gh.codes["/repos/o/r"] = http.StatusForbidden
+	r.cycle()
+	r.now = r.now.Add(github.VisibilityRetry - time.Nanosecond)
+	r.cycle()
+	r.want(t, 0, "visibility-unknown")
+	if n := count(r.st); n != 1 {
+		t.Errorf("failure logged %d times within one retry window", n)
+	}
+	r.now = r.now.Add(time.Nanosecond)
+	r.cycle()
+	if n := count(r.st); n != 2 {
+		t.Errorf("failure logged %d times after a retry window, want 2", n)
+	}
+	r.now = r.now.Add(time.Hour)
+	r.setMinutes(0)
+	r.cycle()
+	r.want(t, 1, "leave-grace-expired")
+
+	r = newRoutingRig(t, routingCfg("auto"), hostedJob, 0)
+	r.gh.codes["/repos/o/r"] = http.StatusForbidden
+	r.visibility["o/r"] = false
+	r.cycle()
+	r.now = r.now.Add(time.Hour)
+	r.cycle()
+	r.want(t, 0, "public-repo")
+}
+
+// GitHub may hand job 1's runner to another job; job 1 then needs a new one.
+// In ORG mode that other job can belong to another repo.
+func TestScaleUp_RunnerBusyWithAnotherJobDoesNotServeItsOwn(t *testing.T) {
+	for _, otherRepo := range []string{"o/r", "o/other"} {
+		r := newRoutingRig(t, routingCfg("zero"), hostedJob, 500)
+		r.cycle()
+		runner := r.drv.spawned[0].Name
+		labels := []string{"ubuntu-latest"}
+		job1 := state.QueuedJob{ID: 1, RunID: 101, Repo: "o/r", Status: "queued", Labels: labels}
+		job2 := state.QueuedJob{ID: 2, RunID: 102, Repo: otherRepo, Status: "in_progress", Labels: labels, RunnerName: &runner}
+		jobs := map[string][]state.QueuedJob{"o/r": {job1}}
+		jobs[otherRepo] = append(jobs[otherRepo], job2)
+
+		active := r.scaleUp(context.Background(), r.CollectRunners(context.Background()), []string{"o/r", "o/other"}, jobs)
+		if len(r.drv.spawned) != 2 || *r.drv.spawned[1].JobID != 1 {
+			t.Fatalf("%s: want a second runner for job 1, got %+v", otherRepo, r.drv.spawned)
+		}
+		r.scaleUp(context.Background(), active, []string{"o/r", "o/other"}, jobs)
+		if len(r.drv.spawned) != 2 {
+			t.Fatalf("%s: duplicate runner for job 1", otherRepo)
+		}
+	}
 }
 
 func TestGraceClockSurvivesFailedPollsButIsForgottenEventually(t *testing.T) {

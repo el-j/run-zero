@@ -217,9 +217,28 @@ func (s *Scaler) reapStaleRunners(ctx context.Context, active []state.RunnerInfo
 	return active
 }
 
+// runningJobs maps the name of each runner executing a job to that job's ID,
+// across all repos: an org-level runner may serve any of them.
+func runningJobs(jobsByRepo map[string][]state.QueuedJob) map[string]int64 {
+	running := make(map[string]int64)
+	for _, jobs := range jobsByRepo {
+		for _, j := range jobs {
+			if j.Status == "in_progress" && j.RunnerName != nil {
+				running[*j.RunnerName] = j.ID
+			}
+		}
+	}
+	return running
+}
+
 // runnerServingJob reports whether an active runner is already assigned to job.
-func runnerServingJob(active []state.RunnerInfo, job state.QueuedJob) bool {
+// GitHub hands a job to any runner with matching labels, so a runner spawned
+// for job may be executing another one (see runningJobs) and does not count.
+func runnerServingJob(active []state.RunnerInfo, job state.QueuedJob, running map[string]int64) bool {
 	for i := range active {
+		if id, busy := running[active[i].Name]; busy && id != job.ID {
+			continue
+		}
 		if jobMatchesRunner(job, &active[i]) {
 			return true
 		}
@@ -233,6 +252,7 @@ func (s *Scaler) scaleUp(ctx context.Context, active []state.RunnerInfo, tracked
 	if s.state.GetSnapshot().AutoscalerStatus == "paused" || s.driver == nil {
 		return active
 	}
+	running := runningJobs(jobsByRepo)
 	for _, repo := range s.priorityMgr.SortRepos(tracked) {
 		if s.priorityMgr.IsPaused(repo) {
 			continue
@@ -240,7 +260,7 @@ func (s *Scaler) scaleUp(ctx context.Context, active []state.RunnerInfo, tracked
 		taken, uncovered := s.takenJobs(repo, jobsByRepo[repo], active)
 		for _, tj := range taken {
 			job, selfHosted := tj.QueuedJob, tj.hostedLabel == ""
-			if (selfHosted && uncovered <= 0) || runnerServingJob(active, job) {
+			if (selfHosted && uncovered <= 0) || runnerServingJob(active, job, running) {
 				continue
 			}
 

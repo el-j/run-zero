@@ -1,6 +1,7 @@
 package routing
 
 import (
+	"regexp"
 	"strings"
 	"time"
 
@@ -116,15 +117,17 @@ func margin(included, threshold, pct int) int {
 	return max(base*pct/100, 1)
 }
 
-// HostedLabel returns the first label matching ubuntu-*, macos-* or windows-*
-// (case-insensitive, original casing preserved), or "" if none.
+// hostedShape matches the label names GitHub uses for its own runners, such as
+// ubuntu-latest, ubuntu-24.04-arm or macos-15-xlarge. It is strict, so custom
+// names like macos-mini are not mistaken for hosted ones.
+var hostedShape = regexp.MustCompile(`(?i)^(ubuntu|macos|windows)-(latest|slim|\d+(\.\d+)*)(-arm|-arm64|-intel|-xlarge|-large)?$`)
+
+// HostedLabel returns the first GitHub-hosted runner label (case-insensitive,
+// original casing preserved), or "" if none.
 func HostedLabel(labels []string) string {
 	for _, l := range labels {
-		lo := strings.ToLower(l)
-		for _, pre := range []string{"ubuntu-", "macos-", "windows-"} {
-			if strings.HasPrefix(lo, pre) {
-				return l
-			}
+		if hostedShape.MatchString(l) {
+			return l
 		}
 	}
 	return ""

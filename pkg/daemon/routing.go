@@ -2,8 +2,10 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"time"
 
+	"github.com/el-j/run-zero/pkg/github"
 	"github.com/el-j/run-zero/pkg/routing"
 	"github.com/el-j/run-zero/pkg/state"
 )
@@ -35,7 +37,7 @@ type jobRoute struct {
 // GitHub-hosted runners, under the current mode and minutes. It is called for
 // every queued job on every cycle, so mode and billing changes apply to jobs
 // already waiting. A job auto mode leaves is taken once GitHub has not picked
-// it up for LEAVE_GRACE; github mode and public repos are left for good.
+// it up for LEAVE_GRACE; github mode and known-public repos are left for good.
 func (s *Scaler) routeJob(job state.QueuedJob, repo string) routing.Decision {
 	now := s.clock()
 	private, known := s.visibility[repo]
@@ -64,14 +66,22 @@ func (s *Scaler) routeJob(job state.QueuedJob, repo string) routing.Decision {
 			d.Reason = reasonVisibilityUnknown
 		}
 	}
-	leftByMinutes := !d.Take && (d.Reason == routing.ReasonMinutesOK || d.Reason == routing.ReasonBillingUnknown)
-	if leftByMinutes && now.Sub(route.queuedSince) >= time.Duration(s.cfg.LeaveGrace)*time.Second {
+	if !d.Take && graceApplies(d.Reason) && now.Sub(route.queuedSince) >= time.Duration(s.cfg.LeaveGrace)*time.Second {
 		d = routing.Decision{Take: true, HostedLabel: routing.HostedLabel(job.Labels), Reason: reasonGraceExpired}
 	}
 
 	route.lastSeen, route.decision = now, d
 	s.routes[job.ID] = route
 	return d
+}
+
+// graceApplies reports whether a job left for reason may be taken after LEAVE_GRACE.
+func graceApplies(reason string) bool {
+	switch reason {
+	case routing.ReasonMinutesOK, routing.ReasonBillingUnknown, reasonVisibilityUnknown:
+		return true
+	}
+	return false
 }
 
 // routeRepoJobs decides every queued job of repo and stamps the reasons on
@@ -91,15 +101,20 @@ func (s *Scaler) routeRepoJobs(ctx context.Context, repo string, jobs []state.Qu
 }
 
 // learnVisibility records whether repo is private when one of its queued jobs
-// asks for a hosted label. A failed lookup keeps the last known answer; a repo
-// never looked up successfully is not treated as private.
+// asks for a hosted label. A failed lookup is logged (once per retry
+// window) and keeps the last known answer; without one, the repo's jobs are
+// left as visibility-unknown until LEAVE_GRACE.
 func (s *Scaler) learnVisibility(ctx context.Context, repo string, jobs []state.QueuedJob) {
 	for _, j := range jobs {
 		if j.Status != "queued" || !routing.AsksForHosted(j.Labels) {
 			continue
 		}
-		if private, err := s.ghClient.IsPrivate(ctx, repo); err == nil {
+		private, err := s.ghClient.IsPrivate(ctx, repo)
+		if err == nil {
 			s.visibility[repo] = private
+		} else if s.since(s.visibilityLogged[repo]) >= github.VisibilityRetry {
+			s.visibilityLogged[repo] = s.clock()
+			s.state.AppendLog(fmt.Sprintf("[Autoscaler] ⚠️ Could not read the visibility of %s: %v", repo, err))
 		}
 		return
 	}
@@ -182,7 +197,7 @@ func (s *Scaler) refreshBilling(ctx context.Context) {
 	}
 	billing, err := s.ghClient.GetActionsBillingWithAllowance(ctx, s.cfg.Owner, s.cfg.Org, s.cfg.ActionsIncludedMinutes)
 	if err == nil {
-		s.lastBilling = time.Now()
+		s.lastBilling = s.clock()
 		s.state.SetActionsBilling(billing)
 	}
 }
