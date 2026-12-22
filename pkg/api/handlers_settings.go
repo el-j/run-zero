@@ -77,7 +77,7 @@ func handleSettings(cfg *config.Config, st *state.State) http.HandlerFunc {
 				writeError(w, http.StatusBadRequest, "Invalid JSON payload")
 				return
 			}
-			envUp, err := validateAndApplySettings(cfg, st, &p)
+			envUp, err := prepareSettingsUpdate(cfg, &p)
 			if err != nil {
 				writeError(w, http.StatusBadRequest, err.Error())
 				return
@@ -85,10 +85,11 @@ func handleSettings(cfg *config.Config, st *state.State) http.HandlerFunc {
 			// Saved in the persistent state dir (not ./.env, which in the container
 			// is thrown away on restart); loaded over the environment at startup.
 			if err := settings.UpdateDotEnv(config.SettingsOverridesPath(), envUp); err != nil {
-				st.AppendLog(fmt.Sprintf("[Go Engine] ⚠️ Settings applied but not saved: %v", err))
-				writeError(w, http.StatusInternalServerError, "Settings applied but could not be saved (lost on restart): "+err.Error())
+				st.AppendLog(fmt.Sprintf("[Go Engine] ⚠️ Settings could not be saved: %v", err))
+				writeError(w, http.StatusInternalServerError, "Settings could not be saved: "+err.Error())
 				return
 			}
+			applySettingsInMemory(cfg, st, &p)
 			st.AppendLog("[Go Engine] ⚙️ Updated runtime system settings (saved to " + config.SettingsOverridesPath() + ").")
 			writeJSON(w, http.StatusOK, map[string]interface{}{"ok": true, "message": "Settings updated successfully"})
 		default:

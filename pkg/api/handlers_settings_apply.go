@@ -8,7 +8,7 @@ import (
 	"github.com/el-j/run-zero/pkg/state"
 )
 
-func validateAndApplySettings(cfg *config.Config, st *state.State, p *SettingsPayload) (map[string]string, error) {
+func prepareSettingsUpdate(cfg *config.Config, p *SettingsPayload) (map[string]string, error) {
 	if err := validateSettings(cfg.MaxRunners, p); err != nil {
 		return nil, err
 	}
@@ -17,6 +17,12 @@ func validateAndApplySettings(cfg *config.Config, st *state.State, p *SettingsPa
 	}
 
 	u := make(map[string]string)
+	next := *cfg
+	applySettingsFields(u, &next, p)
+	return u, nil
+}
+
+func applySettingsInMemory(cfg *config.Config, st *state.State, p *SettingsPayload) {
 	if p.MaxRunners != nil {
 		st.SetMaxRunners(*p.MaxRunners)
 	}
@@ -31,6 +37,10 @@ func validateAndApplySettings(cfg *config.Config, st *state.State, p *SettingsPa
 		}
 		st.SetPlatformLimits(mac, win)
 	}
+	applySettingsFields(make(map[string]string), cfg, p)
+}
+
+func applySettingsFields(u map[string]string, cfg *config.Config, p *SettingsPayload) {
 	applyInt(u, "MAX_RUNNERS", &cfg.MaxRunners, p.MaxRunners)
 	applyInt(u, "MAX_RUNNERS_MACOS", &cfg.MaxRunnersMacOS, p.MaxRunnersMacOS)
 	applyInt(u, "MAX_RUNNERS_WINDOWS", &cfg.MaxRunnersWindows, p.MaxRunnersWindows)
@@ -53,7 +63,6 @@ func validateAndApplySettings(cfg *config.Config, st *state.State, p *SettingsPa
 	applyString(u, "MINUTES_ON_UNKNOWN", &cfg.MinutesOnUnknown, p.MinutesOnUnknown)
 	applyInt(u, "ACTIONS_INCLUDED_MINUTES", &cfg.ActionsIncludedMinutes, p.ActionsIncludedMinutes)
 	applyString(u, "ACCESS_TOKEN", &cfg.AccessToken, nonEmpty(p.AccessToken))
-	return u, nil
 }
 
 // validateSettings checks the payload's runner bounds against the current
