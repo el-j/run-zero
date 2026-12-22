@@ -114,7 +114,8 @@ func (s *Scaler) stampFirstSeen(runners []state.RunnerInfo) {
 	}
 }
 
-// collectActiveJobs lists queued/in-progress jobs for every non-paused tracked repo.
+// collectActiveJobs lists queued/in-progress jobs, whatever labels they ask
+// for, of every non-paused tracked repo, each stamped with its routing reason.
 func (s *Scaler) collectActiveJobs(ctx context.Context, tracked []string) ([]state.QueuedJob, map[string][]state.QueuedJob) {
 	var allJobs []state.QueuedJob
 	jobsByRepo := make(map[string][]state.QueuedJob)
@@ -124,10 +125,12 @@ func (s *Scaler) collectActiveJobs(ctx context.Context, tracked []string) ([]sta
 		}
 		jobs, err := s.ghClient.ListActiveJobs(ctx, repo)
 		if err == nil {
+			s.routeRepoJobs(ctx, repo, jobs)
 			allJobs = append(allJobs, jobs...)
 			jobsByRepo[repo] = jobs
 		}
 	}
+	s.forgetOldRoutes()
 	return allJobs, jobsByRepo
 }
 
@@ -224,32 +227,20 @@ func runnerServingJob(active []state.RunnerInfo, job state.QueuedJob) bool {
 	return false
 }
 
-// scaleUp spawns runners for queued jobs not yet covered, by repo priority, up to MaxRunners.
+// scaleUp spawns runners for queued jobs run-zero takes and no runner covers
+// yet, by repo priority, up to MaxRunners. Jobs left to GitHub are skipped.
 func (s *Scaler) scaleUp(ctx context.Context, active []state.RunnerInfo, tracked []string, jobsByRepo map[string][]state.QueuedJob) []state.RunnerInfo {
 	if s.state.GetSnapshot().AutoscalerStatus == "paused" || s.driver == nil {
 		return active
 	}
-	activeByRepo := make(map[string]int)
-	for _, r := range active {
-		activeByRepo[r.TargetRepo]++
-	}
-
 	for _, repo := range s.priorityMgr.SortRepos(tracked) {
 		if s.priorityMgr.IsPaused(repo) {
 			continue
 		}
-		var queued []state.QueuedJob
-		for _, j := range jobsByRepo[repo] {
-			if j.Status == "queued" {
-				queued = append(queued, j)
-			}
-		}
-		uncovered := len(queued) - activeByRepo[repo]
-		for _, job := range queued {
-			if uncovered <= 0 {
-				break
-			}
-			if runnerServingJob(active, job) {
+		taken, uncovered := s.takenJobs(repo, jobsByRepo[repo], active)
+		for _, tj := range taken {
+			job, selfHosted := tj.QueuedJob, tj.hostedLabel == ""
+			if (selfHosted && uncovered <= 0) || runnerServingJob(active, job) {
 				continue
 			}
 
@@ -264,12 +255,14 @@ func (s *Scaler) scaleUp(ctx context.Context, active []state.RunnerInfo, tracked
 				continue
 			}
 
-			info := s.spawnForJob(ctx, repo, job)
+			info := s.spawnForJob(ctx, repo, job, tj.hostedLabel)
 			if info == nil {
 				continue
 			}
 			active = append(active, *info)
-			uncovered--
+			if selfHosted {
+				uncovered--
+			}
 		}
 	}
 	return active
@@ -374,9 +367,10 @@ func (s *Scaler) resolveSizing(labels []string) (cpus, memMB int) {
 }
 
 // spawnForJob provisions a runner for one queued job; nil means nothing was
-// spawned (backing off, token failure or spawn failure).
-func (s *Scaler) spawnForJob(ctx context.Context, repo string, job state.QueuedJob) *state.RunnerInfo {
-	info := s.spawnRunner(ctx, repo, &job)
+// spawned (backing off, token failure or spawn failure). hostedLabel is the
+// GitHub-hosted label the runner claims, or "".
+func (s *Scaler) spawnForJob(ctx context.Context, repo string, job state.QueuedJob, hostedLabel string) *state.RunnerInfo {
+	info := s.spawnRunner(ctx, repo, &job, hostedLabel)
 	if info == nil {
 		return nil
 	}
@@ -390,8 +384,9 @@ func (s *Scaler) spawnForJob(ctx context.Context, repo string, job state.QueuedJ
 }
 
 // spawnRunner provisions a runner for repo: job-scoped when job is non-nil,
-// otherwise an idle standby runner that takes the repo's next job.
-func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.QueuedJob) *state.RunnerInfo {
+// otherwise an idle standby runner that takes the repo's next job. A non-empty
+// hostedLabel is registered in addition to the usual labels.
+func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.QueuedJob, hostedLabel string) *state.RunnerInfo {
 	forJob := state.QueuedJob{}
 	if job != nil {
 		forJob = *job
@@ -411,6 +406,9 @@ func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.Queued
 
 	spec := s.runnerSpec(repo, targetArch, backend, job)
 	spec.Token = token
+	if hostedLabel != "" {
+		spec.ExtraLabels = []string{hostedLabel}
+	}
 	info, err := s.driver.SpawnRunner(ctx, spec)
 	if err != nil {
 		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ❌ Failed to spawn %s runner for %s: %v", backend, repo, err))
@@ -520,7 +518,8 @@ func enrichRunners(active []state.RunnerInfo, allJobs []state.QueuedJob) {
 
 // publishFleet reconciles queue vs capacity and pushes fleet state to the dashboard.
 func (s *Scaler) publishFleet(ctx context.Context, active []state.RunnerInfo, allJobs []state.QueuedJob, tracked []string) {
-	reconciled := s.reconciler.Reconcile(allJobs, len(active), s.cfg.MaxRunners)
+	ours, left := s.splitLeft(allJobs)
+	reconciled := append(s.reconciler.Reconcile(ours, len(active), s.cfg.MaxRunners), left...)
 	s.refreshCompletedJobsAsync(ctx, tracked)
 
 	fleet := active

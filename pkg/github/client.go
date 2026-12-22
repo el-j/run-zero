@@ -29,6 +29,7 @@ type Client struct {
 	httpClient *http.Client
 	mu         sync.RWMutex
 	rateLimit  RateLimit
+	visibility map[string]repoVisibility // by lower-case repo name
 
 	etagMu sync.Mutex
 	etags  map[string]cachedResponse
@@ -67,6 +68,7 @@ func NewClient(token string, baseURL string, httpClient *http.Client) *Client {
 		token:      strings.TrimSpace(token),
 		httpClient: httpClient,
 		etags:      make(map[string]cachedResponse),
+		visibility: make(map[string]repoVisibility),
 	}
 }
 

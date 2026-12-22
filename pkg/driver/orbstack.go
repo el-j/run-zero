@@ -195,7 +195,7 @@ func runnerLabels(spec RunnerSpec) string {
 		seen[key] = true
 		out = append(out, l)
 	}
-	for _, l := range spec.Labels {
+	for _, l := range spec.RegistrationLabels() {
 		add(l)
 	}
 	add("local")

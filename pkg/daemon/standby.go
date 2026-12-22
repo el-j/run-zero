@@ -24,7 +24,7 @@ func (s *Scaler) topUpStandby(ctx context.Context, active []state.RunnerInfo, tr
 	for ; missing > 0 && len(active) < s.cfg.MaxRunners; missing-- {
 		repo := repos[s.standbyCursor%len(repos)]
 		s.standbyCursor++
-		info := s.spawnRunner(ctx, repo, nil)
+		info := s.spawnRunner(ctx, repo, nil, "")
 		if info == nil {
 			break // backing off or GitHub/driver failure; retry next cycle
 		}

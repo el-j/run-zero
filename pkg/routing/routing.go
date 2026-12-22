@@ -19,6 +19,18 @@ const (
 // DefaultMarginPercent is the hysteresis margin used when Policy.MarginPercent <= 0.
 const DefaultMarginPercent = 10
 
+// Decision reasons.
+const (
+	ReasonSelfHosted     = "self-hosted-only"
+	ReasonCustomLabel    = "custom-label"
+	ReasonModeZero       = "mode:zero"
+	ReasonModeGitHub     = "mode:github"
+	ReasonPublicRepo     = "public-repo"
+	ReasonBillingUnknown = "billing-unknown"
+	ReasonMinutesLow     = "minutes-low"
+	ReasonMinutesOK      = "minutes-ok"
+)
+
 // Policy is the routing configuration plus current billing knowledge.
 type Policy struct {
 	Mode          Mode
@@ -45,36 +57,41 @@ type Decision struct {
 }
 
 // Decide returns whether run-zero should take the job or leave it to GitHub.
-// Jobs without a hosted label, or that also carry self-hosted, are always taken.
+// Jobs that do not ask for a GitHub-hosted runner are always taken, and so are
+// jobs that also ask for a custom label: no GitHub-hosted runner carries it, so
+// leaving them would strand them.
 func Decide(p Policy, j Job) Decision {
+	if !AsksForHosted(j.Labels) {
+		return Decision{Take: true, Reason: ReasonSelfHosted}
+	}
 	label := HostedLabel(j.Labels)
-	if label == "" || hasLabel(j.Labels, "self-hosted") {
-		return Decision{Take: true, Reason: "self-hosted-only"}
+	if hasCustomLabel(j.Labels) {
+		return Decision{Take: true, HostedLabel: label, Reason: ReasonCustomLabel}
 	}
 	switch p.Mode {
 	case ModeZero:
-		return Decision{Take: true, HostedLabel: label, Reason: "mode:zero"}
+		return Decision{Take: true, HostedLabel: label, Reason: ReasonModeZero}
 	case ModeGitHub:
-		return Decision{Reason: "mode:github"}
+		return Decision{Reason: ReasonModeGitHub}
 	}
 	// auto (and any unrecognised mode)
 	if !j.Private {
-		return Decision{Reason: "public-repo"}
+		return Decision{Reason: ReasonPublicRepo}
 	}
 	if billingUnknown(p) {
 		if strings.EqualFold(p.OnUnknown, "leave") {
-			return Decision{Reason: "billing-unknown"}
+			return Decision{Reason: ReasonBillingUnknown}
 		}
-		return Decision{Take: true, HostedLabel: label, Reason: "billing-unknown"}
+		return Decision{Take: true, HostedLabel: label, Reason: ReasonBillingUnknown}
 	}
 	limit := p.Threshold
 	if p.WasZero {
 		limit += margin(p.Billing.IncludedMinutes, p.Threshold, p.MarginPercent)
 	}
 	if p.Billing.MinutesRemaining <= limit {
-		return Decision{Take: true, HostedLabel: label, Reason: "minutes-low"}
+		return Decision{Take: true, HostedLabel: label, Reason: ReasonMinutesLow}
 	}
-	return Decision{Reason: "minutes-ok"}
+	return Decision{Reason: ReasonMinutesOK}
 }
 
 func billingUnknown(p Policy) bool {
@@ -115,6 +132,26 @@ func HostedLabel(labels []string) string {
 		}
 	}
 	return ""
+}
+
+// AsksForHosted reports whether a job with these labels asks for a
+// GitHub-hosted runner: a hosted label without self-hosted.
+func AsksForHosted(labels []string) bool {
+	return HostedLabel(labels) != "" && !hasLabel(labels, "self-hosted")
+}
+
+// standardLabels are the OS and architecture labels GitHub itself assigns.
+var standardLabels = []string{"linux", "windows", "macos", "x64", "x86", "arm", "arm64"}
+
+// hasCustomLabel reports whether any label is neither GitHub-hosted nor standard.
+func hasCustomLabel(labels []string) bool {
+	for _, l := range labels {
+		l = strings.TrimSpace(l)
+		if l != "" && HostedLabel([]string{l}) == "" && !hasLabel(standardLabels, l) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasLabel(labels []string, want string) bool {

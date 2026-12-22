@@ -48,3 +48,38 @@ func TestDefaultMarginPercent(t *testing.T) {
 		t.Fatalf("DefaultMarginPercent=%d", DefaultMarginPercent)
 	}
 }
+
+// Every label a GitHub-hosted runner could carry is standard; anything else,
+// even a near miss, can only be served by a self-hosted runner.
+func TestHasCustomLabel(t *testing.T) {
+	for _, l := range []string{"linux", "windows", "macos", "x64", "x86", "arm", "arm64", "ARM64", " Linux ", "", " ", "macos-14"} {
+		if hasCustomLabel([]string{"ubuntu-latest", l}) {
+			t.Errorf("%q must be standard", l)
+		}
+	}
+	for _, l := range []string{"gpu", "local", "amd64", "linux2", "ubuntu"} {
+		if !hasCustomLabel([]string{"ubuntu-latest", l}) || !hasCustomLabel([]string{l, "ubuntu-latest"}) {
+			t.Errorf("%q must be custom", l)
+		}
+	}
+	if hasCustomLabel(nil) {
+		t.Error("no labels means no custom label")
+	}
+}
+
+func TestAsksForHosted(t *testing.T) {
+	for _, c := range []struct {
+		labels []string
+		want   bool
+	}{
+		{[]string{"ubuntu-latest"}, true},
+		{[]string{"ubuntu-latest", "gpu"}, true},
+		{[]string{"ubuntu-latest", "Self-Hosted"}, false},
+		{[]string{"gpu"}, false},
+		{nil, false},
+	} {
+		if got := AsksForHosted(c.labels); got != c.want {
+			t.Errorf("AsksForHosted(%v) = %v", c.labels, got)
+		}
+	}
+}

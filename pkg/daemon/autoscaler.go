@@ -66,6 +66,9 @@ type Scaler struct {
 	providerMgr     *provider.Manager
 	spawnBackoff    map[string]spawnBackoff
 	firstSeen       map[string]time.Time
+	routes          map[int64]jobRoute // routing memory by job ID
+	visibility      map[string]bool    // repo -> private, once known
+	wasZero         bool               // the last minutes-based decision was to take
 }
 
 // ImageBuilder rebuilds runner images; satisfied by *builder.BuildManager.
@@ -163,16 +166,21 @@ func NewScaler(
 		historyFetcher: github.NewHistoryFetcher(gh),
 		host:           sizing.DetectHostCapacity(),
 		firstSeen:      make(map[string]time.Time),
+		routes:         make(map[int64]jobRoute),
+		visibility:     make(map[string]bool),
 	}
 }
 
-// since returns the time elapsed since t on the scaler's clock.
-func (s *Scaler) since(t time.Time) time.Duration {
+// clock returns the current time on the scaler's clock.
+func (s *Scaler) clock() time.Time {
 	if s.now != nil {
-		return s.now().Sub(t)
+		return s.now()
 	}
-	return time.Since(t)
+	return time.Now()
 }
+
+// since returns the time elapsed since t on the scaler's clock.
+func (s *Scaler) since(t time.Time) time.Duration { return s.clock().Sub(t) }
 
 // logSizing reports the per-runner size and any host oversubscription once at
 // startup, in the log the dashboard shows.
@@ -232,14 +240,7 @@ func (s *Scaler) DiscoverAndSync(ctx context.Context) {
 		s.state.SetRateLimit(&rem, &lim)
 	}
 
-	// Refresh Actions Billing
-	needsBilling := s.lastBilling.IsZero() || s.since(s.lastBilling) >= time.Duration(s.cfg.ActionsBillingRefreshInterval)*time.Second
-	if needsBilling {
-		if billing, err := s.ghClient.GetActionsBilling(ctx, s.cfg.Owner, s.cfg.Org); err == nil {
-			s.lastBilling = time.Now()
-			s.state.SetActionsBilling(billing)
-		}
-	}
+	s.refreshBilling(ctx)
 }
 
 // isStartingStatus reports whether a runner is still coming up (e.g. an OrbStack VM

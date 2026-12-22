@@ -14,8 +14,49 @@ type userAccountResponse struct {
 
 type repositoryItem struct {
 	FullName string  `json:"full_name"`
+	Private  bool    `json:"private"`
 	Archived bool    `json:"archived"`
 	PushedAt *string `json:"pushed_at"`
+}
+
+const (
+	// visibilityTTL is how long a repo's visibility is trusted.
+	visibilityTTL = time.Hour
+	// visibilityRetry spaces out lookups after a failed one.
+	visibilityRetry = time.Minute
+)
+
+// repoVisibility is a cached visibility lookup (or its error).
+type repoVisibility struct {
+	private bool
+	err     error
+	until   time.Time
+}
+
+func (c *Client) rememberVisibility(repo string, v repoVisibility) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.visibility[strings.ToLower(repo)] = v
+}
+
+// IsPrivate reports whether repo ("owner/name") is private or internal, from
+// the last repository listing or else a lookup, cached for visibilityTTL.
+func (c *Client) IsPrivate(ctx context.Context, repo string) (bool, error) {
+	c.mu.RLock()
+	v, ok := c.visibility[strings.ToLower(repo)]
+	c.mu.RUnlock()
+	if ok && c.now().Before(v.until) {
+		return v.private, v.err
+	}
+
+	var item repositoryItem
+	if _, err := c.DoRequest(ctx, "GET", "/repos/"+repo, nil, &item); err != nil {
+		v = repoVisibility{err: fmt.Errorf("failed reading visibility of %s: %w", repo, err), until: c.now().Add(visibilityRetry)}
+	} else {
+		v = repoVisibility{private: item.Private, until: c.now().Add(visibilityTTL)}
+	}
+	c.rememberVisibility(repo, v)
+	return v.private, v.err
 }
 
 // DiscoverRepositories retrieves the active repositories for the given owner or reposConfig list.
@@ -56,6 +97,10 @@ func (c *Client) DiscoverRepositories(
 				break
 			}
 			return nil, fmt.Errorf("failed discovering repositories on page %d: %w", page, err)
+		}
+
+		for _, item := range items {
+			c.rememberVisibility(item.FullName, repoVisibility{private: item.Private, until: c.now().Add(visibilityTTL)})
 		}
 
 		var reachedCutoff bool
