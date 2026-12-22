@@ -173,7 +173,9 @@ What run-zero does so that nothing stays stale:
   elsewhere, is deregistered and removed. Busy runners and the standby pool are exempt.
 - An in-progress job whose runner is gone (missing locally and offline or unregistered on GitHub for
   2 minutes) is marked `STALE`. Its run is cancelled once no other job of that run is still alive, and its
-  failed jobs are then re-run, up to run attempt 3. This survives a daemon restart.
+  failed jobs are then re-run, up to run attempt 3. This survives a daemon restart. **It also happens when
+  you stop a busy runner in the dashboard:** about 2 minutes later its run is cancelled and re-run. To end
+  a job for good, cancel its run instead.
 - Both rely on GitHub behaviour the runbook also checks: that GitHub refuses to deregister a busy
   runner, and that re-running failed jobs includes cancelled ones.
 
@@ -185,8 +187,12 @@ Limits of the label claim, besides being unverified:
 - Only GitHub's standard label names count (`ubuntu-latest`, `ubuntu-24.04-arm`, `macos-15-xlarge`, …).
   Names of larger runners you defined yourself, such as `ubuntu-latest-8-cores`, count as custom labels
   and are always taken by run-zero.
-- While a runner with a hosted label is online, GitHub may give it any matching job of that repo (in org
-  mode, of the org), not only the one it was started for.
+- While a runner with a hosted label is online, GitHub may give it any matching job of its repo, not only
+  the one it was started for.
+- [VM routing](#-hybrid-auto-routing) is therefore best effort for jobs that ask
+  for nothing but a hosted label. run-zero starts a VM for a job that needs one, but GitHub may hand the
+  job to a container runner that carries the same label. Add a label only the VM has, for example
+  `runs-on: [ubuntu-latest, vm]`, to rule that out; such a job always runs on run-zero.
 
 `runzero mode status` shows the mode, the remaining minutes and where jobs go now. The dashboard header
 shows the same, and each queued job shows the reason for its routing.
@@ -509,7 +515,7 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `ACCESS_TOKEN` | GitHub Personal Access Token (PAT) with `repo` scope | *Required* |
 | `OWNER` | GitHub username to auto-discover all owned repos | *None* |
 | `REPOS` | Comma-separated list of target repos (`owner/repo`) | *None* |
-| `ORG` | Organization mode: runners register at org scope and serve queued jobs from the org's active repos | *None* |
+| `ORG` | Organization mode: watch the org's active repos. Each runner registers with, and only serves, the repo it was started for | *None* |
 | `RUNNER_BACKEND` | Execution driver for every job: `auto` (containers, with `AUTO_ROUTE_VM` sending VM jobs to `VM_BACKEND`), `docker`, `orbstack-vm`, `wsl2` or `multipass` | `auto` |
 | `AUTO_ROUTE_VM` | Automatically route browser/systemd/e2e jobs to VMs | `true` |
 | `AUTO_DISCOVER_REPOS` | Automatically discover and monitor all user repos | `true` |
@@ -519,7 +525,7 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `CACHE_ENABLED` | Enable persistent package/tool caching across runners | `true` |
 | `ACTIONS_CACHE_ENABLED` | **Experimental, opt-in.** Patch runners to use the local `actions/cache` server (see [Local Actions cache](#-local-actions-cache)). Not verified with real GitHub jobs; independent of `CACHE_ENABLED` | `false` |
 | `ACTIONS_CACHE_SERVER_URL` | Address of that server as runners and job containers reach it: `http(s)://host[:port]`, no path | `http://host.orb.internal:49508` |
-| `MIN_RUNNERS` | Warm standby pool: idle runners kept ready after queued jobs are served (org scope in ORG mode, else round-robin across tracked repos by priority; capped by `MAX_RUNNERS`; exempt from idle reaping, but an idle one gives way to a waiting job it cannot serve) | `0` |
+| `MIN_RUNNERS` | Warm standby pool: idle runners kept ready after queued jobs are served (round-robin across tracked repos by priority, each serving its own repo; capped by `MAX_RUNNERS`; exempt from idle reaping, but an idle one gives way to a waiting job it cannot serve) | `0` |
 | `MAX_RUNNERS` | Maximum concurrent runner instances | `4` |
 | `MAX_RUNNERS_MACOS` | Maximum concurrent macOS VM runners (hard-capped at 2 per Apple Virtualization framework limit) | `2` |
 | `MAX_RUNNERS_WINDOWS` | Maximum concurrent Windows VM runners | `2` |

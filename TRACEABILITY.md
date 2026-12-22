@@ -19,7 +19,7 @@ Claimed in: **R** = `README.md`, **W** = website (`website/src`), **E** = `E2E_T
 |---|---|---|---|---|---|
 | F-01 | Queue-driven autoscaling: one ephemeral runner per queued job, torn down when the job completes | R, W | `pkg/daemon/scale_cycle.go`, `pkg/daemon/autoscaler.go` | `pkg/daemon/scale_cycle_test.go`, `pkg/daemon/autoscaler_test.go`, `website/e2e/journeys.spec.js` | ✅ |
 | F-02 | Repo auto-discovery (owner, org or explicit list, active-days filter) | R, W | `pkg/github/discovery.go`, `pkg/github/poller.go` | `pkg/github/discovery_test.go`, `pkg/github/poller_test.go` | ✅ |
-| F-03 | Org mode: runners register at org scope | R | `pkg/github/registration.go` | `pkg/github/registration_test.go` | ✅ |
+| F-03 | Org mode: the org's active repos are watched; each runner registers with the repo it is for | R | `pkg/github/discovery.go`, `pkg/github/registration.go` | `pkg/github/discovery_test.go`, `pkg/github/registration_test.go` | ✅ |
 | F-04 | Docker container backend | R, W | `pkg/driver/docker.go`, `pkg/driver/docker_ops.go` | `pkg/driver/docker_test.go` | ✅ |
 | F-05 | OrbStack VM backend, direct or through the host VM bridge (sizing, cache mounts and proxies forwarded) | R, W | `pkg/driver/orbstack.go`, `pkg/driver/orbstack_ops.go`, `pkg/driver/bridge.go`, `pkg/bridge/server.go`, `pkg/bridge/handlers.go`, `cmd/runzero/bridge.go` | `pkg/driver/orbstack_test.go`, `pkg/driver/bridge_test.go`, `pkg/bridge/server_test.go`, `pkg/bridge/roundtrip_test.go` | ✅ |
 | F-06 | WSL2 backend (per-job distro from `WSL_BASE_TARBALL`, or a shared `WSL_DISTRO_BASE`) | R | `pkg/driver/wsl.go`, `pkg/driver/guest.go`, `pkg/daemon/init.go` | `pkg/driver/vm_drivers_test.go`, `pkg/daemon/daemon_extra_test.go` | ⚠️ not yet run on a real Windows host |

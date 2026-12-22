@@ -485,9 +485,8 @@
         </td>
         <td>
           Warm standby pool: idle runners kept ready after queued jobs are
-          served (org scope in <code>ORG</code> mode, else round-robin across
-          repos by priority; capped by <code>MAX_RUNNERS</code>; exempt from
-          idle reaping).
+          served (round-robin across repos by priority, each serving its own
+          repo; capped by <code>MAX_RUNNERS</code>; exempt from idle reaping).
         </td>
       </tr>
       <tr>
@@ -507,8 +506,8 @@
           <em>Optional</em>
         </td>
         <td>
-          Organization mode: runners register at org scope and serve the org's
-          active repositories.
+          Organization mode: watch the org's active repositories. Each runner
+          registers with, and only serves, the repository it was started for.
         </td>
       </tr>
       <tr>
