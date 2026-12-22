@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +27,8 @@ type staleRig struct {
 	clock     time.Time
 	runnerRef string
 	attempt   int
+	siblings  []state.QueuedJob
+	onCancel  func()
 }
 
 func newStaleRig(t *testing.T) *staleRig {
@@ -35,6 +39,9 @@ func newStaleRig(t *testing.T) *staleRig {
 		body := ""
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/cancel"):
+			if s.onCancel != nil {
+				s.onCancel()
+			}
 			w.WriteHeader(s.cancel)
 			return
 		case strings.HasSuffix(r.URL.Path, "/rerun-failed-jobs"):
@@ -66,6 +73,7 @@ func (s *staleRig) pass(d time.Duration, inProgress bool, local ...state.RunnerI
 	var jobs []state.QueuedJob
 	if inProgress {
 		jobs = []state.QueuedJob{{ID: 1, RunID: 55, Name: "build", Repo: "o/r", Status: "in_progress", RunnerName: &s.runnerRef, RunAttempt: &s.attempt}}
+		jobs = append(jobs, s.siblings...)
 	}
 	return s.RecoverStaleJobs(context.Background(), local, jobs)[1]
 }
@@ -81,7 +89,7 @@ func (s *staleRig) lastLog() string {
 
 func TestRecoverStaleJobs_CancelsThenRerunsOnce(t *testing.T) {
 	s := newStaleRig(t)
-	if s.pass(0, true) != "" || s.pass(staleAfter-1, true) != "" || len(s.calls) != 0 {
+	if s.pass(0, true) != "" || s.pass(staleAfter-1, true) != "" || s.cancels() != 0 {
 		t.Fatalf("too early: %v", s.calls)
 	}
 	if got := s.pass(1, true); !strings.Contains(got, "will be re-run") || s.cancels() != 1 {
@@ -133,8 +141,20 @@ func TestRecoverStaleJobs_LeavesLiveAndForeignRunnersAlone(t *testing.T) {
 	s.pass(0, true)
 	s.pass(staleAfter, true)
 	s.runners = `[{"name":"runzero-dead","status":"offline"}]`
-	if s.pass(staleAfter-1, true) != "" || s.pass(1, true) == "" {
-		t.Error("an online runner must restart the wait, an offline one is stale")
+	if s.pass(staleAfter, true) != "" || s.pass(staleAfter-1, true) != "" || s.pass(1, true) == "" {
+		t.Error("a runner is stale once GitHub has called it offline for staleAfter")
+	}
+	// While online it is not listed again on every pass.
+	s = newStaleRig(t)
+	s.runners = `[{"name":"runzero-dead","status":"online"}]`
+	s.pass(0, true)
+	s.pass(staleAfter-1, true)
+	if n := s.calls["GET /repos/o/r/actions/runners"]; n != 1 {
+		t.Errorf("%d listings, want 1", n)
+	}
+	s.pass(1, true)
+	if n := s.calls["GET /repos/o/r/actions/runners"]; n != 2 {
+		t.Errorf("%d listings, want 2", n)
 	}
 	if NewReaper(nil, nil, Timeouts{}).RecoverStaleJobs(context.Background(), nil, nil) != nil {
 		t.Error("no GitHub client, nothing to say")
@@ -275,5 +295,244 @@ func TestReconcile_IdleRunnerIsDeregisteredBeforeItIsStopped(t *testing.T) {
 	r.Reconcile(context.Background(), runners[1:], 1)
 	if _, ok := r.Registration("runzero-a"); ok {
 		t.Fatal("gone runner still remembered")
+	}
+}
+
+// Cancelling a run would kill its healthy jobs, so it waits for them.
+func TestRecoverStaleJobs_HoldsTheCancelForLiveSiblings(t *testing.T) {
+	hosted, remote, localName, dead := "GitHub Actions 3", "runzero-remote", "runzero-local", "runzero-dead2"
+	job := func(name *string) state.QueuedJob {
+		return state.QueuedJob{ID: 2, RunID: 55, Repo: "o/r", Status: "in_progress", RunnerName: name}
+	}
+	local := state.RunnerInfo{Name: localName}
+	for name, sibling := range map[string]state.QueuedJob{"hosted": job(&hosted), "other host": job(&remote), "local": job(&localName), "unnamed": job(nil)} {
+		s := newStaleRig(t)
+		s.runners = `[{"name":"runzero-remote","status":"online"}]`
+		s.siblings = []state.QueuedJob{sibling}
+		s.pass(0, true, local)
+		if got := s.pass(staleAfter, true, local); !strings.Contains(got, "waiting for the run's other jobs") || s.cancels() != 0 {
+			t.Fatalf("%s: %q, %d cancels", name, got, s.cancels())
+		}
+		s.pass(recoveryWindow+1, true, local) // a long sibling does not make it give up
+		// GitHub fails the lost job itself and the run ends: its failed jobs are re-run.
+		s.run = `{"status":"completed","conclusion":"failure","run_attempt":1}`
+		s.pass(1, false)
+		if s.cancels() != 0 || s.reruns() != 1 {
+			t.Fatalf("%s: %v", name, s.calls)
+		}
+	}
+	// Siblings that are queued, done with, in other runs or equally lost do not hold it.
+	other := job(&hosted)
+	other.RunID = 56
+	queued := job(nil)
+	queued.Status = "queued"
+	s := newStaleRig(t)
+	s.siblings = []state.QueuedJob{other, queued, job(&dead)}
+	s.pass(0, true)
+	s.pass(staleAfter, true)
+	if s.cancels() != 1 {
+		t.Fatalf("cancelled %d times", s.cancels())
+	}
+	// Once the sibling is over the held cancel goes out.
+	s = newStaleRig(t)
+	s.siblings = []state.QueuedJob{job(&hosted)}
+	s.pass(0, true)
+	s.pass(staleAfter, true)
+	s.siblings = nil
+	s.pass(1, true)
+	if s.cancels() != 1 {
+		t.Fatal("held cancel never sent")
+	}
+}
+
+func TestRecoverStaleJobs_ForgetsARunnerThatComesBack(t *testing.T) {
+	s := newStaleRig(t)
+	hosted := "GitHub Actions 3"
+	s.siblings = []state.QueuedJob{{ID: 2, RunID: 55, Repo: "o/r", Status: "in_progress", RunnerName: &hosted}}
+	s.pass(0, true)
+	s.pass(staleAfter, true)
+	s.runners = `[{"name":"runzero-dead","status":"online"}]`
+	if got := s.pass(1, true); got != "" {
+		t.Fatalf("still stale: %q", got)
+	}
+	s.run = `{"status":"completed","conclusion":"failure","run_attempt":1}`
+	s.pass(1, false)
+	if s.reruns() != 0 {
+		t.Fatal("re-ran a run whose failure has nothing to do with a lost runner")
+	}
+}
+
+func TestReconcile_OfflineBlipOfALiveLocalRunnerIsHarmless(t *testing.T) {
+	gh, calls := zombieGitHub(t, http.StatusAccepted, 0)
+	d := &mockDriver{}
+	r := NewReaper(d, gh, Timeouts{IdleSeconds: 600, UnregisteredSeconds: 180, BusySeconds: 7200})
+	r.SetExecutor(&mockCmdExecutor{})
+	now := time.Now()
+	r.Now = func() time.Time { return now }
+	created := now.Add(-time.Hour).UTC().Format(time.RFC3339)
+	local := []state.RunnerInfo{{ID: "x", Name: "runzero-zombie", TargetRepo: "o/z", CreatedAt: &created}}
+	r.Reconcile(context.Background(), local, 0)
+	now = now.Add(staleAfter)
+	r.Reconcile(context.Background(), local, 0)
+	for _, c := range *calls {
+		if strings.HasSuffix(c, "/cancel") || strings.HasPrefix(c, "DELETE") {
+			t.Errorf("%s while the runner is alive locally", c)
+		}
+	}
+	if len(d.stopped) != 0 {
+		t.Error("stopped for a short offline blip")
+	}
+	now = now.Add(61 * time.Second)
+	r.Reconcile(context.Background(), local, 0)
+	if len(d.stopped) != 1 {
+		t.Error("offline for longer than the limit: it is dead")
+	}
+}
+
+// restart replaces the reaper with a fresh one reading the same state file.
+func (s *staleRig) restart(t *testing.T, file string) {
+	t.Helper()
+	old := s.Reaper
+	s.Reaper = NewReaper(old.driver, old.ghClient, Timeouts{})
+	s.Now, s.Logf = old.Now, old.Logf
+	if err := s.LoadRecoveries(file); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRecoveriesSurviveARestart(t *testing.T) {
+	for name, c := range map[string]struct {
+		attempt, reruns int
+	}{"re-run": {1, 1}, "attempt cap": {maxAutoAttempts, 0}} {
+		file := filepath.Join(t.TempDir(), "state", "recoveries.json")
+		s := newStaleRig(t)
+		s.attempt = c.attempt
+		s.run = fmt.Sprintf(`{"status":"completed","conclusion":"cancelled","run_attempt":%d}`, c.attempt)
+		s.restart(t, file) // no file yet
+		savedFirst := false
+		s.onCancel = func() {
+			data, _ := os.ReadFile(file)
+			savedFirst = strings.Contains(string(data), `"55"`) && strings.Contains(string(data), `"cancelled": true`)
+		}
+		s.pass(0, true)
+		s.pass(staleAfter, true)
+		if !savedFirst {
+			t.Fatalf("%s: not saved before the cancel", name)
+		}
+		s.clock = s.clock.Add(2 * recoveryWindow) // the daemon was down for long
+		s.restart(t, file)
+		s.pass(0, false)
+		if s.reruns() != c.reruns {
+			t.Fatalf("%s: %d re-runs, want %d", name, s.reruns(), c.reruns)
+		}
+		s.restart(t, file)
+		if len(s.recoveries) != 0 {
+			t.Fatalf("%s: finished recovery still saved", name)
+		}
+	}
+}
+
+// The daemon may die between saving a recovery and cancelling the run.
+func TestRestartedRecoverySendsTheCancelAgain(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "recoveries.json")
+	s := newStaleRig(t)
+	s.restart(t, file)
+	s.pass(0, true)
+	s.pass(staleAfter, true)
+	s.restart(t, file)
+	if s.pass(1, true) != "" || s.cancels() != 1 {
+		t.Fatal("a restarted reaper checks the runner again first")
+	}
+	s.cancel = http.StatusInternalServerError
+	s.pass(staleAfter, true)
+	if s.cancels() != 2 {
+		t.Fatalf("cancelled %d times, want 2", s.cancels())
+	}
+	s.pass(1, false) // the first cancel had come through after all
+	if s.reruns() != 1 {
+		t.Fatal("not re-run")
+	}
+}
+
+func TestLoadRecoveries_Unusable(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "recoveries.json")
+	s := newStaleRig(t)
+	if s.LoadRecoveries(dir) == nil {
+		t.Error("a directory is not a state file")
+	}
+	for content, wantErr := range map[string]bool{`{`: true, `{"55":null}`: false, `{"55":{"repo":"o/r"}}`: false} {
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.LoadRecoveries(file); (err != nil) != wantErr {
+			t.Errorf("%s: %v", content, err)
+		}
+	}
+	if replaceFile(filepath.Join(dir, "gone\x00"), nil) == nil {
+		t.Error("an unwritable file must be reported")
+	}
+	if err := os.WriteFile(file, []byte(`{"1":{"runners":{"a":true}},"2":{}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.LoadRecoveries(file); err != nil || !s.recoveries[1].Runners["a"] || s.recoveries[2].Runners == nil {
+		t.Errorf("dead runners not restored: %v", err)
+	}
+	// A recovery that cannot be saved is still carried out, and logged.
+	s = newStaleRig(t)
+	if err := s.LoadRecoveries(filepath.Join(file, "sub")); err == nil {
+		t.Error("a path below a file cannot be read")
+	}
+	s.pass(0, true)
+	s.pass(staleAfter, true)
+	if s.cancels() != 1 || !strings.Contains(strings.Join(s.logs, "\n"), "Could not save") {
+		t.Fatalf("%v", s.logs)
+	}
+}
+
+// Someone re-ran the run, and the new attempt lost its runner as well.
+func TestRecoverStaleJobs_NewAttemptIsANewRecovery(t *testing.T) {
+	s := newStaleRig(t)
+	s.pass(0, true)
+	s.pass(staleAfter, true)
+	s.attempt, s.runnerRef = 2, "runzero-dead2"
+	s.pass(1, true)
+	s.pass(staleAfter, true)
+	s.run = `{"status":"completed","conclusion":"cancelled","run_attempt":2}`
+	s.pass(1, false)
+	if s.cancels() != 2 || s.reruns() != 1 {
+		t.Fatalf("%v", s.calls)
+	}
+}
+
+// The lost job was failed by GitHub, its repo is not polled, the run goes on.
+func TestHeldRecoveryLastsAsLongAsTheRun(t *testing.T) {
+	hosted := "GitHub Actions 3"
+	for run, kept := range map[string]bool{`{"status":"in_progress"}`: true, "": false} {
+		s := newStaleRig(t)
+		s.siblings = []state.QueuedJob{{ID: 2, RunID: 55, Repo: "o/r", Status: "in_progress", RunnerName: &hosted}}
+		s.pass(0, true)
+		s.pass(staleAfter, true)
+		s.run = run
+		s.pass(recoveryWindow+1, false)
+		if (len(s.recoveries) == 1) != kept {
+			t.Errorf("run %q: kept = %v, want %v", run, !kept, kept)
+		}
+	}
+}
+
+func TestPresenceIsForgottenAfterTheRecoveryWindow(t *testing.T) {
+	s := newStaleRig(t)
+	s.noteOffline("runzero-x")
+	s.pass(recoveryWindow, false)
+	if len(s.presences) != 1 {
+		t.Error("forgotten too early")
+	}
+	s.pass(1, false)
+	if len(s.presences) != 0 {
+		t.Error("never forgotten")
+	}
+	if NewReaper(nil, nil, Timeouts{}).timeouts != DefaultTimeouts() {
+		t.Error("no timeouts given: the defaults apply")
 	}
 }

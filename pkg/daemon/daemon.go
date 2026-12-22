@@ -61,6 +61,9 @@ func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *D
 	rec := github.NewReconciler(pm)
 	reaperInst := initReaper(cfg, runnerDriver, ghClient)
 	reaperInst.Logf = func(format string, args ...any) { st.AppendLog(fmt.Sprintf(format, args...)) }
+	if err := reaperInst.LoadRecoveries(filepath.Join(stateDir(), "recoveries.json")); err != nil {
+		st.AppendLog(fmt.Sprintf("[Reaper] ⚠️ Could not read the pending re-runs of the last session: %v", err))
+	}
 	scaler := NewScaler(cfg, st, runnerDriver, ghClient, pm, rec, poller, reaperInst)
 	// One build manager per process: builds started by the scaler, the startup
 	// check or the dashboard all show up in the dashboard and never overlap.
@@ -174,7 +177,7 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return err
 	}
 	if d.buildMgr != nil && d.inspector != nil {
-		go startupReconcile(ctx, d.buildMgr, d.inspector, d.cfg.RunnerArch)
+		go startupReconcile(ctx, d.buildMgr, d.inspector, d.cfg.Snapshot().RunnerArch)
 	}
 	if d.scaler != nil {
 		go d.scaler.Start(ctx)

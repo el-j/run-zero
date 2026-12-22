@@ -328,7 +328,7 @@ func TestScaleCycle_ReapsOnlyRunnersWhoseWorkIsDone(t *testing.T) {
 
 func TestScaleCycle_ReaperRemovesOrphansAndRecollects(t *testing.T) {
 	routes := map[string]string{
-		"/repos/o/r/actions/runners":          `{"runners":[{"id":9,"name":"runzero-orphan","status":"offline","busy":false}]}`,
+		"/repos/o/r/actions/runners":          `{"runners":[]}`,
 		"/repos/el-j/herbful/actions/runners": `{"runners":[{"id":10,"name":"runzero-j1-r2-amd64-el-j-herbful-abc","status":"online","busy":true}]}`,
 	}
 	_, gh := newFakeGH(t, routes)

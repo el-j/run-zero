@@ -3,15 +3,19 @@ package reaper
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/el-j/run-zero/pkg/github"
 	"github.com/el-j/run-zero/pkg/state"
 )
 
 const (
-	// staleAfter is how long an in-progress job may be without its runner
-	// before the registration is checked, and the pause between cancel attempts.
+	// runnerPrefix starts the name of every runner run-zero spawns.
+	runnerPrefix = "runzero-"
+	// staleAfter is how long GitHub must report a runner offline before it is
+	// taken for dead, and the pause between cancel attempts.
 	staleAfter = 2 * time.Minute
 	// recoveryWindow is how long a cancelled run is awaited before giving up on its re-run.
 	recoveryWindow = time.Hour
@@ -23,62 +27,69 @@ const (
 	fullRunnerPage = 100
 )
 
-// recovery tracks one run that lost a runner: cancel it, then re-run its failed jobs.
-type recovery struct {
-	repo       string
-	attempt    int // run attempt that lost its runner
-	since      time.Time
-	lastCancel time.Time
-	cancelled  bool
-	runners    map[string]bool // dead runners
-}
-
-// RecoverStaleJobs finds in-progress jobs whose run-zero runner is gone: no
-// local runner of that name for staleAfter, and GitHub does not report it
-// online either. Their run is cancelled and its failed jobs are re-run. It
-// returns why each such job is stale, by job ID. jobs are the active jobs of
-// this cycle.
+// RecoverStaleJobs finds in-progress jobs whose run-zero runner is dead: not
+// running locally, and offline or unregistered on GitHub for staleAfter. Their
+// run is cancelled once no other job of it is alive, and its failed jobs are
+// re-run. It returns why each such job is stale, by job ID. jobs are the active
+// jobs of this cycle.
 func (r *Reaper) RecoverStaleJobs(ctx context.Context, localRunners []state.RunnerInfo, jobs []state.QueuedJob) map[int64]string {
 	if r.ghClient == nil {
 		return nil
 	}
-	local := make(map[string]bool, len(localRunners))
-	for _, runner := range localRunners {
-		local[runner.Name] = true
+	for name, p := range r.presences {
+		if r.now().Sub(p.checked) > recoveryWindow {
+			delete(r.presences, name)
+		}
 	}
-	stale := make(map[int64]string)
-	missing := make(map[int64]time.Time)
+	stale := r.recoverJobs(ctx, runnerNames(localRunners), jobs)
 	activeRuns := make(map[int64]bool)
-	listings := make(map[string]map[string]string)
 	for _, j := range jobs {
 		activeRuns[j.RunID] = true
-		if j.Status != "in_progress" || j.RunnerName == nil || !strings.HasPrefix(*j.RunnerName, "runzero-") {
-			continue
-		}
-		if rec := r.recoveries[j.RunID]; rec != nil && rec.cancelled && rec.runners[*j.RunnerName] {
-			stale[j.ID] = r.recoverRun(ctx, j)
-			continue
-		}
-		if local[*j.RunnerName] {
-			continue
-		}
-		since, ok := r.missingSince[j.ID]
-		if !ok {
-			since = r.now()
-		}
-		if r.now().Sub(since) >= staleAfter {
-			switch r.heartbeat(ctx, j.Repo, *j.RunnerName, listings) {
-			case "offline":
-				stale[j.ID] = r.recoverRun(ctx, j)
-			case "online": // served by another run-zero host
-				since = r.now()
-			}
-		}
-		missing[j.ID] = since
 	}
-	r.missingSince = missing
 	r.rerunRecovered(ctx, activeRuns)
 	return stale
+}
+
+// recoverJobs starts or continues the recovery of the jobs held by dead runners
+// and returns the explanation for each, by job ID.
+func (r *Reaper) recoverJobs(ctx context.Context, local map[string]bool, jobs []state.QueuedJob) map[int64]string {
+	dead := make(map[string]bool)
+	listings := make(map[string]map[string]string)
+	for _, j := range jobs {
+		name := runzeroRunner(j)
+		if _, checked := dead[name]; checked || name == "" {
+			continue
+		}
+		dead[name] = !local[name] && (r.recoveries[j.RunID].cancelling(name) || r.isDead(ctx, j.Repo, name, listings))
+	}
+	stale := make(map[int64]string)
+	for _, j := range jobs {
+		name := runzeroRunner(j)
+		switch {
+		case name == "":
+		case dead[name]:
+			stale[j.ID] = r.recoverRun(ctx, j, hasLiveSibling(j, jobs, dead))
+		case local[name] || r.online(name):
+			r.runnerIsBack(j.RunID, name)
+		}
+	}
+	return stale
+}
+
+// runzeroRunner returns the name of the run-zero runner executing j, or "".
+func runzeroRunner(j state.QueuedJob) string {
+	if j.Status != "in_progress" || j.RunnerName == nil || !strings.HasPrefix(*j.RunnerName, runnerPrefix) {
+		return ""
+	}
+	return *j.RunnerName
+}
+
+// hasLiveSibling reports whether another job of j's run is being executed.
+// Cancelling the run would kill it. Only a runner known to be dead counts as such.
+func hasLiveSibling(j state.QueuedJob, jobs []state.QueuedJob, dead map[string]bool) bool {
+	return slices.ContainsFunc(jobs, func(o state.QueuedJob) bool {
+		return o.RunID == j.RunID && o.Status == "in_progress" && !dead[runzeroRunner(o)]
+	})
 }
 
 // heartbeat reports whether GitHub sees runner name of repo "online" or
@@ -104,35 +115,52 @@ func (r *Reaper) heartbeat(ctx context.Context, repo, name string, listings map[
 	return "offline"
 }
 
-// recoverRun cancels the run of job j, whose runner is dead, and notes it for
-// a re-run of its failed jobs. It returns the explanation shown to the user.
-func (r *Reaper) recoverRun(ctx context.Context, j state.QueuedJob) string {
+// recoverRun notes the run of job j, whose runner is dead, for a re-run of its
+// failed jobs, and cancels it unless hold is set. It returns the explanation
+// shown to the user.
+func (r *Reaper) recoverRun(ctx context.Context, j state.QueuedJob, hold bool) string {
+	attempt := 0
+	if j.RunAttempt != nil {
+		attempt = *j.RunAttempt
+	}
 	rec := r.recoveries[j.RunID]
-	if rec == nil {
-		rec = &recovery{repo: j.Repo, since: r.now(), runners: make(map[string]bool)}
-		if j.RunAttempt != nil {
-			rec.attempt = *j.RunAttempt
-		}
+	if rec == nil || attempt > rec.Attempt {
+		rec = &recovery{Repo: j.Repo, Attempt: attempt, Runners: make(map[string]bool), since: r.now()}
 		r.recoveries[j.RunID] = rec
 	}
-	rec.runners[*j.RunnerName] = true
-
-	if !rec.cancelled && (rec.lastCancel.IsZero() || r.now().Sub(rec.lastCancel) >= staleAfter) {
-		rec.lastCancel = r.now()
-		if err := r.ghClient.TriggerWorkflowAction(ctx, j.Repo, j.RunID, "cancel"); err != nil {
-			r.logf("[Reaper] ⚠️ Could not cancel run #%d orphaned on dead runner %s (%s): %v", j.RunID, *j.RunnerName, j.Repo, err)
-		} else {
-			rec.cancelled = true
-			r.logf("[Reaper] 🧟 Cancelled run #%d: job %q was orphaned on dead runner %s (%s)", j.RunID, j.Name, *j.RunnerName, j.Repo)
-		}
+	if !rec.Runners[*j.RunnerName] {
+		rec.Runners[*j.RunnerName] = true
+		r.saveRecoveries()
+	}
+	if !hold && (!rec.Cancelled || rec.unconfirmed) && (rec.lastCancel.IsZero() || r.now().Sub(rec.lastCancel) >= staleAfter) {
+		r.cancelRun(ctx, j, rec)
 	}
 	switch {
-	case !rec.cancelled:
+	case !rec.Cancelled && hold:
+		return "runner is gone; waiting for the run's other jobs before its failed jobs are re-run"
+	case !rec.Cancelled:
 		return "runner is gone and the run could not be cancelled; cancel and re-run it on GitHub"
-	case rec.attempt >= maxAutoAttempts:
-		return fmt.Sprintf("runner is gone; run cancelled, not re-run after %d attempts", rec.attempt)
+	case rec.Attempt >= maxAutoAttempts:
+		return fmt.Sprintf("runner is gone; run cancelled, not re-run after %d attempts", rec.Attempt)
 	}
 	return "runner is gone; run cancelled, failed jobs will be re-run"
+}
+
+// cancelRun cancels the run of job j. The intent is saved first: a daemon that
+// dies right after the cancel must still know to re-run the run.
+func (r *Reaper) cancelRun(ctx context.Context, j state.QueuedJob, rec *recovery) {
+	rec.lastCancel = r.now()
+	rec.Cancelled = true
+	r.saveRecoveries()
+	if err := r.ghClient.TriggerWorkflowAction(ctx, j.Repo, j.RunID, "cancel"); err != nil {
+		rec.Cancelled = rec.unconfirmed // an earlier cancel may have come through
+		r.saveRecoveries()
+		r.logf("[Reaper] ⚠️ Could not cancel run #%d orphaned on dead runner %s (%s): %v", j.RunID, *j.RunnerName, j.Repo, err)
+		return
+	}
+	rec.unconfirmed = false
+	rec.since = r.now()
+	r.logf("[Reaper] 🧟 Cancelled run #%d: job %q was orphaned on dead runner %s (%s)", j.RunID, j.Name, *j.RunnerName, j.Repo)
 }
 
 // rerunRecovered re-runs the failed jobs of recovered runs that have finished.
@@ -140,31 +168,39 @@ func (r *Reaper) recoverRun(ctx context.Context, j state.QueuedJob) string {
 // active jobs wait.
 func (r *Reaper) rerunRecovered(ctx context.Context, activeRuns map[int64]bool) {
 	for id, rec := range r.recoveries {
+		running := activeRuns[id]
+		if !running {
+			run, err := r.ghClient.GetWorkflowRun(ctx, rec.Repo, id)
+			if err == nil && run.Status == "completed" {
+				r.finishRecovery(ctx, id, rec, run)
+				r.dropRecovery(id)
+				continue
+			}
+			running = err == nil
+		}
+		if running && !rec.Cancelled {
+			rec.since = r.now() // held back for its other jobs, however long they take
+		}
 		if r.now().Sub(rec.since) > recoveryWindow {
-			delete(r.recoveries, id)
-			r.logf("[Reaper] ⚠️ Run #%d (%s) lost its runner and did not finish in time; re-run it from the dashboard", id, rec.repo)
-			continue
+			r.dropRecovery(id)
+			r.logf("[Reaper] ⚠️ Run #%d (%s) lost its runner and did not finish in time; re-run it from the dashboard", id, rec.Repo)
 		}
-		if activeRuns[id] {
-			continue
-		}
-		run, err := r.ghClient.GetWorkflowRun(ctx, rec.repo, id)
-		if err != nil || run.Status != "completed" {
-			continue
-		}
-		delete(r.recoveries, id)
-		// Leave it alone when someone re-ran or cancelled it, or it passed after all.
-		if run.RunAttempt > rec.attempt || run.Conclusion == "success" || (run.Conclusion == "cancelled" && !rec.cancelled) {
-			continue
-		}
-		if rec.attempt >= maxAutoAttempts {
-			r.logf("[Reaper] ⚠️ Run #%d (%s) lost its runner on attempt %d; not re-running it again", id, rec.repo, rec.attempt)
-			continue
-		}
-		if err := r.ghClient.TriggerWorkflowAction(ctx, rec.repo, id, "rerun-failed"); err != nil {
-			r.logf("[Reaper] ⚠️ Could not re-run the failed jobs of run #%d (%s), re-run it from the dashboard: %v", id, rec.repo, err)
-			continue
-		}
-		r.logf("[Reaper] 🔁 Re-running the failed jobs of run #%d (%s), which lost its runner", id, rec.repo)
 	}
+}
+
+// finishRecovery re-runs the failed jobs of a completed run, unless someone
+// re-ran or cancelled it, it passed after all, or it keeps losing its runner.
+func (r *Reaper) finishRecovery(ctx context.Context, id int64, rec *recovery, run *github.WorkflowRun) {
+	if run.RunAttempt > rec.Attempt || run.Conclusion == "success" || (run.Conclusion == "cancelled" && !rec.Cancelled) {
+		return
+	}
+	if rec.Attempt >= maxAutoAttempts {
+		r.logf("[Reaper] ⚠️ Run #%d (%s) lost its runner on attempt %d; not re-running it again", id, rec.Repo, rec.Attempt)
+		return
+	}
+	if err := r.ghClient.TriggerWorkflowAction(ctx, rec.Repo, id, "rerun-failed"); err != nil {
+		r.logf("[Reaper] ⚠️ Could not re-run the failed jobs of run #%d (%s), re-run it from the dashboard: %v", id, rec.Repo, err)
+		return
+	}
+	r.logf("[Reaper] 🔁 Re-running the failed jobs of run #%d (%s), which lost its runner", id, rec.Repo)
 }
