@@ -274,3 +274,14 @@ func TestRunDispatchesMode(t *testing.T) {
 		t.Fatalf("code %d", code)
 	}
 }
+
+func TestModeStatusSaysTheLabelClaimIsUnverified(t *testing.T) {
+	const runbook = "docs/superpowers/spikes/2026-12-09-label-claim-runbook.md"
+	for routing, want := range map[string]bool{unknownRouting: true, knownRouting: false} {
+		ms := newModeServer(t, routing, 200, `{}`)
+		_, out, _ := runModeArgs("--api", ms.URL)
+		if got := strings.Contains(out, "unverified") && strings.Contains(out, runbook); got != want {
+			t.Errorf("note shown = %v, want %v: %s", got, want, out)
+		}
+	}
+}

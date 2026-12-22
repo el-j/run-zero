@@ -203,5 +203,8 @@ func printModeStatus(client *http.Client, base string, stdout, stderr io.Writer)
 	_, _ = fmt.Fprintf(stdout, "Minutes remaining:  %s\n", remaining)
 	_, _ = fmt.Fprintf(stdout, "Billing:            %s\n", billing)
 	_, _ = fmt.Fprintf(stdout, "Effective runner:   %s\n", effective)
+	if effective == "run-zero" {
+		_, _ = fmt.Fprintln(stdout, "Note: it is unverified that GitHub hands ubuntu-latest jobs to a self-hosted runner carrying that label; run docs/superpowers/spikes/2026-12-09-label-claim-runbook.md first.")
+	}
 	return 0
 }

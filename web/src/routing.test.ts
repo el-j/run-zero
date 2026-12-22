@@ -62,6 +62,13 @@ describe("routingChip", () => {
     expect(routingChip({ ...base, minutes_remaining: 38, effective: "run-zero" })!.text).toBe("run-zero · 38 min left · auto");
   });
 
+  it("does not claim a runner when the daemon only saves the mode", () => {
+    for (const active of [false, undefined as unknown as boolean]) {
+      const text = "mode not enforced · auto";
+      expect(routingChip({ ...base, active })).toEqual({ text, warn: true, title: `${text} (this daemon only saves the mode; upgrade the run-zero stack)` });
+    }
+  });
+
   it("shows the forced modes without a number", () => {
     expect(routingChip({ ...base, mode: "zero", effective: "run-zero" })!.text).toBe("run-zero · zero");
     expect(routingChip({ ...base, mode: "github", minutes_known: false })).toMatchObject({ text: "GitHub · github", warn: false });

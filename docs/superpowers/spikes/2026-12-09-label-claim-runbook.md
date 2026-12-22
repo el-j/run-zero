@@ -33,6 +33,17 @@ Needs a **throwaway private repo** on the account whose minutes run-zero should 
 
 "No minutes" is hard to create: set the repo/org Actions **budget to $0** and use up the included minutes, or if you cannot, skip C–E and say so. In that case we rely on the pre-warm and grace-flip logic and treat C–E as unverified.
 
+## GitHub behaviour the enforcement relies on
+
+run-zero assumes both of these; neither has been verified. Record the answers with the experiments.
+
+1. **GitHub refuses to deregister a busy runner.** run-zero deletes an idle runner's registration before it stops the runner, so a job that arrived in between is never killed. Change the probe step to `sleep 300`, and while `spike-1` executes it run
+   `gh api -X DELETE repos/<owner>/runzero-spike/actions/runners/<id> -i` (`<id>` from `gh api repos/<owner>/runzero-spike/actions/runners`).
+   Expected: HTTP 422 and the job carries on. If it returns 204, evicting idle runners is unsafe: set `MIN_RUNNERS=0` and report it.
+2. **`rerun-failed-jobs` also covers cancelled jobs.** run-zero cancels a run whose runner died and then re-runs its failed jobs. Dispatch `spike` with the same `sleep 300`, cancel it with `gh run cancel <run>`, wait until it is completed, then run
+   `gh api -X POST repos/<owner>/runzero-spike/actions/runs/<run>/rerun-failed-jobs -i`.
+   Expected: HTTP 201 and the cancelled job runs again as attempt 2. If not, stale jobs are cancelled but not re-run: use "Re-run" in the dashboard and report it.
+
 ## Cache check (Task 8 input)
 
 On the spike runner, before `./run.sh`, set `ACTIONS_RESULTS_URL` / `ACTIONS_CACHE_URL` to a local cache server (candidate: an open-source `actions/cache`-compatible server) in the runner's `.env` file and run a workflow with `actions/cache@v4` twice. Record whether the second run reports a cache hit from the local server and whether the runner honoured the override.

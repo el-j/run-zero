@@ -26,10 +26,15 @@ export interface RoutingChip {
 /**
  * Describes the routing state for the header chip, or null without routing data.
  * Starts with where jobs go, so truncation cuts the least important part. Never
- * includes a number unless the minutes are known and the mode is auto.
+ * includes a number unless the minutes are known and the mode is auto. A daemon
+ * that only saves the mode (no `active`) gets no claim about where jobs go.
  */
 export function routingChip(r?: RoutingStatus): RoutingChip | null {
   if (!r) return null;
+  if (!r.active) {
+    const text = `mode not enforced · ${r.mode}`;
+    return { text, warn: true, title: `${text} (this daemon only saves the mode; upgrade the run-zero stack)` };
+  }
   const parts = [r.effective === "github" ? "GitHub" : "run-zero"];
   if (!r.billing_ok) parts.push("billing error");
   if (r.mode === "auto")
