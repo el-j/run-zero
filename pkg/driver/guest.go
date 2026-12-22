@@ -12,7 +12,7 @@ var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // RunnerVersion is the GitHub Actions runner release installed in stock VM
 // guests (Multipass, WSL2); keep it in step with docker/Dockerfile.
-const RunnerVersion = "2.337.0"
+const RunnerVersion = "2.339.1"
 
 // guestScript describes the bootstrap of a stock Ubuntu guest that has no
 // pre-baked runner (unlike OrbStack's golden image).

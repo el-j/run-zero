@@ -6,7 +6,7 @@ import (
 
 const (
 	// DefaultRunnerVersion is the pinned GitHub Actions runner release.
-	DefaultRunnerVersion = "2.337.0"
+	DefaultRunnerVersion = "2.339.1"
 	// BaseImagePrefix is the prefix used for OrbStack golden base VMs.
 	BaseImagePrefix = "runzero-vm-base-"
 )
