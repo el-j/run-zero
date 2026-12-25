@@ -171,13 +171,38 @@ What run-zero does so that nothing stays stale:
 
 - A runner that is online without a job for `IDLE_TTL` (300 s), for example because GitHub ran its job
   elsewhere, is deregistered and removed. Busy runners and the standby pool are exempt.
-- An in-progress job whose runner is gone (missing locally and offline or unregistered on GitHub for
-  2 minutes) is marked `STALE`. Its run is cancelled once no other job of that run is still alive, and its
+- **A runner that executes a job is never stopped because of what GitHub's runner list says**, which can
+  show busy runners as offline, or not at all, for many minutes. See [when a runner is
+  stopped](#when-a-runner-is-stopped).
+- An in-progress job whose runner is gone (offline or unregistered on GitHub for 2 minutes, no longer on
+  this host, and its job at a standstill) is marked `STALE`. Its run is cancelled once no other job of that run is still alive, and its
   failed jobs are then re-run, up to run attempt 3. This survives a daemon restart. **It also happens when
   you stop a busy runner in the dashboard:** about 2 minutes later its run is cancelled and re-run. To end
   a job for good, cancel its run instead.
 - Both rely on GitHub behaviour the runbook also checks: that GitHub refuses to deregister a busy
   runner, and that re-running failed jobs includes cancelled ones.
+
+#### When a runner is stopped
+
+A runner counts as **working** if any one of these is true:
+
+1. GitHub calls it busy.
+2. GitHub lists a job in progress on it.
+3. A `Runner.Worker` process runs in it. run-zero looks into the container or VM for that, but only when it
+   is otherwise about to stop the runner. A look that fails says nothing. UTM VMs cannot be looked into.
+
+| Runner | What happens |
+|---|---|
+| Working | Kept, however long GitHub shows it as offline or missing |
+| Offline or missing on GitHub for more than 3 minutes, not working | Stopped. An online reading restarts the 3 minutes |
+| The same, but GitHub still claims a job on it | Stopped after 2 more minutes in which its worker process was verifiably absent; if that cannot be checked, kept until GitHub drops the claim |
+| Online without a job for `IDLE_TTL`, not working | Deregistered, then stopped |
+| Busy for more than `RUNNER_BUSY_TIMEOUT_SECONDS` | Stopped, unless its job reached a new step within that time. If its worker process runs, GitHub must also list the job as standing still. Raise the setting if a single step may take longer than 2 hours |
+
+A run is cancelled only after run-zero has asked Docker and the VM engine again and the runner no longer
+exists. If they do not answer, nothing is cancelled. Runners that another run-zero host serves are left to
+that host once they have been seen online for 5 minutes. The log gives the evidence for every stop and
+cancel, and for each one that was held back (`🛡️`).
 
 Limits of the label claim, besides being unverified:
 
@@ -210,6 +235,12 @@ ephemeral OrbStack VM **cloned** (`orbctl clone`) from a golden base image `runz
   runner version **and** a hash of the provisioning script, so editing the script marks it stale and
   the next build refreshes it. Golden images are templates: they are never listed as runners and
   never pruned.
+- **Builds** run one at a time per host, in a VM named `runzero-vm-base-<arch>-building` that is limited to
+  2 CPUs and 4 GB (`RUNZERO_BUILD_CPUS`, `RUNZERO_BUILD_MEMORY`) and deleted however the build ends. The
+  old image stays usable until the new one replaces it. Builds the daemon starts by itself at start-up wait
+  up to 30 minutes for running jobs. After a failure the next start-ups skip that image for 30 minutes,
+  doubling up to a day, unless the script changed; the dashboard shows the error and *Retry* works at any
+  time. Provisioning is stopped after 90 minutes (`RUNZERO_PROVISION_TIMEOUT`, e.g. `2h`).
 - **Per job**: the bridge clones the image, starts it, then registers an `--ephemeral` runner with the
   job's labels (`local`, arch). If registration fails the VM is deleted rather than left idle.
   `localhost` is made IPv4-only in the VM (GitHub-hosted behaviour) so services bound to
@@ -285,7 +316,7 @@ job outright.
 4. **Golden VM Base Cloning (`make build-vm-base`)**:
    - Pre-bakes the unified toolchain into a golden base image (`runzero-vm-base-<arch>`). VM jobs launch in seconds by cloning the base image.
 5. **Self-Healing Zombie Runner Reconciliation**:
-   - Automatically detects offline runners that GitHub still marks as `busy: true` (e.g. after abrupt host restarts), cancels orphaned jobs, and unblocks your queue.
+   - Automatically detects offline runners that GitHub still marks as `busy: true` (e.g. after abrupt host restarts), cancels orphaned jobs, and unblocks your queue. Runners that still work are never touched, whatever GitHub's runner list says.
 6. **Adaptive GitHub API Rate-Limiting**:
    - Intelligently filters to active repositories and dynamically paces API calls to keep you safely within GitHub's 5,000 req/hr ceiling.
 7. **Built-in Local Proxy Registries & Caching**:
@@ -555,7 +586,7 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `RUNNER_SIZING` | `auto` limits each runner as above; `unlimited` drops the limits so every runner may claim every host core (job-label sizes still apply; Multipass then uses 2 CPU / 2 GiB). The startup log shows the sizing and warns when `MAX_RUNNERS` runners oversubscribe the host | `auto` |
 | `HOST_CACHE_DIR` | Host directory for persistent per-runner package caches (caching is off when empty) | *None* |
 | `CLEANUP_RUNNERS_ON_SHUTDOWN` | Stop and remove all runners when the daemon exits | `false` |
-| `RUNNER_BUSY_TIMEOUT_SECONDS` | Reap a runner GitHub has reported busy for longer than this (stuck job) | `7200` |
+| `RUNNER_BUSY_TIMEOUT_SECONDS` | Reap a runner GitHub has reported busy for longer than this and whose job reached no new step in that time (stuck job) | `7200` |
 | `DASHBOARD_ENABLED` | Serve the dashboard and control-plane API | `true` |
 | `DASHBOARD_HOST` | Dashboard listen address | `127.0.0.1` |
 | `DASHBOARD_PORT` | Dashboard listen port | `49505` |

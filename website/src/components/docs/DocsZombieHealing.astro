@@ -12,3 +12,12 @@
   RunZero's autoscaler automatically reconciles zombie runners by cancelling
   stranded runs and unsticking GitHub's runner queue so jobs never hang.
 </p>
+<p>
+  GitHub's runner list can show a busy runner as offline, or not at all, for
+  many minutes. RunZero therefore never stops a runner that is working: one that
+  GitHub calls busy, that has a job in progress, or in which a
+  <code>Runner.Worker</code> process runs. A run is cancelled only once its
+  runner has been offline or missing for 2 minutes, its job has stopped moving
+  and the runner verifiably no longer exists on the host. The log gives the
+  evidence for every stop, every cancel and each one that was held back.
+</p>
