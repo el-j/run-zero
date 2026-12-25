@@ -9,34 +9,48 @@ import (
 	"github.com/el-j/run-zero/pkg/driver"
 )
 
-// TestSettingsDialogOffersTheAcceptedBackends fails when the dashboard offers a
-// RUNNER_BACKEND value the config rejects, or lacks one of the backends it accepts.
-// validBackends is the source of truth; several of its names mean the same backend.
-func TestSettingsDialogOffersTheAcceptedBackends(t *testing.T) {
+var backendOption = regexp.MustCompile(`<option value="([^"]*)"(?: data-aliases="([^"]*)")?`)
+
+// backendOptions returns the options of a backend select of the dashboard: the
+// value offered for each backend kind, and the aliases listed with it.
+func backendOptions(t *testing.T, id string) (offered map[string]string, aliases map[string][]string) {
+	t.Helper()
 	page, err := os.ReadFile("../../web/src/layout/fragments/dialogs-and-toast.html")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, sel, found := strings.Cut(string(page), `<select id="select-runner-backend"`)
+	_, sel, found := strings.Cut(string(page), `<select id="`+id+`"`)
 	sel, _, closed := strings.Cut(sel, "</select>")
 	if !found || !closed {
-		t.Fatal("the settings dialog has no backend select")
+		t.Fatalf("no select %s", id)
 	}
-	offered := map[string]string{} // backend kind -> option
-	for _, m := range regexp.MustCompile(`<option value="([^"]*)"`).FindAllStringSubmatch(sel, -1) {
-		if _, err := LoadConfig(MapEnv{"RUNNER_BACKEND": m[1]}); err != nil {
-			t.Errorf("the settings dialog offers %q: %v", m[1], err)
-			continue
-		}
+	offered, aliases = map[string]string{}, map[string][]string{}
+	for _, m := range backendOption.FindAllStringSubmatch(sel, -1) {
 		kind := driver.BackendKind(m[1])
 		if other, dup := offered[kind]; dup {
-			t.Errorf("%q and %q are the same backend", other, m[1])
+			t.Errorf("%s: %q and %q are the same backend", id, other, m[1])
 		}
-		offered[kind] = m[1]
+		offered[kind], aliases[kind] = m[1], strings.Fields(m[2])
 	}
-	for name := range validBackends {
-		if _, ok := offered[driver.BackendKind(name)]; !ok {
-			t.Errorf("RUNNER_BACKEND accepts %q, but the settings dialog offers no such backend", name)
+	return offered, aliases
+}
+
+// TestDialogsOfferTheAcceptedBackends fails when a dialog of the dashboard offers
+// a backend the config rejects, or lacks one it accepts. validBackends is the
+// source of truth; the router runs the Linux runners of both dialogs on the same
+// backends.
+func TestDialogsOfferTheAcceptedBackends(t *testing.T) {
+	for _, id := range []string{"select-runner-backend", "manual-backend-select"} {
+		offered, _ := backendOptions(t, id)
+		for _, value := range offered {
+			if !validBackends[value] {
+				t.Errorf("%s offers %q, which RUNNER_BACKEND does not accept", id, value)
+			}
+		}
+		for name := range validBackends {
+			if _, ok := offered[driver.BackendKind(name)]; !ok {
+				t.Errorf("RUNNER_BACKEND accepts %q, but %s offers no such backend", name, id)
+			}
 		}
 	}
 }
