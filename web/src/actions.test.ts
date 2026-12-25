@@ -197,10 +197,12 @@ describe("triggerQueueAction", () => {
     await triggerQueueAction(prioBtn);
     expect(spy).toHaveBeenCalledWith("start", { repo: "o/prio" });
     expect(toast()).toBe("Dedicated runner requested for o/prio");
+    expect(hooks.refreshState).toHaveBeenCalledOnce();
 
     spy.mockRejectedValue(new Error("ctl err"));
     await triggerQueueAction(prioBtn);
     expect(toast()).toContain("Prioritize failed: ctl err");
+    expect(document.getElementById("toast-container")!.lastElementChild!).toHaveProperty("style.borderColor", "var(--crimson)");
   });
 });
 

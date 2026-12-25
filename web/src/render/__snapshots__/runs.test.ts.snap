@@ -1,0 +1,727 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`rendered completed runs > match the snapshots as cards and table rows > cards 1`] = `
+"
+        <article class="glass-panel run-group-card" style="padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.7rem; border-left: 3px solid var(--emerald);">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
+            <div style="display: flex; flex-direction: column; gap: 0.2rem; min-width: 0;">
+              <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                <span class="badge badge-live font-mono" style="font-size: 10px;">SUCCESS</span>
+                
+                <a href="https://github.com/o/r/actions/runs/70" target="_blank" rel="noopener noreferrer" style="font-weight: 700; color: var(--text-main); text-decoration: none;">
+                  Release #70
+                </a>
+              </div>
+              <div style="font-size: 0.82rem; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                <span class="font-mono">o/r</span>
+                <span>•</span><span class="font-mono">v1</span>
+                <span>•</span>
+                <span class="font-mono">2 jobs</span>
+              </div>
+            </div>
+            <div style="font-size: 0.8rem; color: var(--text-muted); text-align: right;">
+              <div class="font-mono">2026-01-02T12:00:00.000Z</div>
+            </div>
+          </div>
+          <div class="run-jobs-stack" style="display: flex; flex-direction: column; gap: 6px;">
+            
+            <div class="stacked-job-item" style="padding: 6px 10px; background: rgba(255,255,255,0.03); border-left: 3px solid var(--emerald); border-radius: 4px; display: flex; flex-direction: column; gap: 4px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <span class="badge badge-live font-mono" style="font-size: 9px;">SUCCESS</span>
+                  <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="font-size: 13px; font-weight: 600; color: var(--text-main); text-decoration: none;">
+                    build ↗
+                  </a>
+                  <span class="route-reason-badge font-mono" title="Routing decision">minutes-low</span>
+                </div>
+                <span class="font-mono" style="font-size: 11px; color: var(--text-muted);">0s</span>
+              </div>
+              
+            </div>
+          
+            <div class="stacked-job-item" style="padding: 6px 10px; background: rgba(255,255,255,0.03); border-left: 3px solid var(--emerald); border-radius: 4px; display: flex; flex-direction: column; gap: 4px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <span class="badge badge-live font-mono" style="font-size: 9px;">SUCCESS</span>
+                  <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="font-size: 13px; font-weight: 600; color: var(--text-main); text-decoration: none;">
+                    test ↗
+                  </a>
+                  
+                </div>
+                <span class="font-mono" style="font-size: 11px; color: var(--text-muted);">45s</span>
+              </div>
+              
+            </div>
+          
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+            <a href="https://github.com/o/r/actions/runs/70" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline font-mono">Open Run in GitHub</a>
+            
+          </div>
+        </article>
+      
+        <article class="glass-panel run-group-card" style="padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.7rem; border-left: 3px solid var(--crimson);">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
+            <div style="display: flex; flex-direction: column; gap: 0.2rem; min-width: 0;">
+              <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                <span class="badge badge-danger font-mono" style="font-size: 10px;">FAILURE</span>
+                <span class="tech-chip cyan font-mono" style="font-size: 10px;">☁️ GITHUB-HOSTED</span>
+                <a href="https://github.com/o/r/actions/runs/80" target="_blank" rel="noopener noreferrer" style="font-weight: 700; color: var(--text-main); text-decoration: none;">
+                  Mixed #80
+                </a>
+              </div>
+              <div style="font-size: 0.82rem; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                <span class="font-mono">o/r</span>
+                
+                <span>•</span>
+                <span class="font-mono">2 jobs</span>
+              </div>
+            </div>
+            <div style="font-size: 0.8rem; color: var(--text-muted); text-align: right;">
+              <div class="font-mono">—</div>
+            </div>
+          </div>
+          <div class="run-jobs-stack" style="display: flex; flex-direction: column; gap: 6px;">
+            
+            <div class="stacked-job-item" style="padding: 6px 10px; background: rgba(255,255,255,0.03); border-left: 3px solid var(--emerald); border-radius: 4px; display: flex; flex-direction: column; gap: 4px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <span class="badge badge-live font-mono" style="font-size: 9px;">SUCCESS</span>
+                  <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="font-size: 13px; font-weight: 600; color: var(--text-main); text-decoration: none;">
+                    ok ↗
+                  </a>
+                  
+                </div>
+                
+              </div>
+              
+            </div>
+          
+            <div class="stacked-job-item" style="padding: 6px 10px; background: rgba(255,255,255,0.03); border-left: 3px solid var(--crimson); border-radius: 4px; display: flex; flex-direction: column; gap: 4px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <span class="badge badge-danger font-mono" style="font-size: 9px;">FAILURE</span>
+                  <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="font-size: 13px; font-weight: 600; color: var(--text-main); text-decoration: none;">
+                    deploy ↗
+                  </a>
+                  
+                </div>
+                
+              </div>
+              <div style="font-size: 11px; color: var(--solar);">timed out</div>
+            </div>
+          
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+            <a href="https://github.com/o/r/actions/runs/80" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline font-mono">Open Run in GitHub</a>
+            <button class="btn btn-xs btn-outline job-rerun-btn font-mono" data-repo="o/r" data-run-id="80">↻ Retry failed jobs</button>
+          </div>
+        </article>
+      
+        <article class="glass-panel run-group-card" style="padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.7rem; border-left: 3px solid var(--crimson);">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
+            <div style="display: flex; flex-direction: column; gap: 0.2rem; min-width: 0;">
+              <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                <span class="badge badge-danger font-mono" style="font-size: 10px;">COMPLETED</span>
+                
+                <a href="https://github.com/o/r/actions/runs/90" target="_blank" rel="noopener noreferrer" style="font-weight: 700; color: var(--text-main); text-decoration: none;">
+                  Workflow #90
+                </a>
+              </div>
+              <div style="font-size: 0.82rem; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                <span class="font-mono">o/r</span>
+                
+                <span>•</span>
+                <span class="font-mono">1 job</span>
+              </div>
+            </div>
+            <div style="font-size: 0.8rem; color: var(--text-muted); text-align: right;">
+              <div class="font-mono">—</div>
+            </div>
+          </div>
+          <div class="run-jobs-stack" style="display: flex; flex-direction: column; gap: 6px;">
+            
+            <div class="stacked-job-item" style="padding: 6px 10px; background: rgba(255,255,255,0.03); border-left: 3px solid var(--crimson); border-radius: 4px; display: flex; flex-direction: column; gap: 4px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <span class="badge badge-danger font-mono" style="font-size: 9px;">CANCELLED</span>
+                  <a href="https://github.com/o/r/actions/runs/90" target="_blank" rel="noopener noreferrer" style="font-size: 13px; font-weight: 600; color: var(--text-main); text-decoration: none;">
+                    lint ↗
+                  </a>
+                  
+                </div>
+                
+              </div>
+              <div style="font-size: 11px; color: var(--solar);">step-lint</div>
+            </div>
+          
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+            <a href="https://github.com/o/r/actions/runs/90" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline font-mono">Open Run in GitHub</a>
+            <button class="btn btn-xs btn-outline job-rerun-btn font-mono" data-repo="o/r" data-run-id="90">↻ Retry failed jobs</button>
+          </div>
+        </article>
+      
+        <article class="glass-panel run-group-card" style="padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.7rem; border-left: 3px solid var(--crimson);">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;">
+            <div style="display: flex; flex-direction: column; gap: 0.2rem; min-width: 0;">
+              <div style="display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;">
+                <span class="badge badge-danger font-mono" style="font-size: 10px;">COMPLETED</span>
+                
+                <a href="https://github.com/o/r/actions/runs/91" target="_blank" rel="noopener noreferrer" style="font-weight: 700; color: var(--text-main); text-decoration: none;">
+                  Workflow #91
+                </a>
+              </div>
+              <div style="font-size: 0.82rem; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                <span class="font-mono">o/r</span>
+                
+                <span>•</span>
+                <span class="font-mono">1 job</span>
+              </div>
+            </div>
+            <div style="font-size: 0.8rem; color: var(--text-muted); text-align: right;">
+              <div class="font-mono">—</div>
+            </div>
+          </div>
+          <div class="run-jobs-stack" style="display: flex; flex-direction: column; gap: 6px;">
+            
+            <div class="stacked-job-item" style="padding: 6px 10px; background: rgba(255,255,255,0.03); border-left: 3px solid var(--crimson); border-radius: 4px; display: flex; flex-direction: column; gap: 4px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                <div style="display: flex; align-items: center; gap: 6px;">
+                  <span class="badge badge-danger font-mono" style="font-size: 9px;">UNKNOWN</span>
+                  <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="font-size: 13px; font-weight: 600; color: var(--text-main); text-decoration: none;">
+                    empty ↗
+                  </a>
+                  
+                </div>
+                
+              </div>
+              
+            </div>
+          
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
+            <a href="https://github.com/o/r/actions/runs/91" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline font-mono">Open Run in GitHub</a>
+            <button class="btn btn-xs btn-outline job-rerun-btn font-mono" data-repo="o/r" data-run-id="91">↻ Retry failed jobs</button>
+          </div>
+        </article>
+      "
+`;
+
+exports[`rendered completed runs > match the snapshots as cards and table rows > table 1`] = `
+"
+        <tr class="stacked-completed-row">
+          <td><span class="jobs-status-pill jobs-status-success font-mono">SUCCESS</span></td>
+          <td>
+            <div class="jobs-table-job">
+              <a href="https://github.com/o/r/actions/runs/70" target="_blank" rel="noopener noreferrer" class="jobs-table-job-link">Release #70</a>
+              <div class="jobs-table-repo font-mono">o/r</div>
+              <div class="stacked-jobs-list" style="margin-top: 4px; display: flex; flex-direction: column; gap: 3px;">
+                
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px;">
+              <div style="display: flex; align-items: center; gap: 4px;">
+                <span class="jobs-status-pill jobs-status-success font-mono" style="font-size: 8px; padding: 1px 4px;">SUCCESS</span>
+                <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="color: var(--text-main);">
+                  build ↗
+                </a>
+                <span class="route-reason-badge font-mono" title="Routing decision">minutes-low</span>
+              </div>
+              <span class="font-mono" style="font-size: 10px; color: var(--text-muted);">0s</span>
+            </div>
+          
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px;">
+              <div style="display: flex; align-items: center; gap: 4px;">
+                <span class="jobs-status-pill jobs-status-success font-mono" style="font-size: 8px; padding: 1px 4px;">SUCCESS</span>
+                <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="color: var(--text-main);">
+                  test ↗
+                </a>
+                
+              </div>
+              <span class="font-mono" style="font-size: 10px; color: var(--text-muted);">45s</span>
+            </div>
+          
+              </div>
+            </div>
+          </td>
+          <td>
+            <div class="jobs-table-reason">2 jobs in run</div>
+          </td>
+          <td class="font-mono">—</td>
+          <td class="font-mono">2026-01-02T12:00:00.000Z</td>
+          <td>
+            <div class="jobs-table-actions">
+              <a href="https://github.com/o/r/actions/runs/70" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline font-mono jobs-action-btn">
+                <span class="jobs-action-icon">↗</span><span class="jobs-action-text">GitHub</span>
+              </a>
+              
+            </div>
+          </td>
+        </tr>
+      
+        <tr class="stacked-completed-row">
+          <td><span class="jobs-status-pill jobs-status-failed font-mono">FAILED</span></td>
+          <td>
+            <div class="jobs-table-job">
+              <a href="https://github.com/o/r/actions/runs/80" target="_blank" rel="noopener noreferrer" class="jobs-table-job-link">Mixed #80</a>
+              <div class="jobs-table-repo font-mono">o/r</div>
+              <div class="stacked-jobs-list" style="margin-top: 4px; display: flex; flex-direction: column; gap: 3px;">
+                
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px;">
+              <div style="display: flex; align-items: center; gap: 4px;">
+                <span class="jobs-status-pill jobs-status-success font-mono" style="font-size: 8px; padding: 1px 4px;">SUCCESS</span>
+                <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="color: var(--text-main);">
+                  ok ↗
+                </a>
+                
+              </div>
+              
+            </div>
+          
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px;">
+              <div style="display: flex; align-items: center; gap: 4px;">
+                <span class="jobs-status-pill jobs-status-failed font-mono" style="font-size: 8px; padding: 1px 4px;">FAILURE</span>
+                <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="color: var(--text-main);">
+                  deploy ↗
+                </a>
+                
+              </div>
+              
+            </div>
+          
+              </div>
+            </div>
+          </td>
+          <td>
+            <div class="jobs-table-reason">2 jobs in run</div>
+          </td>
+          <td class="font-mono">—</td>
+          <td class="font-mono">—</td>
+          <td>
+            <div class="jobs-table-actions">
+              <a href="https://github.com/o/r/actions/runs/80" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline font-mono jobs-action-btn">
+                <span class="jobs-action-icon">↗</span><span class="jobs-action-text">GitHub</span>
+              </a>
+              <button class="btn btn-xs btn-outline job-rerun-btn font-mono jobs-action-btn" data-repo="o/r" data-run-id="80">
+                      <span class="jobs-action-icon">↻</span><span class="jobs-action-text">Retry failed</span>
+                    </button>
+            </div>
+          </td>
+        </tr>
+      
+        <tr class="stacked-completed-row">
+          <td><span class="jobs-status-pill jobs-status-failed font-mono">FAILED</span></td>
+          <td>
+            <div class="jobs-table-job">
+              <a href="https://github.com/o/r/actions/runs/90" target="_blank" rel="noopener noreferrer" class="jobs-table-job-link">Workflow #90</a>
+              <div class="jobs-table-repo font-mono">o/r</div>
+              <div class="stacked-jobs-list" style="margin-top: 4px; display: flex; flex-direction: column; gap: 3px;">
+                
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px;">
+              <div style="display: flex; align-items: center; gap: 4px;">
+                <span class="jobs-status-pill jobs-status-failed font-mono" style="font-size: 8px; padding: 1px 4px;">CANCELLED</span>
+                <a href="https://github.com/o/r/actions/runs/90" target="_blank" rel="noopener noreferrer" style="color: var(--text-main);">
+                  lint ↗
+                </a>
+                
+              </div>
+              
+            </div>
+          
+              </div>
+            </div>
+          </td>
+          <td>
+            <div class="jobs-table-reason">1 jobs in run</div>
+          </td>
+          <td class="font-mono">—</td>
+          <td class="font-mono">—</td>
+          <td>
+            <div class="jobs-table-actions">
+              <a href="https://github.com/o/r/actions/runs/90" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline font-mono jobs-action-btn">
+                <span class="jobs-action-icon">↗</span><span class="jobs-action-text">GitHub</span>
+              </a>
+              <button class="btn btn-xs btn-outline job-rerun-btn font-mono jobs-action-btn" data-repo="o/r" data-run-id="90">
+                      <span class="jobs-action-icon">↻</span><span class="jobs-action-text">Retry failed</span>
+                    </button>
+            </div>
+          </td>
+        </tr>
+      
+        <tr class="stacked-completed-row">
+          <td><span class="jobs-status-pill jobs-status-failed font-mono">FAILED</span></td>
+          <td>
+            <div class="jobs-table-job">
+              <a href="https://github.com/o/r/actions/runs/91" target="_blank" rel="noopener noreferrer" class="jobs-table-job-link">Workflow #91</a>
+              <div class="jobs-table-repo font-mono">o/r</div>
+              <div class="stacked-jobs-list" style="margin-top: 4px; display: flex; flex-direction: column; gap: 3px;">
+                
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px;">
+              <div style="display: flex; align-items: center; gap: 4px;">
+                <span class="jobs-status-pill jobs-status-failed font-mono" style="font-size: 8px; padding: 1px 4px;">UNKNOWN</span>
+                <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="color: var(--text-main);">
+                  empty ↗
+                </a>
+                
+              </div>
+              
+            </div>
+          
+              </div>
+            </div>
+          </td>
+          <td>
+            <div class="jobs-table-reason">1 jobs in run</div>
+          </td>
+          <td class="font-mono">—</td>
+          <td class="font-mono">—</td>
+          <td>
+            <div class="jobs-table-actions">
+              <a href="https://github.com/o/r/actions/runs/91" target="_blank" rel="noopener noreferrer" class="btn btn-xs btn-outline font-mono jobs-action-btn">
+                <span class="jobs-action-icon">↗</span><span class="jobs-action-text">GitHub</span>
+              </a>
+              <button class="btn btn-xs btn-outline job-rerun-btn font-mono jobs-action-btn" data-repo="o/r" data-run-id="91">
+                      <span class="jobs-action-icon">↻</span><span class="jobs-action-text">Retry failed</span>
+                    </button>
+            </div>
+          </td>
+        </tr>
+      "
+`;
+
+exports[`rendered queue runs > match the snapshots as cards and table rows > cards 1`] = `
+"
+        <div class="job-queue-card run-group-card" data-run-id="50" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 12px 16px; margin-bottom: 8px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
+            <div style="display: flex; flex-direction: column; gap: 4px;">
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                <span class="priority-rank-badge font-mono" style="margin-right: 0.5rem;">Rank #2</span>
+                <span class="badge badge-pulse" style="font-size: 11px;">RUNNING</span>
+                
+                <span style="font-weight: 700; font-size: 14px; color: var(--text-main);">
+                  Build &amp; Test
+                </span>
+              </div>
+              <div style="font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span class="font-mono" style="color: var(--text-main); font-weight: 600;">o/r</span>
+                <span>•</span>
+                <a href="https://github.com/o/r/actions/runs/50" target="_blank" rel="noopener noreferrer" style="color: var(--solar); text-decoration: none; font-weight: 700;">Run #50 ↗</a>
+                <span>•</span><span class="font-mono" style="color: var(--cyan);">main</span>
+                <span>•</span>
+                <span class="font-mono">2 jobs</span>
+              </div>
+            </div>
+          </div>
+          <div class="run-jobs-stack" style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
+            
+            <div class="stacked-job-item" style="padding: 6px 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05); border-radius: 4px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+              <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap;">
+                <span class="badge badge-queued font-mono" style="font-size: 10px;">QUEUED</span>
+                <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="font-size: 13px; font-weight: 600; color: var(--text-main); text-decoration: none;">
+                  wait ↗
+                </a>
+                <span class="priority-rank-badge font-mono" style="font-size: 10px;">#3</span>
+                <span style="font-size: 10px; color: var(--solar); font-family: var(--font-mono);">⏱ slot limit</span>
+                
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <div><span class="tech-chip cyan font-mono" style="font-size: 9px;">LINUX</span> <span class="tech-chip solar font-mono" style="font-size: 9px;">ARM64</span></div>
+                <span class="font-mono" style="font-size: 11px; color: var(--text-muted);">2m 0s</span>
+                <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="o/r" data-run-id="50" title="Prioritize job directly">⚡</button>
+              </div>
+            </div>
+          
+            <div class="stacked-job-item" style="padding: 6px 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05); border-radius: 4px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+              <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap;">
+                <span class="badge badge-pulse" style="font-size: 10px;">RUNNING</span>
+                <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="font-size: 13px; font-weight: 600; color: var(--text-main); text-decoration: none;">
+                  run ↗
+                </a>
+                <span class="priority-rank-badge font-mono" style="font-size: 10px;">#2</span>
+                
+                
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <div><span class="tech-chip cyan font-mono" style="font-size: 9px;">LINUX</span> <span class="tech-chip solar font-mono" style="font-size: 9px;">ARM64</span></div>
+                <span class="font-mono" style="font-size: 11px; color: var(--emerald);">1m 0s</span>
+                <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="o/r" data-run-id="50" title="Prioritize job directly">⚡</button>
+              </div>
+            </div>
+          
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.04);">
+            <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="o/r" data-run-id="50">⚡ Run Now</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="cancel" data-repo="o/r" data-run-id="50">✕ Cancel Run</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="rerun" data-repo="o/r" data-run-id="50">↺ Re-run All</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="rerun-failed" data-repo="o/r" data-run-id="50">↻ Re-run Failed</button>
+          </div>
+        </div>
+      
+        <div class="job-queue-card run-group-card" data-run-id="60" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 12px 16px; margin-bottom: 8px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
+            <div style="display: flex; flex-direction: column; gap: 4px;">
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                
+                <span class="badge badge-queued font-mono" style="font-size: 11px;">QUEUED</span>
+                <span class="tech-chip cyan font-mono" style="font-size: 10px;">☁️ GITHUB-HOSTED</span>
+                <span style="font-weight: 700; font-size: 14px; color: var(--text-main);">
+                  Workflow
+                </span>
+              </div>
+              <div style="font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span class="font-mono" style="color: var(--text-main); font-weight: 600;">o/r</span>
+                <span>•</span>
+                <a href="https://github.com/o/r/actions/runs/60" target="_blank" rel="noopener noreferrer" style="color: var(--solar); text-decoration: none; font-weight: 700;">Run #60 ↗</a>
+                
+                <span>•</span>
+                <span class="font-mono">1 job</span>
+              </div>
+            </div>
+          </div>
+          <div class="run-jobs-stack" style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
+            
+            <div class="stacked-job-item" style="padding: 6px 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05); border-radius: 4px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+              <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap;">
+                <span class="badge badge-queued font-mono" style="font-size: 10px;">QUEUED</span>
+                <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="font-size: 13px; font-weight: 600; color: var(--text-main); text-decoration: none;">
+                  lint ↗
+                </a>
+                
+                
+                <span class="route-reason-badge font-mono" title="Routing decision">minutes-ok</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                <div><span class="tech-chip cyan font-mono" style="font-size: 9px;">UBUNTU-LATEST</span></div>
+                <span class="font-mono" style="font-size: 11px; color: var(--text-muted);">active</span>
+                <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="o/r" data-run-id="60" title="Prioritize job directly">⚡</button>
+              </div>
+            </div>
+          
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.04);">
+            <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="o/r" data-run-id="60">⚡ Run Now</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="cancel" data-repo="o/r" data-run-id="60">✕ Cancel Run</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="rerun" data-repo="o/r" data-run-id="60">↺ Re-run All</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="rerun-failed" data-repo="o/r" data-run-id="60">↻ Re-run Failed</button>
+          </div>
+        </div>
+      
+        <div class="job-queue-card run-group-card" data-run-id="0" style="background: rgba(255,255,255,0.02); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 12px 16px; margin-bottom: 8px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;">
+            <div style="display: flex; flex-direction: column; gap: 4px;">
+              <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                
+                <span class="badge badge-queued font-mono" style="font-size: 11px;">QUEUED</span>
+                
+                <span style="font-weight: 700; font-size: 14px; color: var(--text-main);">
+                  Workflow
+                </span>
+              </div>
+              <div style="font-size: 12px; color: var(--text-muted); display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+                <span class="font-mono" style="color: var(--text-main); font-weight: 600;"></span>
+                <span>•</span>
+                <span style="color: var(--solar); font-weight: 700;">Run #0</span>
+                
+                <span>•</span>
+                <span class="font-mono">1 job</span>
+              </div>
+            </div>
+          </div>
+          <div class="run-jobs-stack" style="margin-top: 10px; display: flex; flex-direction: column; gap: 6px;">
+            
+            <div class="stacked-job-item" style="padding: 6px 10px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.05); border-radius: 4px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+              <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap;">
+                <span class="badge badge-queued font-mono" style="font-size: 10px;">QUEUED</span>
+                <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="font-size: 13px; font-weight: 600; color: var(--text-main); text-decoration: none;">
+                  orphan ↗
+                </a>
+                
+                
+                <span class="badge badge-warn font-mono" style="font-size: 10px;" title="runner is gone">STALE</span> <span style="font-size: 11px; color: var(--solar);">runner is gone</span>
+              </div>
+              <div style="display: flex; align-items: center; gap: 8px;">
+                
+                <span class="font-mono" style="font-size: 11px; color: var(--text-muted);">active</span>
+                <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="" data-run-id="0" title="Prioritize job directly">⚡</button>
+              </div>
+            </div>
+          
+          </div>
+          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.04);">
+            <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="" data-run-id="0">⚡ Run Now</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="cancel" data-repo="" data-run-id="0">✕ Cancel Run</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="rerun" data-repo="" data-run-id="0">↺ Re-run All</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="rerun-failed" data-repo="" data-run-id="0">↻ Re-run Failed</button>
+          </div>
+        </div>
+      "
+`;
+
+exports[`rendered queue runs > match the snapshots as cards and table rows > table 1`] = `
+"
+        <tr class="stacked-run-row">
+          <td>
+            <span class="priority-rank-badge font-mono">#2</span>
+          </td>
+          <td>
+            <span class="badge badge-pulse font-mono" style="font-size: 10px;">
+              RUNNING
+            </span>
+            
+          </td>
+          <td>
+            <div style="font-weight: 700; font-size: 13px;">Build &amp; Test</div>
+            <div class="stacked-jobs-list" style="margin-top: 4px; display: flex; flex-direction: column; gap: 3px;">
+              
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px;">
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <span class="badge badge-queued font-mono" style="font-size: 9px; padding: 1px 4px;">
+                  Q
+                </span>
+                <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="color: var(--text-main); font-weight: 500;">
+                  wait ↗
+                </a>
+                
+              </div>
+              <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="o/r" data-run-id="50" title="Prioritize job" style="padding: 1px 5px; font-size: 10px;">⚡</button>
+            </div>
+          
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px;">
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <span class="badge badge-pulse font-mono" style="font-size: 9px; padding: 1px 4px;">
+                  RUN
+                </span>
+                <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="color: var(--text-main); font-weight: 500;">
+                  run ↗
+                </a>
+                
+              </div>
+              <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="o/r" data-run-id="50" title="Prioritize job" style="padding: 1px 5px; font-size: 10px;">⚡</button>
+            </div>
+          
+            </div>
+          </td>
+          <td>
+            <a href="https://github.com/o/r/actions/runs/50" target="_blank" rel="noopener noreferrer" style="color: var(--solar); font-weight: 700;">Run #50 ↗</a>
+            <div style="font-size: 10px; color: var(--text-muted);">2 jobs</div>
+          </td>
+          <td>
+            <div class="font-mono" style="font-weight: 600;">o/r</div>
+            <div class="font-mono" style="font-size: 10px; color: var(--cyan);">main</div>
+          </td>
+          <td>
+            <span class="font-mono" style="font-size: 11px;">2 stacked</span>
+          </td>
+          <td>
+            <span class="font-mono" style="font-size: 11px;">2m 0s</span>
+          </td>
+          <td style="text-align: right; white-space: nowrap;">
+            <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="o/r" data-run-id="50" title="Run Now">⚡</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="cancel" data-repo="o/r" data-run-id="50" title="Cancel Run">✕</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="rerun" data-repo="o/r" data-run-id="50" title="Re-run All">↺</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="rerun-failed" data-repo="o/r" data-run-id="50" title="Re-run Failed">↻</button>
+          </td>
+        </tr>
+      
+        <tr class="stacked-run-row">
+          <td>
+            <span class="priority-rank-badge font-mono">—</span>
+          </td>
+          <td>
+            <span class="badge badge-queued font-mono" style="font-size: 10px;">
+              QUEUED
+            </span>
+            <div style="margin-top: 2px;"><span class="tech-chip cyan font-mono" style="font-size: 9px;">☁️ GITHUB</span></div>
+          </td>
+          <td>
+            <div style="font-weight: 700; font-size: 13px;">Workflow</div>
+            <div class="stacked-jobs-list" style="margin-top: 4px; display: flex; flex-direction: column; gap: 3px;">
+              
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px;">
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <span class="badge badge-queued font-mono" style="font-size: 9px; padding: 1px 4px;">
+                  Q
+                </span>
+                <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="color: var(--text-main); font-weight: 500;">
+                  lint ↗
+                </a>
+                <span class="route-reason-badge font-mono" title="Routing decision">minutes-ok</span>
+              </div>
+              <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="o/r" data-run-id="60" title="Prioritize job" style="padding: 1px 5px; font-size: 10px;">⚡</button>
+            </div>
+          
+            </div>
+          </td>
+          <td>
+            <a href="https://github.com/o/r/actions/runs/60" target="_blank" rel="noopener noreferrer" style="color: var(--solar); font-weight: 700;">Run #60 ↗</a>
+            <div style="font-size: 10px; color: var(--text-muted);">1 job</div>
+          </td>
+          <td>
+            <div class="font-mono" style="font-weight: 600;">o/r</div>
+            
+          </td>
+          <td>
+            <span class="font-mono" style="font-size: 11px;">1 stacked</span>
+          </td>
+          <td>
+            <span class="font-mono" style="font-size: 11px;">active</span>
+          </td>
+          <td style="text-align: right; white-space: nowrap;">
+            <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="o/r" data-run-id="60" title="Run Now">⚡</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="cancel" data-repo="o/r" data-run-id="60" title="Cancel Run">✕</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="rerun" data-repo="o/r" data-run-id="60" title="Re-run All">↺</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="rerun-failed" data-repo="o/r" data-run-id="60" title="Re-run Failed">↻</button>
+          </td>
+        </tr>
+      
+        <tr class="stacked-run-row">
+          <td>
+            <span class="priority-rank-badge font-mono">—</span>
+          </td>
+          <td>
+            <span class="badge badge-queued font-mono" style="font-size: 10px;">
+              QUEUED
+            </span>
+            
+          </td>
+          <td>
+            <div style="font-weight: 700; font-size: 13px;">Workflow</div>
+            <div class="stacked-jobs-list" style="margin-top: 4px; display: flex; flex-direction: column; gap: 3px;">
+              
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11px;">
+              <div style="display: flex; align-items: center; gap: 6px;">
+                <span class="badge badge-queued font-mono" style="font-size: 9px; padding: 1px 4px;">
+                  Q
+                </span>
+                <a href="http://gh/job/1" target="_blank" rel="noopener noreferrer" style="color: var(--text-main); font-weight: 500;">
+                  orphan ↗
+                </a>
+                <span class="badge badge-warn font-mono" style="font-size: 10px;" title="runner is gone">STALE</span> <span style="font-size: 11px; color: var(--solar);">runner is gone</span>
+              </div>
+              <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="" data-run-id="0" title="Prioritize job" style="padding: 1px 5px; font-size: 10px;">⚡</button>
+            </div>
+          
+            </div>
+          </td>
+          <td>
+            <span style="color: var(--solar); font-weight: 700;">Run #0</span>
+            <div style="font-size: 10px; color: var(--text-muted);">1 job</div>
+          </td>
+          <td>
+            <div class="font-mono" style="font-weight: 600;"></div>
+            
+          </td>
+          <td>
+            <span class="font-mono" style="font-size: 11px;">1 stacked</span>
+          </td>
+          <td>
+            <span class="font-mono" style="font-size: 11px;">active</span>
+          </td>
+          <td style="text-align: right; white-space: nowrap;">
+            <button class="btn btn-xs btn-outline action-btn" data-action="prioritize" data-repo="" data-run-id="0" title="Run Now">⚡</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="cancel" data-repo="" data-run-id="0" title="Cancel Run">✕</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="rerun" data-repo="" data-run-id="0" title="Re-run All">↺</button>
+            <button class="btn btn-xs btn-outline action-btn" data-action="rerun-failed" data-repo="" data-run-id="0" title="Re-run Failed">↻</button>
+          </td>
+        </tr>
+      "
+`;

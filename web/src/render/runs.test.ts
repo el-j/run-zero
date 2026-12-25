@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
+import { completed, queued } from "../../test/factories";
+import { pinClockAndLocale } from "../../test/helpers";
 import { type CompletedJob, type QueuedJob } from "../api/client";
 import {
   groupJobsByRun,
@@ -335,5 +337,157 @@ describe("stale jobs", () => {
     ]);
     expect(renderGroupedQueueCards(runs)).toContain("runner is gone");
     expect(renderGroupedQueueTable(runs)).toContain("runner is gone");
+  });
+});
+
+describe("hosted label and runner name shapes", () => {
+  it("wants the whole label shape, in any case", () => {
+    for (const l of ["Ubuntu-24.04", "macos-15", "WINDOWS-2022", "GitHub-Hosted", "ubuntu-latest-arm"]) {
+      expect(isGitHubHostedJob({ labels: [l] }), l).toBe(true);
+    }
+    for (const l of ["my-ubuntu-latest", "ubuntu-gpu", "ubuntu", "not-github-hosted"]) {
+      expect(isGitHubHostedJob({ labels: [l] }), l).toBe(false);
+    }
+    expect(isGitHubHostedJob({ labels: ["self-hosted", "macos-14"] })).toBe(true);
+  });
+
+  it("lets a runzero-* name win, wherever GitHub's own names would match", () => {
+    expect(isGitHubHostedJob({ runner_name: "runzero-j1-hosted" })).toBe(false);
+    expect(isGitHubHostedJob({ runner_name: "x-runzero-hosted" })).toBe(true);
+    expect(isGitHubHostedJob({ runner_name: "my-own-box" })).toBe(false);
+  });
+});
+
+describe("groupJobsByRun metadata", () => {
+  it("keeps the first job's workflow and branch, and takes the last run URL", () => {
+    const [g, ...rest] = groupJobsByRun([
+      queued({ workflow_name: "CI", head_branch: "main", run_url: "http://first" }),
+      queued({ id: 2, workflow_name: "Other", head_branch: "dev", run_url: "http://second" }),
+      queued({ id: 3 }),
+    ]);
+    expect(rest).toEqual([]);
+    expect(g).toMatchObject({ workflowName: "CI", headBranch: "main", runUrl: "http://second", isGitHubHosted: false });
+    expect(g.jobs.map((j) => j.id)).toEqual([1, 2, 3]);
+  });
+
+  it("keeps the placeholder name until a job names the workflow", () => {
+    const unnamed = groupJobsByRun([queued(), queued({ id: 2 })]);
+    expect(unnamed[0].workflowName).toBe("Workflow");
+    expect(unnamed[0].headBranch).toBeUndefined();
+    expect(groupJobsByRun([queued(), queued({ workflow_name: "CI" })])[0].workflowName).toBe("CI");
+  });
+
+  it("stays GitHub-hosted when a later job is not", () => {
+    const [g] = groupJobsByRun([queued({ labels: ["ubuntu-latest"] }), queued({ id: 2 })]);
+    expect(g.isGitHubHosted).toBe(true);
+  });
+
+  it("separates equal run ids of different repos, and links only complete runs", () => {
+    const groups = groupJobsByRun([
+      queued({ repo: "o/a", run_id: 7 }),
+      queued({ repo: "o/b", run_id: 7 }),
+      queued({ repo: "o/a", run_id: 0 }),
+      queued({ repo: "", run_id: 7 }),
+    ]);
+    expect(groups.map((g) => g.runUrl)).toEqual([
+      "https://github.com/o/a/actions/runs/7",
+      "https://github.com/o/b/actions/runs/7",
+      "",
+      "",
+    ]);
+  });
+});
+
+/** Parses rendered markup; table rows need a table around them. */
+const parse = (html: string) => {
+  const box = document.createElement("div");
+  box.innerHTML = html.trimStart().startsWith("<tr") ? `<table><tbody>${html}</tbody></table>` : html;
+  return box;
+};
+const actions = (box: Element) =>
+  [...box.querySelectorAll<HTMLElement>("[data-action]")].map((b) => `${b.dataset.action} ${b.dataset.repo} ${b.dataset.runId}`);
+
+describe("rendered queue runs", () => {
+  beforeEach(() => pinClockAndLocale("2026-01-05T12:00:00Z"));
+
+  const runs = () =>
+    groupJobsByRun([
+      // Running next to waiting, ranked by the best position of the run.
+      queued({ id: 1, run_id: 50, name: "wait", workflow_name: "Build & Test", head_branch: "main", queue_position: 3, waiting_reason: "slot limit", created_at: "2026-01-05T11:58:00Z" }),
+      queued({ id: 2, run_id: 50, name: "run", status: "in_progress", queue_position: 2, started_at: "2026-01-05T11:59:00Z", created_at: "2026-01-05T11:00:00Z" }),
+      // Left to GitHub: hosted, no rank, one job without labels to show.
+      queued({ id: 3, run_id: 60, name: "lint", labels: ["ubuntu-latest"], route_reason: "minutes-ok" }),
+      queued({ id: 4, run_id: 0, name: "orphan", repo: "", labels: undefined, stale_reason: "runner is gone" }),
+    ]);
+
+  it("match the snapshots as cards and table rows", () => {
+    expect(renderGroupedQueueCards(runs())).toMatchSnapshot("cards");
+    expect(renderGroupedQueueTable(runs())).toMatchSnapshot("table");
+  });
+
+  it("offer the run's actions with its repo and id", () => {
+    const run = ["prioritize o/r 50", "cancel o/r 50", "rerun o/r 50", "rerun-failed o/r 50"];
+    const jobs = ["prioritize o/r 50", "prioritize o/r 50"];
+    for (const html of [renderGroupedQueueCards(runs().slice(0, 1)), renderGroupedQueueTable(runs().slice(0, 1))]) {
+      expect(actions(parse(html))).toEqual([...jobs, ...run]);
+    }
+  });
+
+  it("show the best rank, or none", () => {
+    const ranks = (html: string) => [...parse(html).querySelectorAll("tr > td:first-child")].map((td) => td.textContent!.trim());
+    expect(ranks(renderGroupedQueueTable(runs()))).toEqual(["#2", "—", "—"]);
+    expect(renderGroupedQueueCards(runs()).match(/Rank #\d+/g)).toEqual(["Rank #2"]);
+  });
+
+  it("render nothing for no runs, and a run without jobs without failing", () => {
+    expect(renderGroupedQueueCards([]) + renderGroupedQueueTable([])).toBe("");
+    const empty = { ...runs()[0], jobs: [] };
+    expect(parse(renderGroupedQueueTable([empty])).querySelectorAll("tr")).toHaveLength(1);
+  });
+});
+
+describe("rendered completed runs", () => {
+  beforeEach(() => pinClockAndLocale("2026-01-05T12:00:00Z"));
+
+  const runs = () =>
+    groupJobsByRun([
+      completed({ id: 1, run_id: 70, name: "build", workflow_name: "Release", head_branch: "v1", conclusion: "Success", duration_sec: 0, completed_at: "2026-01-02T12:00:00Z", route_reason: "minutes-low" }),
+      completed({ id: 2, run_id: 70, name: "test", conclusion: "SUCCESS", duration_sec: 45 }),
+      completed({ id: 3, run_id: 80, name: "ok", workflow_name: "Mixed", labels: ["ubuntu-latest"] }),
+      completed({ id: 4, run_id: 80, name: "deploy", conclusion: "Failure", failure_reason: "timed out", failed_step: "push" }),
+      completed({ id: 5, run_id: 90, name: "lint", conclusion: "cancelled", failed_step: "step-lint", html_url: "" }),
+      completed({ id: 6, run_id: 91, name: "empty", conclusion: "" }),
+    ]);
+
+  it("match the snapshots as cards and table rows", () => {
+    expect(renderGroupedCompletedCards(runs())).toMatchSnapshot("cards");
+    expect(renderGroupedCompletedTable(runs())).toMatchSnapshot("table");
+  });
+
+  it("sum up the run: success only when every job succeeded", () => {
+    const status = (html: string, sel: string) => [...parse(html).querySelectorAll(sel)].map((e) => e.textContent);
+    expect(status(renderGroupedCompletedCards(runs()), "article > div:first-child .badge")).toEqual(["SUCCESS", "FAILURE", "COMPLETED", "COMPLETED"]);
+    expect(status(renderGroupedCompletedTable(runs()), "tr > td:first-child .jobs-status-pill")).toEqual(["SUCCESS", "FAILED", "FAILED", "FAILED"]);
+  });
+
+  it("offer a retry only for runs that did not succeed", () => {
+    for (const html of [renderGroupedCompletedCards(runs()), renderGroupedCompletedTable(runs())]) {
+      const retries = [...parse(html).querySelectorAll<HTMLElement>(".job-rerun-btn")];
+      expect(retries.map((b) => `${b.dataset.repo} ${b.dataset.runId}`)).toEqual(["o/r 80", "o/r 90", "o/r 91"]);
+    }
+  });
+
+  it("link a job without a page of its own to its run", () => {
+    for (const html of [renderGroupedCompletedCards(runs()), renderGroupedCompletedTable(runs())]) {
+      const link = [...parse(html).querySelectorAll("a")].find((a) => a.textContent!.includes("lint"))!;
+      expect(link.getAttribute("href")).toBe("https://github.com/o/r/actions/runs/90");
+    }
+  });
+
+  it("render nothing for no runs, and a run without jobs without failing", () => {
+    expect(renderGroupedCompletedCards([]) + renderGroupedCompletedTable([])).toBe("");
+    const empty = { ...runs()[0], jobs: [] };
+    expect(renderGroupedCompletedCards([empty])).toContain('<div class="font-mono">—</div>');
+    expect(renderGroupedCompletedTable([empty])).toContain("0 jobs in run");
   });
 });
