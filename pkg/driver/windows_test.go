@@ -10,6 +10,7 @@ import (
 )
 
 func TestNewWindowsDriver_Defaults(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // a host with Parallels would default to it
 	d := NewWindowsDriver(nil, nil, "", "")
 	if d.Backend() != HypervisorUTM {
 		t.Fatalf("expected backend %s, got %s", HypervisorUTM, d.Backend())

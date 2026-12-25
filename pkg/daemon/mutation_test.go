@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -210,4 +211,36 @@ func newTestScalerClientWithoutQuota(t *testing.T) *github.Client {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{}`)) }))
 	t.Cleanup(srv.Close)
 	return github.NewClient("t", srv.URL, srv.Client())
+}
+
+func TestRunsTart_OnAppleSiliconMacsOnly(t *testing.T) {
+	for host, want := range map[[2]string]bool{
+		{"darwin", "arm64"}: true, {"darwin", "amd64"}: false, {"linux", "arm64"}: false, {"linux", "amd64"}: false,
+	} {
+		if got := runsTart(host[0], host[1]); got != want {
+			t.Errorf("runsTart(%v) = %v", host, got)
+		}
+	}
+}
+
+type recordingExec struct {
+	noExec
+	calls []string
+}
+
+func (e *recordingExec) Run(_ context.Context, name string, args ...string) ([]byte, error) {
+	e.calls = append(e.calls, name+" "+strings.Join(args, " "))
+	return nil, nil
+}
+
+func TestInitReaper_KillsLeftoverEmulatorsOnTheHost(t *testing.T) {
+	old, rec := hostExec, &recordingExec{}
+	hostExec = rec
+	t.Cleanup(func() { hostExec = old })
+	if err := initReaper(&config.Config{}, nil, nil).ReapOrphanedEmulators(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(rec.calls) != 1 || rec.calls[0] != "pkill -f qemu-system-" {
+		t.Fatalf("ran %v", rec.calls)
+	}
 }

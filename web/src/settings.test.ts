@@ -49,6 +49,22 @@ describe("openSettingsModal", () => {
     expect(dom.settingsModal!.open).toBe(true);
   });
 
+  it.each([
+    ["orbstack-vm", "orbstack"],
+    ["hybrid", "auto"],
+    ["wsl", "wsl2"],
+    ["docker", "docker"],
+  ])("shows the saved backend %s as %s and leaves it alone on save", async (saved, shown) => {
+    stubFetch(() => jsonResponse({ ...full, runner_backend: saved }));
+    await openSettingsModal();
+    expect(dom.selectRunnerBackend!.value).toBe(shown);
+    const f = stubFetch(() => jsonResponse({ success: true }));
+    dom.inputMinRunners!.value = "1";
+    await saveSettings();
+    const post = f.mock.calls.find((c) => c[1]?.method === "POST")!;
+    expect(JSON.parse(post[1]!.body as string)).toEqual({ min_runners: 1 });
+  });
+
   it("labels the local Actions cache as experimental and leaves it off by default", async () => {
     stubFetch(() => jsonResponse({}));
     await openSettingsModal();

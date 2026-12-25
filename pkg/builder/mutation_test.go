@@ -242,3 +242,46 @@ func TestMirrorBridgeProgress(t *testing.T) {
 		t.Fatalf("a shorter (restarted) bridge log must not rewind: next %d", next)
 	}
 }
+
+func TestNewGoldenBuilder_IgnoresAZeroCreateTimeout(t *testing.T) {
+	old := orbctlCreateTimeout
+	t.Cleanup(func() { orbctlCreateTimeout = old })
+	t.Setenv("RUNZERO_ORBCTL_CREATE_TIMEOUT", "0s")
+	NewGoldenBuilder(Config{}, &mockExecutor{})
+	if orbctlCreateTimeout != old {
+		t.Fatalf("got %s, want %s", orbctlCreateTimeout, old)
+	}
+}
+
+func TestNewBuildManager_KeepsTheGivenExecutor(t *testing.T) {
+	mock := &mockExecutor{}
+	if m := NewBuildManager(NewGoldenBuilder(Config{}, mock), mock, nil, nil); m.exec != mock {
+		t.Fatalf("executor replaced by %T", m.exec)
+	}
+	if m := NewBuildManager(NewGoldenBuilder(Config{}, mock), nil, nil, nil); m.exec == nil {
+		t.Fatal("no default executor")
+	}
+}
+
+func TestBuildContainerImage_LabelsTheImageWithItsContextHash(t *testing.T) {
+	fakeDocker(t, "exit 0")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var logs strings.Builder
+	m := NewBuildManager(NewGoldenBuilder(Config{}, &mockExecutor{}), &mockExecutor{}, func(l string) { logs.WriteString(l + "\n") }, nil)
+	m.dockerDir = dir
+	if err := m.buildContainerImage(context.Background(), "arm64"); err != nil {
+		t.Fatal(err)
+	}
+	if out := logs.String(); !strings.Contains(out, "--label "+ContextHashLabel+"=") || strings.Contains(out, "Could not hash") {
+		t.Fatalf("logged %s", out)
+	}
+}
+
+func TestParseInProgressID_MessageMayStartWithTheMarker(t *testing.T) {
+	if id := parseInProgressID("already in progress (id: b1)"); id != "b1" {
+		t.Fatalf("got %q", id)
+	}
+}

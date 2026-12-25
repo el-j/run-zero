@@ -234,10 +234,11 @@ func TestReapOrphanedEmulators(t *testing.T) {
 		t.Fatalf("expected pkill call, got: %v", mock.calls)
 	}
 
-	// 3. Fallback to OSExecutor when exec is nil
-	rNilExec := NewReaper(nil, nil, Timeouts{})
-	rNilExec.exec = nil
-	_ = rNilExec.ReapOrphanedEmulators(ctx, noAndroidRunners)
+	// 3. Without an executor nothing on the host is touched: pkill would hit the
+	// emulators of whoever runs the tests.
+	if r := NewReaper(nil, nil, Timeouts{}); r.exec != nil || r.ReapOrphanedEmulators(ctx, noAndroidRunners) != nil {
+		t.Fatal("a new reaper must not be able to run commands")
+	}
 }
 
 // The busy timeout runs from when GitHub first called the runner busy, not from

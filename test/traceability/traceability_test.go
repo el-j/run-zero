@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/el-j/run-zero/pkg/config"
 )
 
 const repoRoot = "../.."
@@ -146,6 +148,66 @@ func TestComposePassesSettingsToAutoscaler(t *testing.T) {
 	for _, m := range keys {
 		if want := "${" + m[1] + ":-" + m[2] + "}"; passed[m[1]] != want {
 			t.Errorf("docker-compose.yml passes %s=%q to the autoscaler, want %q", m[1], passed[m[1]], want)
+		}
+	}
+}
+
+// userDocs are the hand-written pages that tell users what to type.
+func userDocs(t *testing.T) map[string]string {
+	t.Helper()
+	files := []string{"README.md", "CONTRIBUTING.md", "E2E_TESTING.md", "MUTATION_TESTING.md", "SECURITY.md", "ACTIONS_BILLING_HOWTO.md", ".env.example"}
+	err := filepath.WalkDir(filepath.Join(repoRoot, "website/src"), func(path string, _ os.DirEntry, err error) error {
+		if err == nil && strings.HasSuffix(path, ".astro") {
+			rel, _ := filepath.Rel(repoRoot, path)
+			files = append(files, rel)
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs := map[string]string{}
+	for _, f := range files {
+		docs[f] = read(t, f)
+	}
+	return docs
+}
+
+// TestDocsNameRealMakeTargets fails when the docs tell users to run a make
+// target that does not exist.
+func TestDocsNameRealMakeTargets(t *testing.T) {
+	mks, err := filepath.Glob(filepath.Join(repoRoot, "mk/*.mk"))
+	if err != nil || len(mks) == 0 {
+		t.Fatalf("no mk/*.mk: %v", err)
+	}
+	rules := read(t, "Makefile")
+	for _, f := range mks {
+		rules += read(t, "mk/"+filepath.Base(f))
+	}
+	targets := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^([a-z][a-z0-9-]*):`).FindAllStringSubmatch(rules, -1) {
+		targets[m[1]] = true
+	}
+	// At the start of a line, or of a piece of code.
+	named := regexp.MustCompile("(?m)(?:^|`|>)make ([a-z][a-z0-9-]*)")
+	for f, text := range userDocs(t) {
+		for _, m := range named.FindAllStringSubmatch(text, -1) {
+			if !targets[m[1]] {
+				t.Errorf("%s: there is no `make %s`", f, m[1])
+			}
+		}
+	}
+}
+
+// TestDocsNameAcceptedBackends fails when the docs show a RUNNER_BACKEND the
+// daemon refuses to start with.
+func TestDocsNameAcceptedBackends(t *testing.T) {
+	setting := regexp.MustCompile(`RUNNER_BACKEND=([a-z0-9-]+)`)
+	for f, text := range userDocs(t) {
+		for _, m := range setting.FindAllStringSubmatch(text, -1) {
+			if _, err := config.LoadConfig(config.MapEnv{"RUNNER_BACKEND": m[1]}); err != nil {
+				t.Errorf("%s: %v", f, err)
+			}
 		}
 	}
 }

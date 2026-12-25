@@ -57,9 +57,12 @@ func initPoller(cfg *config.Config, pm *github.PriorityManager, st *state.State)
 	return github.NewPoller(ghClient, rec, st, splitList(cfg.ReposConfig), time.Duration(cfg.PollInterval)*time.Second)
 }
 
-// hostSupportsTart reports whether macOS VMs (Tart) can run here: Apple-silicon
-// Macs only. A var so tests cover both outcomes on any CI host.
-var hostSupportsTart = func() bool { return runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" }
+// hostSupportsTart reports whether macOS VMs (Tart) can run here. A var so
+// tests cover both outcomes on any CI host.
+var hostSupportsTart = func() bool { return runsTart(runtime.GOOS, runtime.GOARCH) }
+
+// runsTart reports whether Tart runs on such a host: Apple-silicon Macs only.
+func runsTart(goos, goarch string) bool { return goos == "darwin" && goarch == "arm64" }
 
 func initDriver(cfg *config.Config, store *driver.InstanceStore) driver.RunnerDriver {
 	dockerDriver := driver.NewDockerDriver(nil, store, "", "")
@@ -121,8 +124,13 @@ func wslRunnerDir(cfg *config.Config) string {
 	return filepath.Join(stateDir(), "wsl")
 }
 
+// hostExec runs the reaper's commands on the host. A var so tests never do.
+var hostExec driver.CmdExecutor = &driver.OSExecutor{}
+
 func initReaper(cfg *config.Config, d driver.RunnerDriver, gh *github.Client) *reaper.Reaper {
-	return reaper.NewReaper(d, gh, reaperTimeouts(cfg))
+	r := reaper.NewReaper(d, gh, reaperTimeouts(cfg))
+	r.SetExecutor(hostExec)
+	return r
 }
 
 // reaperTimeouts applies RUNNER_BUSY_TIMEOUT_SECONDS and IDLE_TTL to the default reaper timeouts.

@@ -133,13 +133,13 @@ func (r *Reaper) recoverRun(ctx context.Context, j state.QueuedJob, hold bool) s
 		rec.Runners[*j.RunnerName] = true
 		r.saveRecoveries()
 	}
-	if !hold && (!rec.Cancelled || rec.unconfirmed) && (rec.lastCancel.IsZero() || r.now().Sub(rec.lastCancel) >= staleAfter) {
+	if !hold && !rec.Sent && (rec.lastCancel.IsZero() || r.now().Sub(rec.lastCancel) >= staleAfter) {
 		r.cancelRun(ctx, j, rec)
 	}
 	switch {
-	case !rec.Cancelled && hold:
+	case !rec.Sent && hold:
 		return "runner is gone; waiting for the run's other jobs before its failed jobs are re-run"
-	case !rec.Cancelled:
+	case !rec.Sent:
 		return "runner is gone and the run could not be cancelled; cancel and re-run it on GitHub"
 	case rec.Attempt >= maxAutoAttempts:
 		return fmt.Sprintf("runner is gone; run cancelled, not re-run after %d attempts", rec.Attempt)
@@ -151,16 +151,18 @@ func (r *Reaper) recoverRun(ctx context.Context, j state.QueuedJob, hold bool) s
 // dies right after the cancel must still know to re-run the run.
 func (r *Reaper) cancelRun(ctx context.Context, j state.QueuedJob, rec *recovery) {
 	rec.lastCancel = r.now()
+	earlier := rec.Cancelled // by a daemon that died before it knew the outcome
 	rec.Cancelled = true
 	r.saveRecoveries()
 	if err := r.ghClient.TriggerWorkflowAction(ctx, j.Repo, j.RunID, "cancel"); err != nil {
-		rec.Cancelled = rec.unconfirmed // an earlier cancel may have come through
+		rec.Cancelled = earlier // that cancel may have come through
 		r.saveRecoveries()
 		r.logf("[Reaper] ⚠️ Could not cancel run #%d orphaned on dead runner %s (%s): %v", j.RunID, *j.RunnerName, j.Repo, err)
 		return
 	}
-	rec.unconfirmed = false
+	rec.Sent = true
 	rec.since = r.now()
+	r.saveRecoveries()
 	r.logf("[Reaper] 🧟 Cancelled run #%d: job %q was orphaned on dead runner %s (%s)", j.RunID, j.Name, *j.RunnerName, j.Repo)
 }
 
@@ -179,7 +181,7 @@ func (r *Reaper) rerunRecovered(ctx context.Context, activeRuns map[int64]bool) 
 				continue
 			}
 		}
-		if running && !rec.Cancelled {
+		if running && !rec.Sent {
 			rec.since = r.now() // held back for its other jobs, however long they take
 		}
 		if r.now().Sub(rec.since) > recoveryWindow {

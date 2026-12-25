@@ -22,18 +22,27 @@ every commit, so CI runs it weekly and on demand
 
 The gate is **test efficacy** (killed ÷ (killed + lived)) per package,
 `MUTATION_EFFICACY` in [`mk/go.mk`](./mk/go.mk), currently 97%.
+[`scripts/mutate.sh`](./scripts/mutate.sh) computes it from the summary gremlins
+prints: gremlins 0.6.0 ignores its `--threshold-efficacy` flag and succeeds
+whatever the score. All packages run before the gate fails, and those named in
+`MUTATION_REPORT_ONLY` are only reported.
 
 ## Current result
 
-Every Go package kills every mutant except `pkg/github`, which kills 205 of
-210. Its 5 survivors are **equivalent mutants**: changes no input can tell
-apart from the original.
+Every Go package passes the gate, so `MUTATION_REPORT_ONLY` is empty. The
+known survivors below are **equivalent mutants** (changes no input can tell
+apart from the original) or depend on the exact instant of a clock.
 
 | Location | Why it cannot be killed |
 |---|---|
-| `client.go` quota check, `rl.Limit > 0` → `>= 0` | Differs only for a limit of 0 with a reset in the future, which GitHub never reports |
-| `priority.go`, `p2 < p1` → `<=` | The two priorities are always distinct |
-| `reconciler.go`, priority, time and job-ID ordering (`<` → `<=`) | Each comparison only runs on values already known to differ |
+| `github/client.go` quota check, `rl.Limit > 0` → `>= 0` | Differs only for a limit of 0 with a reset in the future, which GitHub never reports |
+| `github/priority.go`, `p2 < p1` → `<=` | The two priorities are always distinct |
+| `github/reconciler.go`, priority, time and job-ID ordering (`<` → `<=`) | Each comparison only runs on values already known to differ |
+| `github/registration.go`, `includedOverride > 0` → `>= 0` | An override of 0 replaces 0 with 0 |
+| `builder/reconcile.go`, build order (`<` → `<=`) | No two images to build have the same rank |
+| `builder/manager.go`, `parseInProgressID`, `j < 0` → `<= 0` | An empty id is returned either way |
+| `api/routing_status.go`, `now.Sub(b.AsOf) <= maxAge` → `<` | Differs only at the exact nanosecond the age limit is reached |
+| `cache/stats.go`, `< 30*time.Second` → `<=` | Differs only for a cache aged exactly 30 s to the nanosecond |
 
 Mutants reported as **not covered** are not counted in efficacy. They are
 either constants (for example `5 * time.Second` in a `var` or `const`), which

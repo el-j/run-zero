@@ -181,3 +181,27 @@ func TestReconcile_NoOrbStackBuildsOnlyContainers(t *testing.T) {
 		t.Errorf("containers ready + no OrbStack: expected (nil, nil), got %+v, %v", p, err)
 	}
 }
+
+func TestReconcile_GivesUpOnABridgeThatStaysDown(t *testing.T) {
+	oldDelay := reconcileVMRetryDelay
+	reconcileVMRetryDelay = time.Millisecond
+	t.Cleanup(func() { reconcileVMRetryDelay = oldDelay })
+
+	var asked atomic.Int32
+	m, ins := reconcileFixture(t, func(call int32) ([]byte, error) {
+		asked.Store(call)
+		return nil, errors.New("bridge down")
+	})
+	down := httptest.NewServer(http.NotFoundHandler())
+	down.Close()
+	t.Setenv("HOST_VM_BRIDGE_URL", down.URL)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if p, err := m.ReconcileOnStartup(ctx, ins, "both"); p != nil || err != nil {
+		t.Fatalf("expected (nil, nil), got %+v, %v", p, err)
+	}
+	if want := int32(1 + reconcileVMRetries); asked.Load() != want {
+		t.Errorf("asked %d times, want %d", asked.Load(), want)
+	}
+}

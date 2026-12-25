@@ -9,6 +9,9 @@ export default defineConfig({
   base,
   output: 'static',
   build: {
-    format: 'directory'
+    format: 'directory',
+    // The copy committed to docs/ (make website-build) lacks the git-ignored
+    // _astro/ directory, so its pages carry their styles themselves.
+    inlineStylesheets: process.env.INLINE_CSS ? 'always' : 'auto'
   }
 });

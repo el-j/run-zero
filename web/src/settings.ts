@@ -29,7 +29,7 @@ export async function openSettingsModal() {
     if (inputMinRunners) inputMinRunners.value = String(s.min_runners ?? 0);
     if (inputRunnerCpus) inputRunnerCpus.value = String(s.runner_cpus ?? 0);
     if (inputRunnerMemory) inputRunnerMemory.value = s.runner_memory || "";
-    if (selectRunnerBackend) selectRunnerBackend.value = s.runner_backend || "auto";
+    if (selectRunnerBackend) selectRunnerBackend.value = backendOption(selectRunnerBackend, s.runner_backend || "auto");
     if (selectRunnerArch) selectRunnerArch.value = s.runner_arch || "both";
     if (checkboxAutoRouteVm) checkboxAutoRouteVm.checked = Boolean(s.auto_route_vm);
     if (selectNativeOverride) selectNativeOverride.value = s.native_arch_override || "off";
@@ -46,6 +46,10 @@ export async function openSettingsModal() {
     showToast(`Failed to load settings: ${(err as Error).message}`, true);
   }
 }
+
+/** The option that stands for a saved backend, which may be an alias such as "orbstack-vm". */
+const backendOption = (select: HTMLSelectElement, saved: string) =>
+  [...select.options].find((o) => o.dataset.aliases?.split(" ").includes(saved))?.value ?? saved;
 
 /** The current values of the form, without the runner mode and minutes controls. */
 function readForm(): SystemSettings {
