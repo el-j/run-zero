@@ -127,7 +127,7 @@ func (r *Reaper) fetchRegistrations(
 // still busy) holds an orphaned job, and GitHub refuses to delete a busy
 // runner, so its job is cancelled first.
 func (r *Reaper) cleanOfflineRunners(ctx context.Context, repo string, regs []github.RunnerRegistration, local map[string]bool) {
-	var dead []int64
+	var dead []github.RunnerRegistration
 	zombies := false
 	for _, reg := range regs {
 		if !strings.HasPrefix(reg.Name, runnerPrefix) {
@@ -138,15 +138,17 @@ func (r *Reaper) cleanOfflineRunners(ctx context.Context, repo string, regs []gi
 			continue
 		}
 		if r.noteOffline(reg.Name) && !local[reg.Name] {
-			dead = append(dead, reg.ID)
+			dead = append(dead, reg)
 			zombies = zombies || reg.Busy
 		}
 	}
 	if zombies {
 		r.cancelOrphanedJobs(ctx, repo, local)
 	}
-	for _, id := range dead {
-		_ = r.ghClient.DeleteRunner(ctx, repo, "", id)
+	for _, reg := range dead {
+		if r.deleteDue(reg.Name) {
+			_ = r.ghClient.DeleteRunner(ctx, repo, "", reg.ID)
+		}
 	}
 }
 
