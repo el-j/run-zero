@@ -131,11 +131,11 @@
         <div class="form-group">
           <label class="form-label font-mono">RUNNER BACKEND</label>
           <select id="select-runner-backend" name="runner_backend" class="form-select font-mono">
-            <option value="auto">auto (Hybrid Auto-Routing)</option>
-            <option value="docker">docker (Lightweight Container)</option>
-            <option value="orbstack">orbstack (macOS VM Hypervisor)</option>
-            <option value="wsl2">wsl2 (Windows WSL2 VM)</option>
-            <option value="multipass">multipass (Canonical Multipass VM)</option>
+            <option value="auto" data-aliases="hybrid">auto (Hybrid Auto-Routing)</option>
+            <option value="docker" data-aliases="container">docker (Lightweight Container)</option>
+            <option value="orbstack" data-aliases="orb orbstack-vm vm-orb">orbstack (macOS VM Hypervisor)</option>
+            <option value="wsl2" data-aliases="wsl windows">wsl2 (Windows WSL2 VM)</option>
+            <option value="multipass" data-aliases="canonical-multipass">multipass (Canonical Multipass VM)</option>
           </select>
         </div>
         <div class="form-group">

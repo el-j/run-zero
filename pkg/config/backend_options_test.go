@@ -54,3 +54,23 @@ func TestDialogsOfferTheAcceptedBackends(t *testing.T) {
 		}
 	}
 }
+
+// TestSettingsDialogKnowsEveryBackendAlias fails when a RUNNER_BACKEND from .env
+// would show as an empty selection, or as another backend.
+func TestSettingsDialogKnowsEveryBackendAlias(t *testing.T) {
+	offered, aliases := backendOptions(t, "select-runner-backend")
+	listed := map[string]bool{}
+	for kind, names := range aliases {
+		for _, name := range names {
+			listed[name] = true
+			if !validBackends[name] || driver.BackendKind(name) != kind {
+				t.Errorf("%q is not an alias of %q", name, offered[kind])
+			}
+		}
+	}
+	for name := range validBackends {
+		if !listed[name] && offered[driver.BackendKind(name)] != name {
+			t.Errorf("the settings dialog would show RUNNER_BACKEND=%s as empty", name)
+		}
+	}
+}
