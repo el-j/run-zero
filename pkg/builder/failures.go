@@ -66,10 +66,7 @@ func (b *GoldenBuilder) noteOutcome(it ImageBuildItem, content string, buildErr 
 		if f.Content != content {
 			f = buildFailure{Content: content}
 		}
-		delay := maxFailureBackoff
-		if f.Count < 6 {
-			delay = min(minFailureBackoff<<f.Count, maxFailureBackoff)
-		}
+		delay := min(minFailureBackoff<<min(f.Count, 10), maxFailureBackoff) // 10: no overflow
 		f.Count++
 		f.Error, f.RetryAt = buildErr.Error(), time.Now().Add(delay).UTC()
 		all[key] = f

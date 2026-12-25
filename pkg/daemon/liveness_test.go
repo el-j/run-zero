@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -227,7 +229,7 @@ func TestSpawnLogNamesTheRealMachine(t *testing.T) {
 
 // Image builds of the startup check wait while this says yes.
 func TestMayBeBusy(t *testing.T) {
-	r := newReaperRig(t, standbyCfg("zero", 1, 2), `[]`, 500)
+	r := newReaperRig(t, standbyCfg("zero", 1, 1), `[]`, 500)
 	if !r.MayBeBusy() {
 		t.Error("nothing is known before the first cycle")
 	}
@@ -241,5 +243,31 @@ func TestMayBeBusy(t *testing.T) {
 	r.cycle()
 	if !r.MayBeBusy() {
 		t.Error("it has a job")
+	}
+}
+
+func TestDaemon_StartupBuildsWaitForTheFleet(t *testing.T) {
+	dir := t.TempDir() // a docker without any image
+	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	d := NewDaemon(baseCfg("o/r"), "test", "", "")
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.buildMgr.ReconcileOnStartup(ctx, d.inspector, "arm64")
+		done <- err
+	}()
+	for !hasLog(d.state, "Waiting for the running jobs") {
+		select {
+		case err := <-done:
+			t.Fatalf("did not wait until it is known whether a job runs: %v", err)
+		case <-time.After(time.Millisecond):
+		}
+	}
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) || d.buildMgr.GetActiveBuild() != nil {
+		t.Fatalf("built anyway: %v", err)
 	}
 }
