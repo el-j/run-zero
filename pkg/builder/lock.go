@@ -13,13 +13,15 @@ var lockPollInterval = time.Second
 
 // lockDir is the directory of the host-wide build lock. The bridge, the daemon
 // and `runzero build-vm-base` have different state directories but build the same
-// VMs, so it is a per-user one.
+// VMs, so it is a per-user one, if there is a writable one.
 func lockDir(stateDir string) string {
 	if dir := os.Getenv("RUNZERO_LOCK_DIR"); dir != "" {
 		return dir
 	}
-	if dir, err := os.UserCacheDir(); err == nil {
-		return filepath.Join(dir, "runzero")
+	if cache, err := os.UserCacheDir(); err == nil {
+		if dir := filepath.Join(cache, "runzero"); os.MkdirAll(dir, 0o755) == nil {
+			return dir
+		}
 	}
 	return stateDir
 }

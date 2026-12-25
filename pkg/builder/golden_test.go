@@ -297,10 +297,15 @@ func TestBuildLock_WaitsAndFails(t *testing.T) {
 
 func TestLockDir(t *testing.T) {
 	t.Setenv("RUNZERO_LOCK_DIR", "")
-	t.Setenv("HOME", "/home/x")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
 	t.Setenv("XDG_CACHE_HOME", "")
-	if got := lockDir("state"); !strings.HasPrefix(got, "/home/x/") || filepath.Base(got) != "runzero" {
+	if got := lockDir("state"); !strings.HasPrefix(got, home) || filepath.Base(got) != "runzero" {
 		t.Error(got)
+	}
+	t.Setenv("HOME", filepath.Join(os.DevNull, "x"))
+	if got := lockDir("state"); got != "state" {
+		t.Error("an unwritable home must not stop builds: " + got)
 	}
 	t.Setenv("HOME", "")
 	if got := lockDir("state"); got != "state" {
