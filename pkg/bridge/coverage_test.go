@@ -178,15 +178,22 @@ func TestBuildImageConflict(t *testing.T) {
 		return []byte("[]"), nil
 	}}
 	gb := builder.NewGoldenBuilder(builder.Config{StateDir: t.TempDir()}, mock)
-	s.buildMgr = builder.NewBuildManager(gb, mock, nil, nil)
+	over := make(chan struct{})
+	s.buildMgr = builder.NewBuildManager(gb, mock, nil, func(p builder.ImageBuildProgress) {
+		if p.Status == string(builder.StatusReady) {
+			close(over)
+		}
+	})
 	if rec := do(s, "POST", "/api/actions/build-image", `{"target":"vm","arch":"arm64"}`, ""); rec.Code != 202 {
 		t.Fatalf("first: %d", rec.Code)
 	}
 	if rec := do(s, "POST", "/api/actions/build-image", `{}`, ""); rec.Code != 409 {
 		t.Errorf("second: %d", rec.Code)
 	}
-	_ = s.buildMgr.CancelBuild()
+	// The build writes its stamp into the state directory, so it has to be over
+	// before that is removed. Cancelling does not wait for it.
 	close(release)
+	<-over
 }
 
 func TestOpenTerminal(t *testing.T) {
