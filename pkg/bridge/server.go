@@ -190,6 +190,8 @@ func (s *Server) routeDriverAction(w http.ResponseWriter, r *http.Request, rest 
 		s.handlePostDriverSpawn(w, r, driverName)
 	case action == "stop" || action == "destroy":
 		s.handlePostDriverStop(w, r, driverName)
+	case action == "worker":
+		s.handlePostDriverWorker(w, r, driverName)
 	case action == "prune":
 		s.handlePostDriverPrune(w, r, driverName)
 	case action == "cleanup":

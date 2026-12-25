@@ -57,3 +57,47 @@ func TestBridgeRoundTrip_ForwardsExtraLabels(t *testing.T) {
 		t.Fatalf("labels = %v, want %v", vm.spec.Labels, want)
 	}
 }
+
+type workingDriver struct {
+	mockDriver
+	asked []string
+}
+
+func (d *workingDriver) WorkerActive(_ context.Context, r state.RunnerInfo) (active, known bool) {
+	d.asked = append(d.asked, r.Name)
+	return true, true
+}
+
+func (d *workingDriver) SpawnRunner(context.Context, driver.RunnerSpec) (*state.RunnerInfo, error) {
+	return &state.RunnerInfo{ID: "vm-1", Name: "runzero-machine"}, nil
+}
+
+func TestBridgeRoundTrip_LivenessAndMachineName(t *testing.T) {
+	vm := &workingDriver{}
+	ts := httptest.NewServer(newTestServer(t, "tok", map[string]driver.RunnerDriver{"orbstack": vm, "docker": &mockDriver{}}))
+	defer ts.Close()
+	ctx := context.Background()
+	b := driver.NewBridgeDriver(ts.URL, "orbstack", "tok", ts.Client())
+	if info, err := b.SpawnRunner(ctx, driver.RunnerSpec{Name: "asked"}); err != nil || info.Name != "runzero-machine" {
+		t.Errorf("%+v %v", info, err)
+	}
+	if active, known := b.WorkerActive(ctx, state.RunnerInfo{Name: "runzero-machine"}); !active || !known {
+		t.Error("a working runner must be reported through the bridge")
+	}
+	for _, name := range []string{"", "x; rm -rf /"} {
+		if _, known := b.WorkerActive(ctx, state.RunnerInfo{Name: name}); known {
+			t.Errorf("%q: nothing can be known", name)
+		}
+	}
+	if len(vm.asked) != 1 {
+		t.Errorf("asked about %q", vm.asked)
+	}
+	for _, unable := range []string{"docker", "nope"} {
+		if _, known := driver.NewBridgeDriver(ts.URL, unable, "tok", ts.Client()).WorkerActive(ctx, state.RunnerInfo{Name: "r"}); known {
+			t.Errorf("%s cannot know", unable)
+		}
+	}
+	if _, known := driver.NewBridgeDriver(ts.URL, "orbstack", "", ts.Client()).WorkerActive(ctx, state.RunnerInfo{Name: "r"}); known {
+		t.Error("unauthorized")
+	}
+}

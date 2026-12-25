@@ -49,7 +49,14 @@ type SpawnResponse struct {
 	Status   string `json:"status"`
 	Driver   string `json:"driver,omitempty"`
 	RunnerID string `json:"runner_id,omitempty"`
+	Name     string `json:"name,omitempty"` // the machine's real name
 	Error    string `json:"error,omitempty"`
+}
+
+// WorkerResponse says whether a runner is executing a job, if that is known.
+type WorkerResponse struct {
+	Active bool `json:"active"`
+	Known  bool `json:"known"`
 }
 
 // ActionResponse communicates completion of destructive or lifecycle tasks.

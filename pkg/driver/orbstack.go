@@ -3,6 +3,7 @@ package driver
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -95,10 +96,10 @@ func (o *OrbStackDriver) SpawnRunner(ctx context.Context, spec RunnerSpec) (*sta
 	}
 
 	if spec.CPUs > 0 {
-		_, _ = o.executor.Run(ctx, "orbctl", "config", "set", name, "cpu", fmt.Sprintf("%d", spec.CPUs))
+		_, _ = o.executor.Run(ctx, "orbctl", "config", "set", "machine."+name+".cpu", strconv.Itoa(spec.CPUs))
 	}
 	if spec.MemoryMB > 0 {
-		_, _ = o.executor.Run(ctx, "orbctl", "config", "set", name, "memory", fmt.Sprintf("%dM", spec.MemoryMB))
+		_, _ = o.executor.Run(ctx, "orbctl", "config", "set", "machine."+name+".memory_mib", strconv.Itoa(spec.MemoryMB))
 	}
 
 	out, err = o.executor.Run(ctx, "orbctl", "start", name)

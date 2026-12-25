@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/el-j/run-zero/pkg/driver"
+	"github.com/el-j/run-zero/pkg/state"
 )
 
 // Seams for host-specific behavior so handlers can be exercised without a real Terminal.
@@ -116,7 +117,19 @@ func (s *Server) handlePostDriverSpawn(w http.ResponseWriter, r *http.Request, d
 		Status:   "success",
 		Driver:   driverName,
 		RunnerID: info.ID,
+		Name:     info.Name,
 	})
+}
+
+// handlePostDriverWorker looks inside a runner for a job being executed.
+func (s *Server) handlePostDriverWorker(w http.ResponseWriter, r *http.Request, driverName string) {
+	var runner state.RunnerInfo
+	_ = json.NewDecoder(r.Body).Decode(&runner)
+	var resp WorkerResponse
+	if p, ok := s.resolveDriver(driverName).(driver.WorkerProber); ok && isSafeRunnerName(runner.Name) && runner.Name != "" {
+		resp.Active, resp.Known = p.WorkerActive(r.Context(), runner)
+	}
+	s.writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handlePostDriverStop(w http.ResponseWriter, r *http.Request, driverName string) {
