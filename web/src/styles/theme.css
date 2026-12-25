@@ -3555,6 +3555,21 @@ body {
   white-space: nowrap;
   min-width: 0;
 }
+.build-banner[data-tone="error"] .build-banner-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 12em;
+  overflow-y: auto;
+}
+.image-build-error {
+  margin: 8px 0 0;
+  max-height: 14em;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 11px;
+  color: var(--crimson, #ef4444);
+}
 .build-banner-actions {
   display: flex;
   gap: 6px;

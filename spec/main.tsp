@@ -265,6 +265,10 @@ model InfrastructureImageStatus {
   created_at?: string;
   /** "unavailable": this image kind cannot exist on this host (golden VMs without OrbStack) */
   status: "ready" | "missing" | "stale" | "building" | "failed" | "unavailable" | string;
+  /** Why the last build failed; only while the image is not ready */
+  last_error?: string;
+  /** RFC 3339 time when the startup check tries a failed build again */
+  retry_at?: string;
 }
 
 /** Real-time progress of an in-flight image build */
