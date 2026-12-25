@@ -510,4 +510,11 @@ func (s *Scaler) publishFleet(ctx context.Context, active []state.RunnerInfo, al
 		s.state.SetPlatformDrivers(r.PlatformDrivers())
 	}
 	s.state.UpdateFleet(fleet, reconciled)
+	s.fleetKnown.Store(true)
+}
+
+// MayBeBusy reports whether a runner is executing a job, or whether that is not
+// known yet because no cycle has finished.
+func (s *Scaler) MayBeBusy() bool {
+	return !s.fleetKnown.Load() || s.state.GetSnapshot().BusyRunners > 0
 }

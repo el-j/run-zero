@@ -59,6 +59,10 @@ type InfrastructureImageStatus struct {
 	SizeHuman string `json:"size_human,omitempty"`
 	CreatedAt string `json:"created_at,omitempty"`
 	Status    string `json:"status"` // "ready" | "missing" | "stale" | "building" | "failed" | "unavailable"
+	// LastError is why the last build of an image that is not ready failed, and
+	// RetryAt (RFC 3339) when the startup check tries it again.
+	LastError string `json:"last_error,omitempty"`
+	RetryAt   string `json:"retry_at,omitempty"`
 }
 
 // ImageBuildProgress records active asynchronous build status.

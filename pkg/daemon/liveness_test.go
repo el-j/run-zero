@@ -224,3 +224,22 @@ func TestSpawnLogNamesTheRealMachine(t *testing.T) {
 		t.Fatal("the log names a machine that does not exist")
 	}
 }
+
+// Image builds of the startup check wait while this says yes.
+func TestMayBeBusy(t *testing.T) {
+	r := newReaperRig(t, standbyCfg("zero", 1, 2), `[]`, 500)
+	if !r.MayBeBusy() {
+		t.Error("nothing is known before the first cycle")
+	}
+	r.cycle()
+	r.register()
+	r.cycle()
+	if r.MayBeBusy() {
+		t.Error("only an idle standby runner")
+	}
+	r.register(r.drv.spawned[0].Name)
+	r.cycle()
+	if !r.MayBeBusy() {
+		t.Error("it has a job")
+	}
+}

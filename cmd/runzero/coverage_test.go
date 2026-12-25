@@ -127,6 +127,7 @@ func TestRunBuildVMBase_Paths(t *testing.T) {
 	}
 	t.Setenv("PROVISION_SCRIPT", script)
 	t.Setenv("RUNNER_ARCH", "")
+	t.Setenv("RUNZERO_STATE_DIR", "") // the default, below the temporary working directory
 	built := false
 	goldenExec = &fakeExec{fn: func(name string, args ...string) ([]byte, error) {
 		if name == "orbctl" && len(args) > 0 && args[0] == "list" {

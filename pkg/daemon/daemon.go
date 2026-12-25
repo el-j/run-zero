@@ -76,6 +76,7 @@ func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *D
 		inspector = builder.NewImageInspector(nil, nil)
 	}
 	scaler.SetImageBuilder(buildMgr)
+	buildMgr.SetBusyCheck(scaler.MayBeBusy)
 
 	providerMgr := provider.NewManager()
 	if cfg.ProvidersConfigFile != "" {

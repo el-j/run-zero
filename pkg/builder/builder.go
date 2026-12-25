@@ -1,10 +1,10 @@
 package builder
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,11 +32,10 @@ func NewGoldenBuilder(cfg Config, exec driver.CmdExecutor) *GoldenBuilder {
 	if exec == nil {
 		exec = &driver.OSExecutor{}
 	}
-	if v := os.Getenv("RUNZERO_ORBCTL_CREATE_TIMEOUT"); v != "" {
-		if d, err := time.ParseDuration(v); err == nil && d > 0 {
-			orbctlCreateTimeout = d
-		}
-	}
+	cfg.CPUs = cmp.Or(cfg.CPUs, os.Getenv("RUNZERO_BUILD_CPUS"), defaultBuildCPUs)
+	cfg.Memory = cmp.Or(cfg.Memory, os.Getenv("RUNZERO_BUILD_MEMORY"), defaultBuildMemory)
+	durationFromEnv("RUNZERO_ORBCTL_CREATE_TIMEOUT", &orbctlCreateTimeout)
+	durationFromEnv("RUNZERO_PROVISION_TIMEOUT", &provisionTimeout)
 	return &GoldenBuilder{
 		cfg:    cfg,
 		exec:   exec,
@@ -51,7 +50,7 @@ func (b *GoldenBuilder) BaseImageName(arch string) string {
 
 // StagingImageName returns the staging VM name while building.
 func (b *GoldenBuilder) StagingImageName(arch string) string {
-	return b.BaseImageName(arch) + "-building"
+	return b.BaseImageName(arch) + stagingSuffix
 }
 
 // StampPath returns the file recording which runner version the image was built with.
@@ -104,14 +103,8 @@ func (b *GoldenBuilder) stampValue() string {
 
 // ListVMs queries OrbStack for existing virtual machine names.
 func (b *GoldenBuilder) ListVMs(ctx context.Context) ([]string, error) {
-	out, err := b.exec.Run(ctx, "orbctl", "list", "--format", "json")
+	vms, err := b.listVMs(ctx)
 	if err != nil {
-		return nil, err
-	}
-	var vms []struct {
-		Name string `json:"name"`
-	}
-	if err := json.Unmarshal(out, &vms); err != nil {
 		return nil, err
 	}
 	names := make([]string, len(vms))

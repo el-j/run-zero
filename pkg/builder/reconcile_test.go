@@ -201,7 +201,8 @@ func TestReconcile_GivesUpOnABridgeThatStaysDown(t *testing.T) {
 	if p, err := m.ReconcileOnStartup(ctx, ins, "both"); p != nil || err != nil {
 		t.Fatalf("expected (nil, nil), got %+v, %v", p, err)
 	}
-	if want := int32(1 + reconcileVMRetries); asked.Load() != want {
+	// The clean-up asks once more, before the first inspection.
+	if want := int32(2 + reconcileVMRetries); asked.Load() != want {
 		t.Errorf("asked %d times, want %d", asked.Load(), want)
 	}
 }

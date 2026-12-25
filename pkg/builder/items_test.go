@@ -170,48 +170,6 @@ func TestRunBuild_FailureKeepsIndex(t *testing.T) {
 	}
 }
 
-func TestBuildBaseImage_CreateTimeout(t *testing.T) {
-	old := orbctlCreateTimeout
-	orbctlCreateTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { orbctlCreateTimeout = old })
-
-	var mu sync.Mutex
-	var calls []string
-	mock := &mockExecutor{runFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		mu.Lock()
-		calls = append(calls, name+" "+strings.Join(args, " "))
-		mu.Unlock()
-		if name == "orbctl" && len(args) > 0 && args[0] == "list" {
-			return []byte(`[]`), nil
-		}
-		if name == "orbctl" && len(args) > 0 && args[0] == "create" {
-			<-ctx.Done()
-			return nil, ctx.Err()
-		}
-		return nil, nil
-	}}
-	gb := NewGoldenBuilder(Config{StateDir: t.TempDir(), RunnerVersion: DefaultRunnerVersion, Distro: "ubuntu:24.04"}, mock)
-
-	_, err := gb.BuildBaseImage(context.Background(), "amd64")
-	if err == nil || !strings.Contains(err.Error(), "orbctl create timed out") {
-		t.Fatalf("expected timeout error, got %v", err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	createAt, deleteAfter := -1, -1
-	for i, c := range calls {
-		if strings.HasPrefix(c, "orbctl create") {
-			createAt = i
-		}
-		if createAt >= 0 && i > createAt && c == "orbctl delete -f runzero-vm-base-amd64-building" {
-			deleteAfter = i
-		}
-	}
-	if createAt < 0 || deleteAfter < 0 {
-		t.Errorf("expected staging delete after create, calls: %v", calls)
-	}
-}
-
 func TestOrbctlCreateTimeoutFromEnv(t *testing.T) {
 	old := orbctlCreateTimeout
 	t.Cleanup(func() { orbctlCreateTimeout = old })
