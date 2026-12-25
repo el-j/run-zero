@@ -545,6 +545,51 @@ func TestScaleCycle_TokenFailureSkipsSpawn(t *testing.T) {
 	}
 }
 
+func TestScaleCycle_TokenFailurePausesTheRepoOnly(t *testing.T) {
+	const jobs = `[{"id":%d,"run_id":101,"status":"queued"},{"id":%d,"run_id":101,"status":"queued"}]`
+	routes := queuedRoutes("o/r", fmt.Sprintf(jobs, 1, 2))
+	for path, body := range queuedRoutes("o/ok", fmt.Sprintf(jobs, 3, 4)) {
+		routes[path] = body
+	}
+	f, gh := newFakeGH(t, routes)
+	const token = "/repos/o/r/actions/runners/registration-token"
+	f.codes[token] = http.StatusForbidden
+	drv := &mockDriver{}
+	s, st := newTestScaler(t, baseCfg("o/r", "o/ok"), gh, drv, nil, "o/r", "o/ok")
+
+	s.ScaleCycle(context.Background())
+	if n := f.hit("POST " + token); n != 1 {
+		t.Fatalf("token requested %d times in one cycle, want 1", n)
+	}
+	if len(drv.spawned) != 2 || drv.spawned[0].Repo != "o/ok" || drv.spawned[1].Repo != "o/ok" {
+		t.Fatalf("the other repo must still be served: %+v", drv.spawned)
+	}
+	if s.spawnBackoff["token/o/r"].delay != minSpawnBackoff || !hasLog(st, "Pausing token/o/r spawns") {
+		t.Fatalf("no backoff: %+v", s.spawnBackoff)
+	}
+	s.ScaleCycle(context.Background())
+	if n := f.hit("POST " + token); n != 1 {
+		t.Fatalf("token requested again while backing off (%d times)", n)
+	}
+
+	expire := func() {
+		b := s.spawnBackoff["token/o/r"]
+		b.until = time.Now().Add(-time.Second)
+		s.spawnBackoff["token/o/r"] = b
+	}
+	expire()
+	s.ScaleCycle(context.Background())
+	if n := f.hit("POST " + token); n != 2 || s.spawnBackoff["token/o/r"].delay != 2*minSpawnBackoff {
+		t.Fatalf("%d requests, %+v", n, s.spawnBackoff)
+	}
+	expire()
+	delete(f.codes, token)
+	s.ScaleCycle(context.Background())
+	if _, paused := s.spawnBackoff["token/o/r"]; paused || len(drv.spawned) != 4 {
+		t.Fatalf("a token clears the backoff: %+v, %d spawned", s.spawnBackoff, len(drv.spawned))
+	}
+}
+
 func TestScaleCycle_SuccessfulSpawnClearsBackoffAndFailureIsLogged(t *testing.T) {
 	_, gh := newFakeGH(t, queuedRoutes("o/r", `[{"id":1,"run_id":101,"status":"queued"}]`))
 	drv := &mockDriver{spawnErr: errors.New("docker down")}

@@ -249,12 +249,25 @@ func (s *Scaler) evictIdle(ctx context.Context, r state.RunnerInfo, successorRep
 }
 
 // holdToken makes sure a registration token for repo is at hand for the rest of
-// this cycle (GitHub accepts one for several runners). It asks only once.
+// this cycle (GitHub accepts one for several runners). It asks at most once per
+// cycle; a failure is logged and pauses spawns for this repo only.
 func (s *Scaler) holdToken(ctx context.Context, repo string) bool {
-	if _, asked := s.tokens[repo]; !asked {
-		s.tokens[repo] = s.registrationToken(ctx, repo)
+	if token, asked := s.tokens[repo]; asked {
+		return token != ""
 	}
-	return s.tokens[repo] != ""
+	key := "token/" + repo
+	if s.spawnBlocked(key) {
+		return false
+	}
+	token, err := s.ghClient.CreateRegistrationToken(ctx, repo, s.conf().Org)
+	s.tokens[repo] = token
+	if err != nil {
+		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ❌ Failed to get registration token for %s: %v", repo, err))
+		s.noteSpawnFailure(ctx, key, "", err)
+		return false
+	}
+	delete(s.spawnBackoff, key)
+	return true
 }
 
 // recoverStaleJobs flags in-progress jobs whose runner is gone and has the

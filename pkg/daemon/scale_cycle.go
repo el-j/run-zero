@@ -348,17 +348,6 @@ func (s *Scaler) spawnForJob(ctx context.Context, repo string, job state.QueuedJ
 	return info
 }
 
-// registrationToken requests a runner registration token for repo; "" means
-// GitHub refused, which is logged.
-func (s *Scaler) registrationToken(ctx context.Context, repo string) string {
-	token, err := s.ghClient.CreateRegistrationToken(ctx, repo, s.conf().Org)
-	if err != nil {
-		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ❌ Failed to get registration token for %s: %v", repo, err))
-		return ""
-	}
-	return token
-}
-
 // spawnRunner provisions a runner for repo: job-scoped when job is non-nil,
 // otherwise an idle standby runner that takes the repo's next job. A non-empty
 // hostedLabel is registered in addition to the usual labels.
@@ -374,15 +363,12 @@ func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.Queued
 		return nil
 	}
 
-	token := s.tokens[repo]
-	if token == "" {
-		if token = s.registrationToken(ctx, repo); token == "" {
-			return nil
-		}
+	if !s.holdToken(ctx, repo) {
+		return nil
 	}
 
 	spec := s.runnerSpec(repo, targetArch, backend, job)
-	spec.Token = token
+	spec.Token = s.tokens[repo]
 	if hostedLabel != "" {
 		spec.ExtraLabels = []string{hostedLabel}
 	}
