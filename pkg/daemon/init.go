@@ -57,9 +57,12 @@ func initPoller(cfg *config.Config, pm *github.PriorityManager, st *state.State)
 	return github.NewPoller(ghClient, rec, st, splitList(cfg.ReposConfig), time.Duration(cfg.PollInterval)*time.Second)
 }
 
-// hostSupportsTart reports whether macOS VMs (Tart) can run here: Apple-silicon
-// Macs only. A var so tests cover both outcomes on any CI host.
-var hostSupportsTart = func() bool { return runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" }
+// hostSupportsTart reports whether macOS VMs (Tart) can run here. A var so
+// tests cover both outcomes on any CI host.
+var hostSupportsTart = func() bool { return runsTart(runtime.GOOS, runtime.GOARCH) }
+
+// runsTart reports whether Tart runs on such a host: Apple-silicon Macs only.
+func runsTart(goos, goarch string) bool { return goos == "darwin" && goarch == "arm64" }
 
 func initDriver(cfg *config.Config, store *driver.InstanceStore) driver.RunnerDriver {
 	dockerDriver := driver.NewDockerDriver(nil, store, "", "")

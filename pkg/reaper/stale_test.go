@@ -250,6 +250,13 @@ func TestRecoverStaleJobs_RetriesAFailedRerun(t *testing.T) {
 		t.Fatalf("%v %v", s.calls, s.recoveries)
 	}
 
+	// GitHub still shows the attempt that lost its runner as running.
+	s = lost(t, cancelled)
+	s.run = `{"status":"in_progress","run_attempt":1}`
+	if s.pass(staleAfter, true); s.reruns() != 1 {
+		t.Fatal("asked for a re-run of a run that is still going")
+	}
+
 	// It never works: also when the run ended without having been cancelled.
 	for _, denied := range []bool{false, true} {
 		s = lost(t, cancelled)

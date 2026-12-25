@@ -211,3 +211,13 @@ func newTestScalerClientWithoutQuota(t *testing.T) *github.Client {
 	t.Cleanup(srv.Close)
 	return github.NewClient("t", srv.URL, srv.Client())
 }
+
+func TestRunsTart_OnAppleSiliconMacsOnly(t *testing.T) {
+	for host, want := range map[[2]string]bool{
+		{"darwin", "arm64"}: true, {"darwin", "amd64"}: false, {"linux", "arm64"}: false, {"linux", "amd64"}: false,
+	} {
+		if got := runsTart(host[0], host[1]); got != want {
+			t.Errorf("runsTart(%v) = %v", host, got)
+		}
+	}
+}
