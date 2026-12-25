@@ -25,7 +25,7 @@ website-dev: ## Run the Astro website in dev mode
 .PHONY: website-build
 website-build: ## Build the Astro website and copy it into docs/
 	@echo "$(CYAN)Building Astro static documentation website...$(RESET)"
-	@cd $(WEBSITE_DIR) && npm run build && cp -R dist/. ../docs/ && touch ../docs/.nojekyll
+	@cd $(WEBSITE_DIR) && INLINE_CSS=1 npm run build && cp -R dist/. ../docs/ && touch ../docs/.nojekyll
 	@echo "$(GREEN)Astro website built and synced to docs/ successfully!$(RESET)"
 
 .PHONY: website-lint
