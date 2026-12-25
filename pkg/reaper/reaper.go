@@ -26,7 +26,8 @@ type Reaper struct {
 	recoveryFile string
 	// orphansListed is when a repo's jobs were last listed to find a zombie's, by repo.
 	orphansListed map[string]time.Time
-	exec          driver.CmdExecutor
+	// exec runs commands on the host; nil means none may be run.
+	exec driver.CmdExecutor
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
 	// Logf, when set, receives notable actions such as cancelled zombie jobs.
@@ -43,7 +44,6 @@ func NewReaper(d driver.RunnerDriver, ghClient *github.Client, timeouts Timeouts
 		ghClient:  ghClient,
 		timeouts:  timeouts,
 		firstSeen: make(map[string]float64),
-		exec:      &driver.OSExecutor{},
 
 		observed:   make(map[string]observation),
 		presences:  make(map[string]presence),
@@ -53,7 +53,8 @@ func NewReaper(d driver.RunnerDriver, ghClient *github.Client, timeouts Timeouts
 	}
 }
 
-// SetExecutor overrides the default command executor.
+// SetExecutor lets the reaper run commands on the host through exec. Without
+// it leftover emulators are not looked for.
 func (r *Reaper) SetExecutor(exec driver.CmdExecutor) {
 	r.exec = exec
 }
@@ -310,10 +311,9 @@ func (r *Reaper) ReapOrphanedEmulators(ctx context.Context, localRunners []state
 			return nil
 		}
 	}
-	exec := r.exec
-	if exec == nil {
-		exec = &driver.OSExecutor{}
+	if r.exec == nil {
+		return nil
 	}
-	_, err := exec.Run(ctx, "pkill", "-f", "qemu-system-")
+	_, err := r.exec.Run(ctx, "pkill", "-f", "qemu-system-")
 	return err
 }

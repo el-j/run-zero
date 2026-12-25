@@ -12,6 +12,7 @@ import (
 // fleet (e.g. from the pre-commit hook): a test reaching CleanupAll through the
 // real drivers once deleted every running runner VM and container mid-job.
 func TestMain(m *testing.M) {
+	hostExec = noExec{} // the real one would kill emulators running on this machine
 	dir, err := os.MkdirTemp("", "runzero-daemon-test-")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

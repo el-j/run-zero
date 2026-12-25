@@ -124,8 +124,13 @@ func wslRunnerDir(cfg *config.Config) string {
 	return filepath.Join(stateDir(), "wsl")
 }
 
+// hostExec runs the reaper's commands on the host. A var so tests never do.
+var hostExec driver.CmdExecutor = &driver.OSExecutor{}
+
 func initReaper(cfg *config.Config, d driver.RunnerDriver, gh *github.Client) *reaper.Reaper {
-	return reaper.NewReaper(d, gh, reaperTimeouts(cfg))
+	r := reaper.NewReaper(d, gh, reaperTimeouts(cfg))
+	r.SetExecutor(hostExec)
+	return r
 }
 
 // reaperTimeouts applies RUNNER_BUSY_TIMEOUT_SECONDS and IDLE_TTL to the default reaper timeouts.
