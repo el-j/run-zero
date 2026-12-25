@@ -328,6 +328,10 @@ describe("renderCompletedJobs by project", () => {
     const sections = [...dom.jobsList!.querySelectorAll<HTMLElement>(".project-group")];
     expect(sections.map((s) => s.dataset.repo)).toEqual(["o/alpha", "o/zeta"]);
     expect(sections[1].querySelectorAll("article")).toHaveLength(2);
+    const counts = (root: Element) =>
+      [...root.querySelectorAll(".project-group-header > span")].map((e) => e.textContent);
+    expect(counts(dom.jobsList!)).toEqual(["• 1 job", "• 2 jobs"]);
+    expect(counts(dom.jobsTableBody!)).toEqual(["• 1 job", "• 2 jobs"]);
     expect(dom.jobsTableBody!.querySelectorAll(".project-group-row")).toHaveLength(2);
   });
 

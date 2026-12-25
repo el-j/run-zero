@@ -181,7 +181,7 @@ func (s *Scaler) reapCompletedRunners(ctx context.Context, active []state.Runner
 	}
 	var surviving []state.RunnerInfo
 	for _, r := range active {
-		if s.runnerStillNeeded(ctx, r, allJobs) {
+		if s.runnerStillNeeded(ctx, r, active, allJobs) {
 			surviving = append(surviving, r)
 		}
 	}
@@ -189,7 +189,7 @@ func (s *Scaler) reapCompletedRunners(ctx context.Context, active []state.Runner
 }
 
 // runnerStillNeeded reports whether r must be kept; a finished runner is stopped as a side effect.
-func (s *Scaler) runnerStillNeeded(ctx context.Context, r state.RunnerInfo, allJobs []state.QueuedJob) bool {
+func (s *Scaler) runnerStillNeeded(ctx context.Context, r state.RunnerInfo, active []state.RunnerInfo, allJobs []state.QueuedJob) bool {
 	if r.TargetRepo == "" || (r.JobID == nil && r.RunID == nil) {
 		return true
 	}
@@ -204,8 +204,9 @@ func (s *Scaler) runnerStillNeeded(ctx context.Context, r state.RunnerInfo, allJ
 	}
 	if !ranHere && s.reaper != nil {
 		// Its job is over, but r may be executing another one: only stop it when
-		// GitHub confirms it is idle. Otherwise IDLE_TTL takes care of it.
-		if !s.reaper.EvictIdle(ctx, r) {
+		// GitHub confirms it is idle and no waiting job can use it. Otherwise
+		// IDLE_TTL takes care of it.
+		if s.uncoveredJobFor(ctx, &r, active, allJobs) || !s.reaper.EvictIdle(ctx, r) {
 			return true
 		}
 		s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🧹 Stopped idle runner '%s' for %s: %s", r.Name, r.TargetRepo, reason))

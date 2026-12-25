@@ -1063,7 +1063,7 @@ func TestRunnerStillNeeded_StopsWithNameFallbackWhenIDStopFails(t *testing.T) {
 		TargetRepo: "o/r",
 	}
 
-	stillNeeded := s.runnerStillNeeded(context.Background(), r, nil)
+	stillNeeded := s.runnerStillNeeded(context.Background(), r, nil, nil)
 	if stillNeeded {
 		t.Fatal("expected runner to be not needed")
 	}
