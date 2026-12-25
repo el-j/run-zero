@@ -87,17 +87,22 @@ TypeScript 7 no longer ships, and our tsconfig has nothing to rewrite.
 
 ### Current result
 
-Every module the dashboard uses scores **100%**. The whole of `web/src`
-scores about **94%** (first run: 72.47%), and the `break` threshold is 93.
+The whole of `web/src` scores **99.57%** (17 survivors of 3,931 mutants in a
+full `--force` run on 2026-12-25), and the `break` threshold is 93. No module
+scores below 97%. Mutants that time out count as killed: 154 did in that run,
+and their number depends on how busy the machine is.
 
-The remaining survivors (213 at that run, which still included the since
-deleted `Header` and `SettingsPanel`) are all in components that nothing in
-the app imports: `CapacityMeter`, `CachePanel`, `PriorityManager`,
-`QueueView` and `RunnerFleet` in `web/src/components/`. The
-`render/` modules replaced them. Only `BuildImagesModal` is
-used, and it scores 100%.
+Most survivors are guards for optional markup or missing values whose removal
+changes nothing a user can see (for example clearing a timer that is not set,
+or `?.` on an element the page always has), and fallbacks written to number
+inputs, which discard text that is not a number.
 
-How the live code got there:
+The weekly run fell to 89.60% in December 2026 for two reasons, both fixed:
+components nothing imported were still being mutated, and the grouped run
+views in `render/runs.ts` were tested for a few words only. Delete a component
+together with its tests once nothing in the app imports it.
+
+How the code got there:
 
 - **Snapshots of rendered markup.** Each renderer's cards, table rows and
   empty states are snapshotted, with the clock and locale fixed by

@@ -490,4 +490,10 @@ describe("rendered completed runs", () => {
     expect(renderGroupedCompletedCards([empty])).toContain('<div class="font-mono">—</div>');
     expect(renderGroupedCompletedTable([empty])).toContain("0 jobs in run");
   });
+
+  it("treat a job without a conclusion as not succeeded", () => {
+    const pending = groupJobsByRun([completed({ conclusion: undefined as unknown as string })]);
+    expect(renderGroupedCompletedCards(pending)).toMatch(/>COMPLETED<[^]*>UNKNOWN</);
+    expect(renderGroupedCompletedTable(pending)).toMatch(/>FAILED<[^]*>UNKNOWN</);
+  });
 });
