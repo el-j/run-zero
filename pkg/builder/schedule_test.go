@@ -133,6 +133,9 @@ func TestStartupBuilds_BackOffAfterAFailure(t *testing.T) {
 	if n != 3 || len(m.gb.failures()) != 0 {
 		t.Fatalf("%d builds, failures %v", n, m.gb.failures())
 	}
+	if strings.Contains(strings.Join(logs, "\n"), "Could not record") {
+		t.Errorf("complains although it recorded: %v", logs)
+	}
 	file := filepath.Join(t.TempDir(), "f")
 	_ = os.WriteFile(file, nil, 0o600)
 	m.gb.cfg.StateDir, fails = file, true
