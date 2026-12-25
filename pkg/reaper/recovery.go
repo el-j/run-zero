@@ -15,18 +15,17 @@ type recovery struct {
 	Repo      string          `json:"repo"`
 	Attempt   int             `json:"attempt"`   // run attempt that lost its runner
 	Cancelled bool            `json:"cancelled"` // run-zero cancelled the run, or was about to
+	Sent      bool            `json:"sent"`      // GitHub accepted the cancel; else it may never have been sent
 	Runners   map[string]bool `json:"runners"`   // dead runners
 
 	since      time.Time
 	lastCancel time.Time
 	lastRerun  time.Time // last failed attempt to re-run it
-	// unconfirmed: loaded from disk, so the cancel may never have been sent.
-	unconfirmed bool
 }
 
 // cancelling reports whether the run was cancelled for losing runner name.
 func (rec *recovery) cancelling(name string) bool {
-	return rec != nil && rec.Cancelled && !rec.unconfirmed && rec.Runners[name]
+	return rec != nil && rec.Sent && rec.Runners[name]
 }
 
 // LoadRecoveries restores the pending recoveries saved in path by an earlier
@@ -51,7 +50,7 @@ func (r *Reaper) LoadRecoveries(path string) error {
 		if rec.Runners == nil {
 			rec.Runners = make(map[string]bool)
 		}
-		rec.since, rec.unconfirmed = r.now(), rec.Cancelled
+		rec.since = r.now()
 		r.recoveries[id] = rec
 	}
 	return nil
@@ -88,10 +87,10 @@ func (r *Reaper) dropRecovery(id int64) {
 }
 
 // runnerIsBack forgets that a run lost runner name, which is alive after all.
-// Once the run was cancelled it has to be re-run regardless.
+// Once a cancel was sent the run has to be re-run regardless.
 func (r *Reaper) runnerIsBack(runID int64, name string) {
 	rec := r.recoveries[runID]
-	if rec == nil || rec.Cancelled || !rec.Runners[name] {
+	if rec == nil || rec.Sent || !rec.Runners[name] {
 		return
 	}
 	delete(rec.Runners, name)
