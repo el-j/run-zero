@@ -20,6 +20,8 @@ type mockDriver struct {
 	stopFunc func(string) error
 }
 
+func (m *mockDriver) ListRunners(context.Context) ([]state.RunnerInfo, error) { return nil, nil }
+
 func (m *mockDriver) StopRunner(ctx context.Context, id string) error {
 	if m.stopFunc != nil {
 		return m.stopFunc(id)
@@ -36,29 +38,29 @@ func TestClassify(t *testing.T) {
 	}
 
 	// 1. Not registered, conclusive, past grace period
-	if act := Classify(200, 200, 200, nil, true, timeouts); act != ActionReapUnregistered {
+	if act := Classify(200, 200, 200, false, nil, true, timeouts); act != ActionReapUnregistered {
 		t.Errorf("expected ReapUnregistered, got %s", act)
 	}
 	// 2. Not registered, inconclusive
-	if act := Classify(200, 200, 200, nil, false, timeouts); act != ActionKeep {
+	if act := Classify(200, 200, 200, false, nil, false, timeouts); act != ActionKeep {
 		t.Errorf("expected Keep for inconclusive, got %s", act)
 	}
 
 	// 3. Registered & busy
 	busyReg := &Registration{Busy: true}
-	if act := Classify(1000, 1000, 1000, busyReg, true, timeouts); act != ActionKeep {
+	if act := Classify(1000, 1000, 1000, false, busyReg, true, timeouts); act != ActionKeep {
 		t.Errorf("expected Keep for busy runner within limit, got %s", act)
 	}
-	if act := Classify(8000, 8000, 8000, busyReg, true, timeouts); act != ActionCheckStaleBusy {
+	if act := Classify(8000, 8000, 8000, false, busyReg, true, timeouts); act != ActionCheckStaleBusy {
 		t.Errorf("expected CheckStaleBusy, got %s", act)
 	}
 
 	// 4. Registered & idle
 	idleReg := &Registration{Busy: false}
-	if act := Classify(300, 300, 300, idleReg, true, timeouts); act != ActionKeep {
+	if act := Classify(300, 300, 300, false, idleReg, true, timeouts); act != ActionKeep {
 		t.Errorf("expected Keep for idle runner within timeout, got %s", act)
 	}
-	if act := Classify(700, 700, 700, idleReg, true, timeouts); act != ActionReapIdle {
+	if act := Classify(700, 700, 700, false, idleReg, true, timeouts); act != ActionReapIdle {
 		t.Errorf("expected ReapIdle, got %s", act)
 	}
 }
@@ -83,7 +85,7 @@ func TestReconcileLocalRunners(t *testing.T) {
 		"runzero-fresh":  {Name: "runzero-fresh", Busy: false},
 	}
 
-	reaper.ReconcileLocalRunners(context.Background(), runners[1:3], registrations, map[string]bool{"": true}, 1000, 1) // idle from here on
+	reaper.ReconcileLocalRunners(context.Background(), runners[:3], registrations, map[string]bool{"": true}, 1000, 1) // idle or missing from here on
 	reaped := reaper.ReconcileLocalRunners(context.Background(), runners, registrations, map[string]bool{"": true}, 2000, 1)
 
 	if len(reaped) != 2 {
@@ -128,8 +130,11 @@ func TestReconcileLocalRunners_ConclusiveOnlyForListedRepo(t *testing.T) {
 		{ID: "r-listed", Name: "runzero-b", TargetRepo: "el-j/herbful", CreatedAt: &created},
 	}
 
-	reaped := reaper.ReconcileLocalRunners(context.Background(), runners, map[string]Registration{},
-		map[string]bool{"el-j/herbful": true}, 2000, 0)
+	var reaped []string
+	for _, now := range []float64{1000, 2000} {
+		reaped = reaper.ReconcileLocalRunners(context.Background(), runners, map[string]Registration{},
+			map[string]bool{"el-j/herbful": true}, now, 0)
+	}
 
 	if len(reaped) != 1 || reaped[0] != "r-listed" {
 		t.Fatalf("expected only r-listed reaped, got %v", reaped)
@@ -184,6 +189,7 @@ func TestReconcileLocalRunners_StopsWithNameFallback(t *testing.T) {
 	r := NewReaper(drv, nil, Timeouts{IdleSeconds: 600, UnregisteredSeconds: 10})
 	created := time.Unix(1000, 0).UTC().Format(time.RFC3339)
 	runners := []state.RunnerInfo{{ID: "r-id", Name: "runner-name", TargetRepo: "o/r", CreatedAt: &created}}
+	r.ReconcileLocalRunners(context.Background(), runners, map[string]Registration{}, map[string]bool{"o/r": true}, 1000, 0)
 	reaped := r.ReconcileLocalRunners(context.Background(), runners, map[string]Registration{}, map[string]bool{"o/r": true}, 1050, 0)
 	if len(reaped) != 1 || reaped[0] != "r-id" {
 		t.Fatalf("expected r-id reaped, got %v", reaped)
@@ -288,6 +294,10 @@ func TestReconcile_TruncatedListingIsNotConclusive(t *testing.T) {
 		}))
 		r := NewReaper(&mockDriver{}, github.NewClient("t", srv.URL, srv.Client()), Timeouts{})
 		r.SetExecutor(&mockCmdExecutor{})
+		now := time.Now()
+		r.Now = func() time.Time { return now }
+		r.Reconcile(context.Background(), runners, 0)
+		now = now.Add(time.Hour)
 		if reaped := r.Reconcile(context.Background(), runners, 0); len(reaped) != want {
 			t.Errorf("%d registrations listed: reaped %v, want %d", n, reaped, want)
 		}

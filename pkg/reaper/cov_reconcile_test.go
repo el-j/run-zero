@@ -43,11 +43,11 @@ func TestReaper_Reconcile_WithGitHub(t *testing.T) {
 	r.SetExecutor(&mockCmdExecutor{})
 	now := time.Now()
 	r.Now = func() time.Time { return now }
-	if reaped := r.Reconcile(context.Background(), runners, 0); len(reaped) != 1 || reaped[0] != "id-ghost" {
+	if reaped := r.Reconcile(context.Background(), runners, 0); len(reaped) != 0 { // just noticed: may be a blip
 		t.Fatalf("reaped %v", reaped)
 	}
 	now = now.Add(time.Duration(DefaultTimeouts().UnregisteredSeconds+1) * time.Second)
-	if reaped := r.Reconcile(context.Background(), runners[:1], 0); len(reaped) != 1 || reaped[0] != "id-dead" {
+	if reaped := r.Reconcile(context.Background(), runners, 0); len(reaped) != 2 || reaped[0] != "id-dead" || reaped[1] != "id-ghost" {
 		t.Fatalf("reaped %v", reaped)
 	}
 	mu.Lock()
@@ -57,11 +57,13 @@ func TestReaper_Reconcile_WithGitHub(t *testing.T) {
 	}
 }
 
-func TestReconcileLocalRunners_NilDriverAndNilFirstSeen(t *testing.T) {
+func TestReconcileLocalRunners_NilDriver(t *testing.T) {
 	old := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
-	r := &Reaper{timeouts: DefaultTimeouts()}
+	r := NewReaper(nil, nil, DefaultTimeouts())
 	runners := []state.RunnerInfo{{ID: "", Name: "n", TargetRepo: "o/r", CreatedAt: &old}, {Name: "fresh"}}
-	got := r.ReconcileLocalRunners(context.Background(), runners, nil, map[string]bool{"o/r": true}, float64(time.Now().Unix()), 0)
+	now := float64(time.Now().Unix())
+	r.ReconcileLocalRunners(context.Background(), runners, nil, map[string]bool{"o/r": true}, now, 0)
+	got := r.ReconcileLocalRunners(context.Background(), runners, nil, map[string]bool{"o/r": true}, now+181, 0)
 	if len(got) != 1 {
 		t.Errorf("got %v", got)
 	}

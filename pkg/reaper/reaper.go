@@ -26,6 +26,22 @@ type Reaper struct {
 	recoveryFile string
 	// orphansListed is when a repo's jobs were last listed to find a zombie's, by repo.
 	orphansListed map[string]time.Time
+	// hosted are the runners that ran on this host, by name.
+	hosted map[string]hostedRunner
+	// goneSince is the unix time GitHub first called a local runner offline or
+	// did not list it, by name; an online reading ends it.
+	goneSince map[string]float64
+	// held are the jobs GitHub says runners execute, by runner name, as of
+	// jobsAt. jobRepos are the repos whose jobs could be listed then; nil when
+	// ObserveJobs was never called.
+	held     map[string]heldJob
+	jobRepos map[string]bool
+	jobsAt   time.Time
+	// workers is what the last look into each local runner showed, by name.
+	workers      map[string]workerReading
+	probeTimeout time.Duration
+	// vetoes are the logged reasons for not stopping or cancelling something.
+	vetoes map[string]veto
 	// exec runs commands on the host; nil means none may be run.
 	exec driver.CmdExecutor
 	// Now is the clock; nil means time.Now.
@@ -50,6 +66,12 @@ func NewReaper(d driver.RunnerDriver, ghClient *github.Client, timeouts Timeouts
 		recoveries: make(map[int64]*recovery),
 
 		orphansListed: make(map[string]time.Time),
+		hosted:        make(map[string]hostedRunner),
+		goneSince:     make(map[string]float64),
+		held:          make(map[string]heldJob),
+		workers:       make(map[string]workerReading),
+		vetoes:        make(map[string]veto),
+		probeTimeout:  probeTimeout,
 	}
 }
 
@@ -138,7 +160,7 @@ func (r *Reaper) cleanOfflineRunners(ctx context.Context, repo string, regs []gi
 			r.noteOnline(reg.Name, !local[reg.Name])
 			continue
 		}
-		if r.noteOffline(reg.Name) && !local[reg.Name] {
+		if r.noteOffline(reg.Name) && !local[reg.Name] && !r.presences[reg.Name].foreign {
 			dead = append(dead, reg)
 			zombies = zombies || reg.Busy
 		}
@@ -147,7 +169,7 @@ func (r *Reaper) cleanOfflineRunners(ctx context.Context, repo string, regs []gi
 		r.cancelOrphanedJobs(ctx, repo, local)
 	}
 	for _, reg := range dead {
-		if r.deleteDue(reg.Name) {
+		if r.deleteDue(reg.Name) && r.gone(ctx, reg.Name) {
 			_ = r.ghClient.DeleteRunner(ctx, repo, "", reg.ID)
 		}
 	}
@@ -219,36 +241,41 @@ func (r *Reaper) ReconcileLocalRunners(
 	standbyLeft := standbyCount
 	var reapedIDs []string
 
-	for _, runner := range localRunners {
+	findings := make([]finding, len(localRunners))
+	var suspects []state.RunnerInfo
+	for i, runner := range localRunners {
 		var regPtr *Registration
 		if reg, ok := registrations[runner.Name]; ok {
 			regPtr = &reg
 		}
-		conclusive := conclusiveRepos[runner.TargetRepo]
-		idle, busy := r.observe(runner.Name, regPtr, conclusive, nowUnix)
-
-		age := r.runnerAge(runner, nowUnix)
-		if p := r.presences[runner.Name]; regPtr != nil && regPtr.Status == "offline" && !p.offlineSince.IsZero() {
-			age = min(age, r.now().Sub(p.offlineSince).Seconds()) // a blip is not a death
+		f := r.examine(runner, regPtr, conclusiveRepos[runner.TargetRepo], nowUnix)
+		if f.classify(false, r.timeouts) != ActionKeep {
+			suspects = append(suspects, runner)
 		}
-		switch Classify(age, idle, busy, regPtr, conclusive, r.timeouts) {
+		findings[i] = f
+	}
+	r.probe(ctx, suspects)
+
+	for _, f := range findings {
+		switch r.verdict(f) {
 		case ActionReapIdle:
 			// Only standby runners are exempt: one spawned for a job that went
 			// elsewhere, or started by hand, is not kept warm.
-			if standbyLeft > 0 && runner.JobID == nil && runner.RunID == nil && !driver.IsManualRunner(runner.Name) {
+			if standbyLeft > 0 && f.runner.JobID == nil && f.runner.RunID == nil && !driver.IsManualRunner(f.runner.Name) {
 				standbyLeft--
 				continue
 			}
-			if !r.stopIdle(ctx, runner, regPtr.ID) {
+			if !r.stopIdle(ctx, f.runner, f.reg.ID) {
 				continue
 			}
-			delete(registrations, runner.Name) // already deregistered
+			delete(registrations, f.runner.Name) // already deregistered
 		case ActionReapUnregistered, ActionCheckStaleBusy:
-			r.stop(ctx, runner)
+			r.stop(ctx, f.runner)
 		default:
 			continue
 		}
-		reapedIDs = append(reapedIDs, runner.ID)
+		r.logf("[Reaper] 🧹 Stopping runner %s (%s): %s", f.runner.Name, f.runner.TargetRepo, r.evidence(f))
+		reapedIDs = append(reapedIDs, f.runner.ID)
 	}
 
 	r.forgetGoneRunners(localRunners)
@@ -263,9 +290,6 @@ func (r *Reaper) runnerAge(runner state.RunnerInfo, nowUnix float64) float64 {
 		if t, err := time.Parse(time.RFC3339, *runner.CreatedAt); err == nil && float64(t.Unix()) <= nowUnix {
 			return nowUnix - float64(t.Unix())
 		}
-	}
-	if r.firstSeen == nil {
-		r.firstSeen = make(map[string]float64)
 	}
 	key := runnerKey(runner)
 	seen, ok := r.firstSeen[key]
@@ -289,6 +313,16 @@ func (r *Reaper) forgetGoneRunners(localRunners []state.RunnerInfo) {
 			delete(r.observed, name)
 		}
 	}
+	for name := range r.goneSince {
+		if !liveNames[name] {
+			delete(r.goneSince, name)
+		}
+	}
+	for name := range r.workers {
+		if !liveNames[name] {
+			delete(r.workers, name)
+		}
+	}
 	for k := range r.firstSeen {
 		if !liveKeys[k] {
 			delete(r.firstSeen, k)
@@ -304,10 +338,11 @@ func runnerKey(runner state.RunnerInfo) string {
 }
 
 // ReapOrphanedEmulators terminates leftover qemu-system-* emulator processes
-// when no active runners are running an android-emulator job.
+// when no active runners are running an android-emulator job. On Linux those of
+// containers are host processes too, so none are touched while any job runs.
 func (r *Reaper) ReapOrphanedEmulators(ctx context.Context, localRunners []state.RunnerInfo) error {
 	for _, runner := range localRunners {
-		if strings.Contains(strings.ToLower(runner.Name), "android") {
+		if _, holdsJob := r.held[runner.Name]; holdsJob || r.observed[runner.Name].Busy || strings.Contains(strings.ToLower(runner.Name), "android") {
 			return nil
 		}
 	}

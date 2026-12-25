@@ -155,10 +155,10 @@ func (c *Client) listRunJobs(ctx context.Context, repo string, runID int64) (job
 	}
 }
 
-// listActiveRuns returns the repo's queued runs, plus its in-progress runs when
-// that (opportunistic) lookup succeeds, without duplicates.
+// listActiveRuns returns the repo's queued runs, plus its in-progress
+// ones, without duplicates.
 func (c *Client) listActiveRuns(ctx context.Context, repo string) ([]workflowRun, error) {
-	endpoint := fmt.Sprintf("/repos/%s/actions/runs?status=queued&per_page=30", repo)
+	endpoint := fmt.Sprintf("/repos/%s/actions/runs?status=queued&per_page=100", repo)
 	var runsResp workflowRunsResponse
 	if _, err := c.DoRequest(ctx, "GET", endpoint, nil, &runsResp); err != nil {
 		return nil, err
@@ -169,14 +169,15 @@ func (c *Client) listActiveRuns(ctx context.Context, repo string) ([]workflowRun
 		seenRuns[r.ID] = true
 	}
 
-	inProgEndpoint := fmt.Sprintf("/repos/%s/actions/runs?status=in_progress&per_page=30", repo)
+	inProgEndpoint := fmt.Sprintf("/repos/%s/actions/runs?status=in_progress&per_page=100", repo)
 	var inProgResp workflowRunsResponse
-	if _, err := c.DoRequest(ctx, "GET", inProgEndpoint, nil, &inProgResp); err == nil {
-		for _, r := range inProgResp.WorkflowRuns {
-			if !seenRuns[r.ID] {
-				seenRuns[r.ID] = true
-				allRuns = append(allRuns, r)
-			}
+	if _, err := c.DoRequest(ctx, "GET", inProgEndpoint, nil, &inProgResp); err != nil {
+		return nil, err // half a list would make the running jobs look finished
+	}
+	for _, r := range inProgResp.WorkflowRuns {
+		if !seenRuns[r.ID] {
+			seenRuns[r.ID] = true
+			allRuns = append(allRuns, r)
 		}
 	}
 	return allRuns, nil

@@ -27,8 +27,9 @@ const (
 	fullRunnerPage = 100
 )
 
-// RecoverStaleJobs finds in-progress jobs whose run-zero runner is dead: not
-// running locally, and offline or unregistered on GitHub for staleAfter. Their
+// RecoverStaleJobs finds in-progress jobs whose run-zero runner is dead: offline
+// or unregistered on GitHub for staleAfter, its job at a standstill, and gone
+// from this host, which is checked again right before the cancel. Their
 // run is cancelled once no other job of it is alive, and its failed jobs are
 // re-run. It returns why each such job is stale, by job ID. jobs are the active
 // jobs of this cycle.
@@ -60,7 +61,8 @@ func (r *Reaper) recoverJobs(ctx context.Context, local map[string]bool, jobs []
 		if _, checked := dead[name]; checked || name == "" {
 			continue
 		}
-		dead[name] = !local[name] && (r.recoveries[j.RunID].cancelling(name) || r.isDead(ctx, j.Repo, name, listings))
+		dead[name] = !local[name] && (r.recoveries[j.RunID].cancelling(name) ||
+			(r.isDead(ctx, j.Repo, name, listings) && !r.moving(name) && r.gone(ctx, name)))
 	}
 	stale := make(map[int64]string)
 	for _, j := range jobs {
@@ -163,7 +165,7 @@ func (r *Reaper) cancelRun(ctx context.Context, j state.QueuedJob, rec *recovery
 	rec.Sent = true
 	rec.since = r.now()
 	r.saveRecoveries()
-	r.logf("[Reaper] 🧟 Cancelled run #%d: job %q was orphaned on dead runner %s (%s)", j.RunID, j.Name, *j.RunnerName, j.Repo)
+	r.logf("[Reaper] 🧟 Cancelled run #%d: job %q was orphaned on dead runner %s (%s): GitHub has not seen it for %s and it no longer exists on this host", j.RunID, j.Name, *j.RunnerName, j.Repo, staleAfter)
 }
 
 // rerunRecovered re-runs the failed jobs of recovered runs that have finished.

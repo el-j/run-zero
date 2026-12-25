@@ -54,7 +54,8 @@ func TestWorkflowGettersAndListActiveJobsBranches(t *testing.T) {
 	}
 }
 
-func TestListActiveJobsOptionalRequestErrors(t *testing.T) {
+// Half a list would make running jobs look finished, so either failure counts.
+func TestListActiveJobsRequestErrors(t *testing.T) {
 	mode := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.Contains(r.URL.RawQuery, "status=queued") {
@@ -74,8 +75,8 @@ func TestListActiveJobsOptionalRequestErrors(t *testing.T) {
 	defer srv.Close()
 	c := NewClient("", srv.URL, srv.Client())
 	jobs, err := c.ListActiveJobs(context.Background(), "o/r")
-	if err != nil || len(jobs) != 0 {
-		t.Fatalf("optional in-progress failure jobs=%v err=%v", jobs, err)
+	if err == nil {
+		t.Fatalf("in-progress runs unreadable, but jobs=%v", jobs)
 	}
 	mode = 1
 	if _, err := c.ListActiveJobs(context.Background(), "o/r"); err == nil {

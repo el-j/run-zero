@@ -29,6 +29,9 @@ func (s *Scaler) ScaleCycle(ctx context.Context) {
 	s.stampFirstSeen(activeRunners)
 
 	allJobs, jobsByRepo := s.collectActiveJobs(ctx, tracked)
+	if s.reaper != nil {
+		s.reaper.ObserveJobs(jobsByRepo)
+	}
 	activeRunners = s.reapCompletedRunners(ctx, activeRunners, allJobs)
 	activeRunners = s.reapStaleRunners(ctx, activeRunners, tracked)
 	s.recoverStaleJobs(ctx, activeRunners, allJobs)
@@ -212,6 +215,9 @@ func (s *Scaler) runnerStillNeeded(ctx context.Context, r state.RunnerInfo, acti
 		s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🧹 Stopped idle runner '%s' for %s: %s", r.Name, r.TargetRepo, reason))
 		return false
 	}
+	if r.JobID == nil && s.reaper != nil && s.reaper.Working(ctx, r) != "" {
+		return true // only its run is known, and it is on another job
+	}
 	s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🧹 Reaped finished runner '%s' for %s: %s", r.Name, r.TargetRepo, reason))
 	s.runnersFinished.Store(true)
 	if err := s.driver.StopRunner(ctx, r.ID); err != nil && r.Name != "" && r.Name != r.ID {
@@ -386,7 +392,7 @@ func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.Queued
 	if job != nil {
 		purpose = job.Name
 	}
-	s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🚀 Spawned %s runner '%s' for %s (%s, %s)", backend, spec.Name, repo, purpose, targetArch))
+	s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🚀 Spawned %s runner '%s' for %s (%s, %s)", backend, info.Name, repo, purpose, targetArch))
 	return info
 }
 

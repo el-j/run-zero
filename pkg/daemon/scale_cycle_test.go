@@ -340,7 +340,14 @@ func TestScaleCycle_ReaperRemovesOrphansAndRecollects(t *testing.T) {
 	}}
 	s, st := newTestScaler(t, baseCfg("o/r", "el-j/herbful"), gh, drv, nil, "o/r", "el-j/herbful")
 	s.reaper = reaper.NewReaper(drv, gh, reaper.DefaultTimeouts())
+	now := time.Now().Add(-181 * time.Second)
+	s.reaper.Now = func() time.Time { return now }
 
+	s.ScaleCycle(context.Background())
+	if len(drv.stopped) != 0 {
+		t.Fatalf("missing from one listing only, but stopped %v", drv.stopped)
+	}
+	now = time.Now()
 	s.ScaleCycle(context.Background())
 
 	if len(drv.stopped) != 1 || drv.stopped[0] != "orphan" {

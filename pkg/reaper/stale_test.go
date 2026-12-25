@@ -425,7 +425,7 @@ func TestRecoverStaleJobs_ForgetsARunnerThatComesBack(t *testing.T) {
 
 func TestReconcile_OfflineBlipOfALiveLocalRunnerIsHarmless(t *testing.T) {
 	gh, calls := zombieGitHub(t, http.StatusAccepted, 0)
-	d := &mockDriver{}
+	d := &liveDriver{known: true} // no worker process
 	r := NewReaper(d, gh, Timeouts{IdleSeconds: 600, UnregisteredSeconds: 180, BusySeconds: 7200})
 	r.SetExecutor(&mockCmdExecutor{})
 	now := time.Now()
@@ -445,8 +445,13 @@ func TestReconcile_OfflineBlipOfALiveLocalRunnerIsHarmless(t *testing.T) {
 	}
 	now = now.Add(61 * time.Second)
 	r.Reconcile(context.Background(), local, 0)
+	if len(d.stopped) != 0 {
+		t.Error("GitHub still calls it busy: one look inside is not enough")
+	}
+	now = now.Add(staleAfter)
+	r.Reconcile(context.Background(), local, 0)
 	if len(d.stopped) != 1 {
-		t.Error("offline for longer than the limit: it is dead")
+		t.Error("offline for longer than the limit and without a worker: it is dead")
 	}
 }
 
