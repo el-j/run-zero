@@ -47,14 +47,11 @@ func NewWindowsDriver(executor CmdExecutor, store *InstanceStore, baseImage, hyp
 	}
 }
 
-// detectWindowsHypervisor inspects PATH to determine which Windows hypervisor CLI is available.
+// detectWindowsHypervisor returns Parallels when its CLI is in PATH, else UTM.
 func detectWindowsHypervisor(executor CmdExecutor) string {
 	if executor != nil {
 		if _, err := executor.LookPath("prlctl"); err == nil {
 			return HypervisorParallels
-		}
-		if _, err := executor.LookPath("utmctl"); err == nil {
-			return HypervisorUTM
 		}
 	}
 	return HypervisorUTM
