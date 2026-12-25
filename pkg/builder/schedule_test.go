@@ -147,14 +147,23 @@ func TestStartupBuilds_BackOffAfterAFailure(t *testing.T) {
 }
 
 func TestReconcileOnStartup_RemovesLeftovers(t *testing.T) {
-	m, ins, _ := startupRig(t)
-	m.exec.(*fakeOrb).add(armStaging, "running")
-	if _, err := m.ReconcileOnStartup(bg, ins, "arm64"); err != nil {
-		t.Fatal(err)
-	}
-	<-m.done
-	if m.exec.(*fakeOrb).names() != "" || !strings.Contains(strings.Join(m.GetActiveBuild().LogLines, ""), "Starting build") {
-		t.Fatal(m.exec.(*fakeOrb).names())
+	for _, leftover := range []bool{true, false} {
+		m, ins, _ := startupRig(t)
+		var logs strings.Builder
+		m.logHook = func(line string) { logs.WriteString(line + "\n") }
+		if leftover {
+			m.exec.(*fakeOrb).add(armStaging, "running")
+		}
+		if _, err := m.ReconcileOnStartup(bg, ins, "arm64"); err != nil {
+			t.Fatal(err)
+		}
+		<-m.done
+		if names := m.exec.(*fakeOrb).names(); names != "" || !strings.Contains(logs.String(), "Starting build") {
+			t.Fatal(names, logs.String())
+		}
+		if strings.Contains(logs.String(), "left behind") != leftover {
+			t.Errorf("leftover %v, but the log says: %s", leftover, logs.String())
+		}
 	}
 }
 
