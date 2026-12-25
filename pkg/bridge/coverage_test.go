@@ -338,3 +338,22 @@ func TestRunReportsListenError(t *testing.T) {
 		t.Error("expected address-in-use error")
 	}
 }
+
+type readyDriver struct {
+	mockDriver
+	ready bool
+}
+
+func (r *readyDriver) Ready(context.Context) bool { return r.ready }
+
+func TestHealth_ListsTartOnlyWhenReady(t *testing.T) {
+	for _, ready := range []bool{true, false} {
+		s := newTestServer(t, "", map[string]driver.RunnerDriver{"tart": &readyDriver{ready: ready}})
+		for _, path := range []string{"/health", "/api/status"} {
+			body := do(s, http.MethodGet, path, "", "").Body.String()
+			if got := strings.Contains(body, `"tart"`); got != ready {
+				t.Errorf("%s with ready=%v: %s", path, ready, body)
+			}
+		}
+	}
+}

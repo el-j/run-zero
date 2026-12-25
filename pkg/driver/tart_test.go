@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/el-j/run-zero/pkg/scheduling"
 	"github.com/el-j/run-zero/pkg/state"
@@ -140,10 +141,23 @@ func TestTartDriver_SpawnRunner_Lifecycle(t *testing.T) {
 	// Verify executor calls:
 	// 1: tart clone override-base runzero-macos-job123
 	// 2: tart set runzero-macos-job123 --cpu 8 --memory 16384
-	// 3: sh -c nohup tart run --dir=Users-admin-cache:/host/cache --no-graphics runzero-macos-job123 >/dev/null 2>&1 &
-	// 4: tart exec runzero-macos-job123 bash -c ...
-	if len(mock.calls) != 4 {
-		t.Fatalf("expected 4 calls, got %d", len(mock.calls))
+	// 3: sh -c nohup tart run --no-graphics 'runzero-macos-job123' >/dev/null 2>&1 &
+	// 4: tart exec runzero-macos-job123 true (the guest answers)
+	// 5: tart exec runzero-macos-job123 bash -c ...
+	if len(mock.calls) != 5 {
+		t.Fatalf("expected 5 calls, got %d", len(mock.calls))
+	}
+	if got := mock.calls[2][2]; got != "nohup tart run --no-graphics 'runzero-macos-job123' >/dev/null 2>&1 &" {
+		t.Fatalf("unexpected run command: %s", got)
+	}
+	if got := mock.calls[3]; got[1] != "exec" || got[3] != "true" {
+		t.Fatalf("must wait for the guest first: %v", got)
+	}
+	script := mock.calls[4][5]
+	for _, missing := range []string{"setsid", "timeout 6h"} {
+		if strings.Contains(script, missing) {
+			t.Errorf("macOS has no %s", missing)
+		}
 	}
 	if mock.calls[0][0] != "tart" || mock.calls[0][1] != "clone" || mock.calls[0][2] != "override-base" {
 		t.Fatalf("unexpected clone call: %v", mock.calls[0])
@@ -159,6 +173,16 @@ func TestTartDriver_SpawnRunner_Lifecycle(t *testing.T) {
 	info2, err := d2.SpawnRunner(ctx, RunnerSpec{ID: "xyz"})
 	if err != nil || info2 == nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+	// Sizes meant for Linux containers are raised.
+	mock3 := &mockExecutor{}
+	d3 := NewTartDriver(mock3, nil, "")
+	d3.hostArch = "arm64"
+	if _, err := d3.SpawnRunner(ctx, RunnerSpec{ID: "small", CPUs: 2, MemoryMB: 4096}); err != nil {
+		t.Fatal(err)
+	}
+	if mock3.calls[1][4] != "4" || mock3.calls[1][6] != "8192" {
+		t.Fatalf("expected at least 4 CPUs and 8192 MB, got %v", mock3.calls[1])
 	}
 	if mock2.calls[1][4] != "4" || mock2.calls[1][6] != "8192" {
 		t.Fatalf("expected default cpu 4 and memory 8192, got %v", mock2.calls[1])
@@ -216,7 +240,7 @@ func TestTartDriver_SpawnRunner_Errors(t *testing.T) {
 	// Exec error (triggers stop and delete)
 	mockExecErr := &mockExecutor{
 		runFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
-			if len(args) > 0 && args[0] == "exec" {
+			if len(args) > 2 && args[0] == "exec" && args[2] == "bash" {
 				return []byte("agent not responding"), fmt.Errorf("exec failed")
 			}
 			return nil, nil
@@ -362,14 +386,61 @@ func TestTartDriver_CleanupAll(t *testing.T) {
 	}
 }
 
-func TestSanitizeMountName(t *testing.T) {
-	if got := sanitizeMountName(""); got != "data" {
-		t.Errorf("expected data, got %s", got)
+func TestTartDriver_SpawnRunner_WaitsForBoot(t *testing.T) {
+	oldPoll, oldTimeout := tartBootPoll, tartBootTimeout
+	t.Cleanup(func() { tartBootPoll, tartBootTimeout = oldPoll, oldTimeout })
+	tartBootPoll = time.Millisecond
+
+	tries := 0
+	mock := &mockExecutor{runFunc: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		if args[0] == "exec" && args[2] == "true" {
+			if tries++; tries < 3 {
+				return nil, fmt.Errorf("not yet")
+			}
+		}
+		return nil, nil
+	}}
+	d := NewTartDriver(mock, nil, "")
+	d.hostArch = "arm64"
+	if _, err := d.SpawnRunner(context.Background(), RunnerSpec{ID: "slow"}); err != nil || tries != 3 {
+		t.Fatalf("err %v after %d tries", err, tries)
 	}
-	if got := sanitizeMountName("/"); got != "data" {
-		t.Errorf("expected data for root slash, got %s", got)
+
+	// A guest that never answers is removed, even though the caller's time is up.
+	tartBootTimeout = 5 * time.Millisecond
+	var deleted bool
+	dead := &mockExecutor{runFunc: func(ctx context.Context, _ string, args ...string) ([]byte, error) {
+		switch args[0] {
+		case "exec":
+			return []byte("no agent"), fmt.Errorf("exec failed")
+		case "delete":
+			deleted = ctx.Err() == nil
+		}
+		return nil, nil
+	}}
+	d = NewTartDriver(dead, nil, "")
+	d.hostArch = "arm64"
+	_, err := d.SpawnRunner(context.Background(), RunnerSpec{ID: "dead"})
+	if err == nil || !strings.Contains(err.Error(), "did not boot") || !strings.Contains(err.Error(), "no agent") || !deleted {
+		t.Fatalf("err %v, deleted %v", err, deleted)
 	}
-	if got := sanitizeMountName("/Users/admin/cache"); got != "Users-admin-cache" {
-		t.Errorf("expected Users-admin-cache, got %s", got)
+}
+
+func TestTartDriver_Ready(t *testing.T) {
+	ctx := context.Background()
+	d := NewTartDriver(&mockExecutor{}, nil, "")
+	d.hostArch = "arm64"
+	if !d.Ready(ctx) {
+		t.Error("installed with its image: ready")
+	}
+	d.executor = &mockExecutor{runFunc: func(context.Context, string, ...string) ([]byte, error) {
+		return nil, fmt.Errorf("no such VM")
+	}}
+	if d.Ready(ctx) {
+		t.Error("not ready without the image")
+	}
+	d.executor, d.hostArch = &mockExecutor{}, "amd64"
+	if d.Ready(ctx) {
+		t.Error("not ready on Intel")
 	}
 }

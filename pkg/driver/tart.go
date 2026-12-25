@@ -81,15 +81,48 @@ func (t *TartDriver) validateSpec(spec RunnerSpec) (string, error) {
 	return arch, nil
 }
 
-// buildRunArgs builds the tart run command flags including mounts and headless mode.
-func buildTartRunArgs(name string, mounts map[string]string) []string {
-	var runArgs []string
-	for hostPath, guestPath := range mounts {
-		mountName := sanitizeMountName(guestPath)
-		runArgs = append(runArgs, fmt.Sprintf("--dir=%s:%s", mountName, hostPath))
+// Boot wait and least size of a macOS guest. Vars so tests need not wait.
+var (
+	tartBootTimeout = 3 * time.Minute
+	tartBootPoll    = 2 * time.Second
+)
+
+const (
+	tartMinCPUs     = 4
+	tartMinMemoryMB = 8192
+)
+
+// Ready reports whether Tart is installed and the base image is there.
+func (t *TartDriver) Ready(ctx context.Context) bool {
+	if t.hostArch != "arm64" {
+		return false
 	}
-	runArgs = append(runArgs, "--no-graphics", name)
-	return runArgs
+	_, err := t.executor.Run(ctx, "tart", "get", t.baseImage)
+	return err == nil
+}
+
+// waitForGuest waits until the guest agent of the booting VM answers.
+func (t *TartDriver) waitForGuest(ctx context.Context, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, tartBootTimeout)
+	defer cancel()
+	for {
+		out, err := t.executor.Run(ctx, "tart", "exec", name, "true")
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("guest did not answer (%w): %s", err, strings.TrimSpace(string(out)))
+		case <-time.After(tartBootPoll):
+		}
+	}
+}
+
+// discard removes a VM whose spawn failed, also when the caller has given up.
+func (t *TartDriver) discard(ctx context.Context, name string) {
+	ctx = context.WithoutCancel(ctx)
+	_, _ = t.executor.Run(ctx, "tart", "stop", name)
+	_, _ = t.executor.Run(ctx, "tart", "delete", name)
 }
 
 // SpawnRunner creates, sizes, boots, and registers a fresh Tart macOS runner VM.
@@ -116,27 +149,25 @@ func (t *TartDriver) SpawnRunner(ctx context.Context, spec RunnerSpec) (*state.R
 	}
 
 	// 2. Configure CPUs and memory
-	cpus, mem := spec.CPUs, spec.MemoryMB
-	if cpus <= 0 {
-		cpus = 4
-	}
-	if mem <= 0 {
-		mem = 8192
-	}
+	// The configured size is meant for Linux containers; macOS needs more.
+	cpus, mem := max(spec.CPUs, tartMinCPUs), max(spec.MemoryMB, tartMinMemoryMB)
 	if out, err := t.executor.Run(ctx, "tart", "set", name, "--cpu", fmt.Sprintf("%d", cpus), "--memory", fmt.Sprintf("%d", mem)); err != nil {
-		_, _ = t.executor.Run(ctx, "tart", "delete", name)
+		t.discard(ctx, name)
 		return nil, fmt.Errorf("tart set failed (%w): %s", err, strings.TrimSpace(string(out)))
 	}
 
-	// 3. Detached headless launch
-	runArgs := buildTartRunArgs(name, spec.Mounts)
-	launchCmd := fmt.Sprintf("nohup tart run %s >/dev/null 2>&1 &", strings.Join(runArgs, " "))
+	// 3. Detached headless launch. The cache mounts hold Linux files the guest has no use for.
+	launchCmd := fmt.Sprintf("nohup tart run --no-graphics %s >/dev/null 2>&1 &", shellQuote(name))
 	if out, err := t.executor.Run(ctx, "sh", "-c", launchCmd); err != nil {
-		_, _ = t.executor.Run(ctx, "tart", "delete", name)
+		t.discard(ctx, name)
 		return nil, fmt.Errorf("tart run failed (%w): %s", err, strings.TrimSpace(string(out)))
 	}
 
-	// 4. Bootstrap runner via tart exec
+	// 4. Bootstrap runner via tart exec, once the guest is up
+	if err := t.waitForGuest(ctx, name); err != nil {
+		t.discard(ctx, name)
+		return nil, fmt.Errorf("tart VM %s did not boot: %w", name, err)
+	}
 	spec.Arch = arch
 	spec.Platform = scheduling.PlatformMacOS
 	g := macGuestScript{
@@ -146,8 +177,7 @@ func (t *TartDriver) SpawnRunner(ctx context.Context, spec RunnerSpec) (*state.R
 		Finish: "sudo shutdown -h now || true",
 	}
 	if out, err := t.executor.Run(ctx, "tart", "exec", name, "bash", "-c", g.detached()); err != nil {
-		_, _ = t.executor.Run(ctx, "tart", "stop", name)
-		_, _ = t.executor.Run(ctx, "tart", "delete", name)
+		t.discard(ctx, name)
 		return nil, fmt.Errorf("runner bootstrap failed in Tart VM %s (%w): %s", name, err, strings.TrimSpace(string(out)))
 	}
 
@@ -265,7 +295,8 @@ if [ ! -f ./config.sh ]; then
   tar xzf %[3]s && rm %[3]s
 fi
 %[9]s./config.sh --unattended --ephemeral --replace --url %[4]s --token %[5]s --name %[6]s --labels %[7]s --work _work
-timeout 6h ./run.sh || true
+# macOS has no timeout(1); the alarm outlives the exec.
+perl -e 'alarm shift; exec @ARGV' 21600 ./run.sh || true
 %[8]s
 `,
 		shellQuote(g.Home),
@@ -280,16 +311,8 @@ timeout 6h ./run.sh || true
 	return b.String()
 }
 
+// detached starts the bootstrap in the background (macOS has no setsid).
 func (g macGuestScript) detached() string {
-	return fmt.Sprintf("mkdir -p %[1]s && setsid nohup bash -c %[2]s > %[1]s/runzero-setup.log 2>&1 < /dev/null &",
+	return fmt.Sprintf("mkdir -p %[1]s && nohup bash -c %[2]s > %[1]s/runzero-setup.log 2>&1 < /dev/null &",
 		shellQuote(g.Home), shellQuote(g.script()))
-}
-
-func sanitizeMountName(guestPath string) string {
-	p := strings.Trim(guestPath, "/")
-	p = strings.ReplaceAll(p, "/", "-")
-	if p == "" {
-		return "data"
-	}
-	return p
 }

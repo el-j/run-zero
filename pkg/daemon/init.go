@@ -70,9 +70,20 @@ func initDriver(cfg *config.Config, store *driver.InstanceStore) driver.RunnerDr
 	var macDriver driver.RunnerDriver
 	if hostSupportsTart() {
 		macDriver = driver.NewTartDriver(nil, store, "")
+	} else if bridgeURL := hostBridgeURL(); bridgeURL != "" {
+		// In a container on a Mac: the bridge runs Tart on the host.
+		macDriver = driver.NewBridgeDriver(bridgeURL, driver.KindTart, os.Getenv("RUNZERO_BRIDGE_TOKEN"), nil, store)
 	}
 	winDriver := initWindowsDriver(cfg, store)
 	return driver.NewPlatformRouter(dockerDriver, vmDriver, macDriver, winDriver, cfg.RunnerBackend, cfg.AutoRouteVM, store)
+}
+
+// hostBridgeURL is HOST_VM_BRIDGE_URL, or "" when unset or "none".
+func hostBridgeURL() string {
+	if u := os.Getenv("HOST_VM_BRIDGE_URL"); u != "none" {
+		return u
+	}
+	return ""
 }
 
 func initWindowsDriver(cfg *config.Config, store *driver.InstanceStore) driver.RunnerDriver {
@@ -98,7 +109,7 @@ func vmKind(cfg *config.Config) string {
 // engine's CLI directly.
 func initVMDriver(cfg *config.Config, store *driver.InstanceStore) driver.RunnerDriver {
 	kind := vmKind(cfg)
-	if bridgeURL := os.Getenv("HOST_VM_BRIDGE_URL"); bridgeURL != "" && bridgeURL != "none" {
+	if bridgeURL := hostBridgeURL(); bridgeURL != "" {
 		return driver.NewBridgeDriver(bridgeURL, kind, os.Getenv("RUNZERO_BRIDGE_TOKEN"), nil, store)
 	}
 	switch kind {

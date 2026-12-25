@@ -64,6 +64,7 @@ func runBridge(args []string, stdout, stderr io.Writer) int {
 		"orbstack":  driver.NewOrbStackDriver(nil, store, ""),
 		"docker":    driver.NewDockerDriver(nil, store, "", ""),
 		"multipass": driver.NewMultipassDriver(nil, store, vm.MultipassImage),
+		"tart":      driver.NewTartDriver(nil, store, ""),
 		"wsl2":      driver.NewWSLDriver(nil, store, vm.WSLDistroBase, vm.WSLBaseTarball, wslDir),
 	}
 

@@ -230,3 +230,19 @@ func TestDaemonRestoresPendingRecoveries(t *testing.T) {
 		}
 	}
 }
+
+// The autoscaler usually runs in a Linux container: macOS jobs then go through the bridge.
+func TestInitDriver_TartThroughTheBridge(t *testing.T) {
+	old := hostSupportsTart
+	t.Cleanup(func() { hostSupportsTart = old })
+	hostSupportsTart = func() bool { return false }
+	cfg, _ := config.LoadConfig(config.MapEnv{})
+	for url, want := range map[string]bool{"http://127.0.0.1:1": true, "none": false} {
+		t.Setenv("HOST_VM_BRIDGE_URL", url)
+		router := initDriver(cfg, driver.NewInstanceStore("")).(*driver.Router)
+		b, ok := router.MacOSDriver().(*driver.BridgeDriver)
+		if ok != want || (ok && b.Backend() != driver.KindTart) {
+			t.Errorf("%s: bridged=%v", url, ok)
+		}
+	}
+}
