@@ -63,7 +63,7 @@ func TestReconcileLocalRunners_NilDriver(t *testing.T) {
 	runners := []state.RunnerInfo{{ID: "", Name: "n", TargetRepo: "o/r", CreatedAt: &old}, {Name: "fresh"}}
 	now := float64(time.Now().Unix())
 	r.ReconcileLocalRunners(context.Background(), runners, nil, map[string]bool{"o/r": true}, now, 0)
-	got := r.ReconcileLocalRunners(context.Background(), runners, nil, map[string]bool{"o/r": true}, now+181, 0)
+	got := r.ReconcileLocalRunners(context.Background(), runners, nil, map[string]bool{"o/r": true}, now+7201, 0)
 	if len(got) != 1 {
 		t.Errorf("got %v", got)
 	}

@@ -20,6 +20,11 @@ type mockDriver struct {
 	stopFunc func(string) error
 }
 
+// WorkerActive finds no worker process in any runner.
+func (m *mockDriver) WorkerActive(context.Context, state.RunnerInfo) (active, known bool) {
+	return false, true
+}
+
 func (m *mockDriver) ListRunners(context.Context) ([]state.RunnerInfo, error) { return nil, nil }
 
 func (m *mockDriver) StopRunner(ctx context.Context, id string) error {
@@ -255,6 +260,8 @@ func TestReconcileLocalRunners_BusyTimeoutStartsWithTheJob(t *testing.T) {
 	created := time.Unix(1000, 0).UTC().Format(time.RFC3339)
 	runners := []state.RunnerInfo{{ID: "s", Name: "runzero-s", TargetRepo: "o/r", CreatedAt: &created}}
 	start := 1000 + 3*3600.0
+	now := start
+	r.Now = func() time.Time { return time.Unix(int64(now), 0) }
 	for i, step := range []struct {
 		reg    *Registration
 		listed bool
@@ -266,13 +273,16 @@ func TestReconcileLocalRunners_BusyTimeoutStartsWithTheJob(t *testing.T) {
 		{&Registration{Status: "online", Busy: true}, true, 7000, 0},
 		{nil, false, 7100, 0}, // a failed listing does not restart the clock
 		{&Registration{Status: "online", Busy: true}, true, 7210, 0},
-		{&Registration{Status: "online", Busy: true}, true, 7211, 1},
+		{&Registration{Status: "online", Busy: true}, true, 7211, 0}, // from here on it is looked for a worker
+		{&Registration{Status: "online", Busy: true}, true, 7330, 0},
+		{&Registration{Status: "online", Busy: true}, true, 7331, 1},
 	} {
+		now = start + step.after
 		regs := map[string]Registration{}
 		if step.reg != nil {
 			regs["runzero-s"] = *step.reg
 		}
-		reaped := r.ReconcileLocalRunners(context.Background(), runners, regs, map[string]bool{"o/r": step.listed}, start+step.after, 1)
+		reaped := r.ReconcileLocalRunners(context.Background(), runners, regs, map[string]bool{"o/r": step.listed}, now, 1)
 		if len(reaped) != step.reaped {
 			t.Fatalf("step %d: reaped %v, want %d", i, reaped, step.reaped)
 		}

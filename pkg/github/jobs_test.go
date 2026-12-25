@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -192,7 +193,7 @@ func TestListActiveJobs_ReadsEveryPageOfARun(t *testing.T) {
 		}))
 		jobs, err := NewClient("", srv.URL, srv.Client()).ListActiveJobs(context.Background(), "o/r")
 		srv.Close()
-		if err != nil || len(jobs) != c.jobs {
+		if errors.Is(err, ErrJobsIncomplete) != c.incomplete || len(jobs) != c.jobs {
 			t.Errorf("%s: %d jobs, %v; want %d", name, len(jobs), err, c.jobs)
 			continue
 		}

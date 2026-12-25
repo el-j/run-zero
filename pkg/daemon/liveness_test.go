@@ -86,6 +86,17 @@ func (c *chaosRig) jobListing(code int) {
 	c.gh.codes["/repos/o/r/actions/runs?status=in_progress"] = code
 }
 
+// runJobs scripts the listing of the jobs of run 101, which its runs' listing
+// does not show the failure of.
+func (c *chaosRig) runJobs(code int, body string) {
+	c.gh.mu.Lock()
+	defer c.gh.mu.Unlock()
+	c.gh.codes[jobsPath] = code
+	c.gh.routes[jobsPath] = body
+}
+
+func (c *chaosRig) noProbe() { c.host.active, c.host.known = false, false }
+
 func (c *chaosRig) run(d time.Duration, each func(i int)) {
 	for i := range int(d / cycleEvery) {
 		each(i)
@@ -121,6 +132,14 @@ func TestChaos_ARunnerExecutingAJobIsNeverStopped(t *testing.T) {
 			c.host.active, c.host.known = i%2 == 0, i%2 == 0
 			c.jobListing([]int{502, 200}[i%2])
 		},
+		"job list empty, no probe": func(c *chaosRig, _ int) { c.setJobs(`[]`); c.noProbe() },
+		"run's jobs fail":          func(c *chaosRig, _ int) { c.runJobs(502, ""); c.noProbe() },
+		"run's jobs time out":      func(c *chaosRig, _ int) { c.runJobs(dropped, ""); c.noProbe() },
+		"run's jobs truncated":     func(c *chaosRig, _ int) { c.runJobs(200, `{"total_count":2,"jobs":[]}`); c.noProbe() },
+		"run's jobs flapping": func(c *chaosRig, i int) {
+			c.runJobs([]int{502, 200, dropped}[i/5%3], `{"total_count":1,"jobs":[]}`)
+			c.noProbe()
+		},
 		"neither can say": func(c *chaosRig, _ int) { c.host.active, c.host.known = false, false; c.jobListing(502) },
 	}
 	for list, breakList := range lists {
@@ -132,6 +151,7 @@ func TestChaos_ARunnerExecutingAJobIsNeverStopped(t *testing.T) {
 			// The job ends: the runner is cleaned up and nothing is cancelled.
 			c.host.active, c.host.known = false, true
 			c.jobListing(200)
+			c.runJobs(200, "")
 			c.setJobs(`[]`)
 			c.gh.routes["/repos/o/r/actions/jobs/1"] = `{"id":1,"status":"completed","runner_name":"` + c.name + `"}`
 			c.listing("", 200)

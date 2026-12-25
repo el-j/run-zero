@@ -25,6 +25,12 @@ type mockDriver struct {
 }
 
 func (m *mockDriver) Backend() string { return "mock" }
+
+// WorkerActive finds no worker process in any runner.
+func (m *mockDriver) WorkerActive(context.Context, state.RunnerInfo) (active, known bool) {
+	return false, true
+}
+
 func (m *mockDriver) SpawnRunner(ctx context.Context, spec driver.RunnerSpec) (*state.RunnerInfo, error) {
 	m.spawned = append(m.spawned, spec)
 	if m.spawnErr != nil {

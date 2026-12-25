@@ -2,6 +2,7 @@ package reaper
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -32,7 +33,7 @@ type Reaper struct {
 	// did not list it, by name; an online reading ends it.
 	goneSince map[string]float64
 	// held are the jobs GitHub says runners execute, by runner name, as of
-	// jobsAt. jobRepos are the repos whose jobs could be listed then; nil when
+	// jobsAt. jobRepos are the repos whose jobs could all be listed then; nil when
 	// ObserveJobs was never called.
 	held     map[string]heldJob
 	jobRepos map[string]bool
@@ -184,7 +185,7 @@ func (r *Reaper) cancelOrphanedJobs(ctx context.Context, repo string, local map[
 	}
 	r.orphansListed[repo] = r.now()
 	jobs, err := r.ghClient.ListActiveJobs(ctx, repo)
-	if err != nil {
+	if err != nil && !errors.Is(err, github.ErrJobsIncomplete) { // a run's jobs say themselves if some are missing
 		return
 	}
 	r.recoverJobs(ctx, local, jobs)

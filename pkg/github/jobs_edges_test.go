@@ -2,6 +2,7 @@ package github
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -40,7 +41,7 @@ func TestWorkflowGettersAndListActiveJobsBranches(t *testing.T) {
 		t.Fatal("expected job error")
 	}
 	jobs, err := c.ListActiveJobs(context.Background(), "o/r")
-	if err != nil || len(jobs) != 3 {
+	if !errors.Is(err, ErrJobsIncomplete) || len(jobs) != 3 { // those of run 3 are missing
 		t.Fatalf("jobs=%+v err=%v", jobs, err)
 	}
 	if jobs[0].CurrentStep == nil || *jobs[0].CurrentStep != "next" || jobs[0].ProgressPct == nil || *jobs[0].ProgressPct != 50 || !strings.Contains(jobs[0].HTMLURL, "/job/11") {
@@ -81,5 +82,46 @@ func TestListActiveJobsRequestErrors(t *testing.T) {
 	mode = 1
 	if _, err := c.ListActiveJobs(context.Background(), "o/r"); err == nil {
 		t.Fatal("expected required queued-runs failure")
+	}
+}
+
+// A run whose jobs cannot be read leaves no trace in the list, so the answer
+// itself has to say that something is missing.
+func TestListActiveJobs_SaysWhenItIsIncomplete(t *testing.T) {
+	for name, c := range map[string]struct {
+		runs, jobs string // "" fails
+		incomplete bool
+	}{
+		"complete":       {`{"total_count":1,"workflow_runs":[{"id":1}]}`, `{"total_count":1,"jobs":[{"id":9,"status":"in_progress"}]}`, false},
+		"no active runs": {`{"total_count":0,"workflow_runs":[]}`, "", false},
+		"jobs fail":      {`{"total_count":1,"workflow_runs":[{"id":1}]}`, "", true},
+		"jobs truncated": {`{"total_count":1,"workflow_runs":[{"id":1}]}`, `{"total_count":2,"jobs":[]}`, true},
+		"runs truncated": {`{"total_count":101,"workflow_runs":[{"id":1}]}`, `{"total_count":1,"jobs":[{"id":9,"status":"in_progress"}]}`, true},
+	} {
+		for _, status := range []string{"queued", "in_progress"} {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				body := `{"workflow_runs":[]}`
+				switch {
+				case strings.HasSuffix(r.URL.Path, "/jobs"):
+					body = c.jobs
+				case r.URL.Query().Get("status") == status:
+					body = c.runs
+				}
+				if body == "" {
+					w.WriteHeader(http.StatusBadGateway)
+					return
+				}
+				_, _ = fmt.Fprint(w, body)
+			}))
+			client := NewClient("", srv.URL, srv.Client())
+			_, err := client.ListActiveJobs(context.Background(), "o/r")
+			if errors.Is(err, ErrJobsIncomplete) != c.incomplete || (err == nil) == c.incomplete {
+				t.Errorf("%s, %s: %v", name, status, err)
+			}
+			if _, err := client.ListQueuedJobs(context.Background(), "o/r"); err != nil {
+				t.Errorf("%s, %s: the queued jobs that are known can be served: %v", name, status, err)
+			}
+			srv.Close()
+		}
 	}
 }

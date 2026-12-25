@@ -33,6 +33,9 @@ type fakeGH struct {
 	hits   []string
 }
 
+// dropped as a code closes the connection without an answer, as after a timeout.
+const dropped = -1
+
 func (f *fakeGH) handler(w http.ResponseWriter, r *http.Request) {
 	key := r.URL.Path
 	if q := r.URL.Query().Get("status"); q != "" {
@@ -43,6 +46,9 @@ func (f *fakeGH) handler(w http.ResponseWriter, r *http.Request) {
 	body, ok := f.routes[key]
 	code := f.codes[key]
 	f.mu.Unlock()
+	if code == dropped {
+		panic(http.ErrAbortHandler)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-RateLimit-Remaining", "4990")
 	w.Header().Set("X-RateLimit-Limit", "5000")

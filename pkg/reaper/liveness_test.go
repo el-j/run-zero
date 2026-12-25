@@ -54,6 +54,7 @@ type liveRig struct {
 	reg     *Registration
 	listing bool              // the registration listing succeeds
 	jobs    []state.QueuedJob // nil: the job listing fails
+	partial bool              // the job listing misses some
 }
 
 func newLiveRig() *liveRig {
@@ -78,7 +79,7 @@ func (l *liveRig) after(d time.Duration) bool {
 	if l.jobs != nil {
 		jobs["o/r"] = l.jobs
 	}
-	l.ObserveJobs(jobs)
+	l.ObserveJobs(jobs, map[string]bool{"o/r": l.partial})
 	regs := map[string]Registration{}
 	if l.reg != nil {
 		regs[l.runner.Name] = *l.reg
@@ -138,6 +139,9 @@ func TestReconcile_AnyProofOfWorkKeepsTheRunner(t *testing.T) {
 		"job, idle":                 func(l *liveRig) { l.onJob(1); l.reg = &Registration{Status: "online"} },
 		"busy, offline":             func(l *liveRig) { l.reg = &Registration{Status: "offline", Busy: true} },
 		"nothing can be asked":      func(l *liveRig) { l.jobs = nil },
+		"no probe, no job listed":   func(*liveRig) {},
+		"no probe, some unlisted":   func(l *liveRig) { l.partial = true },
+		"no probe, offline":         func(l *liveRig) { l.reg = offline },
 	} {
 		l := newLiveRig()
 		setup(l)
@@ -155,9 +159,11 @@ func TestReconcile_NotWorkingRunnersAreStillReaped(t *testing.T) {
 		setup func(*liveRig)
 		when  time.Duration // the last pass that keeps it
 	}{
-		"never registered":               {func(*liveRig) {}, 180 * time.Second},
-		"never registered, no worker":    {func(l *liveRig) { l.d.known = true }, 180 * time.Second},
-		"offline":                        {func(l *liveRig) { l.reg = &Registration{Status: "offline"} }, 180 * time.Second},
+		"never registered":               {func(l *liveRig) { l.d.known = true }, 180 * time.Second},
+		"never registered, no probe":     {func(*liveRig) {}, 7200 * time.Second},
+		"offline":                        {func(l *liveRig) { l.reg, l.d.known = &Registration{Status: "offline"}, true }, 180 * time.Second},
+		"no worker, jobs unlisted":       {func(l *liveRig) { l.jobs, l.d.known = nil, true }, 181*time.Second + staleAfter - 1},
+		"no worker, some jobs unlisted":  {func(l *liveRig) { l.partial, l.d.known = true, true }, 181*time.Second + staleAfter - 1},
 		"idle":                           {func(l *liveRig) { l.reg = &Registration{Status: "online"} }, 600 * time.Second},
 		"zombie: busy, no worker":        {func(l *liveRig) { l.reg, l.d.known = &Registration{Status: "offline", Busy: true}, true }, 181*time.Second + staleAfter - 1},
 		"zombie: job, no worker":         {func(l *liveRig) { l.onJob(1); l.d.known = true }, 181*time.Second + staleAfter - 1},
@@ -195,6 +201,7 @@ func TestReconcile_NotWorkingRunnersAreStillReaped(t *testing.T) {
 func TestReconcile_FlappingRegistration(t *testing.T) {
 	online, offline := &Registration{Status: "online"}, &Registration{Status: "offline"}
 	l := newLiveRig()
+	l.d.known = true
 	for i, step := range []struct {
 		reg     *Registration
 		listing bool
@@ -229,49 +236,67 @@ func TestReconcile_NoWorkerMustLast(t *testing.T) {
 		t.Fatal("a failed probe is no proof")
 	}
 	l.d.known = true
-	if !l.after(10 * time.Second) {
+	if l.after(10*time.Second) || l.after(staleAfter-1) {
+		t.Fatal("a worker may have run while nobody could look")
+	}
+	if !l.after(1) {
 		t.Fatal("a zombie must go")
+	}
+	// The same goes for a time in which there was no reason to look.
+	l = newLiveRig()
+	l.reg, l.d.known = &Registration{Status: "offline", Busy: true}, true
+	l.after(0)
+	l.after(181 * time.Second)
+	l.reg = &Registration{Status: "online", Busy: true}
+	l.after(time.Minute)
+	l.reg = &Registration{Status: "offline", Busy: true}
+	l.after(time.Second)
+	if l.after(181*time.Second) || !l.after(staleAfter) {
+		t.Fatal("it was back in between")
 	}
 }
 
+// However long a job takes, GitHub's own limits end it: the busy timeout is for
+// runners that verifiably have no worker.
 func TestReconcile_BusyTimeout(t *testing.T) {
-	busy := &Registration{Status: "online", Busy: true}
 	for name, c := range map[string]struct {
 		setup   func(*liveRig)
 		stopped bool
 	}{
-		"flag only":                     {func(*liveRig) {}, true},
+		"flag only":                     {func(*liveRig) {}, false},
 		"no worker":                     {func(l *liveRig) { l.d.known = true }, true},
+		"no worker, job stuck":          {func(l *liveRig) { l.d.known = true; l.onJob(1) }, true},
 		"worker, no such job listed":    {func(l *liveRig) { l.d.active, l.d.known = true, true }, false},
-		"worker, job stuck":             {func(l *liveRig) { l.d.active, l.d.known = true, true; l.onJob(1) }, true},
+		"worker, job stuck":             {func(l *liveRig) { l.d.active, l.d.known = true, true; l.onJob(1) }, false},
 		"worker, jobs unlisted":         {func(l *liveRig) { l.d.active, l.d.known = true, true; l.jobs = nil }, false},
-		"no probe, job stuck":           {func(l *liveRig) { l.onJob(1) }, true},
-		"no probe, job, listing failed": {func(l *liveRig) { l.jobs = nil }, true},
+		"no probe, job stuck":           {func(l *liveRig) { l.onJob(1) }, false},
+		"no probe, job, listing failed": {func(l *liveRig) { l.jobs = nil }, false},
 	} {
 		l := newLiveRig()
-		l.reg = busy
+		l.reg = &Registration{Status: "online", Busy: true}
 		c.setup(l)
 		l.after(0)
-		if l.after(7200 * time.Second) {
-			t.Errorf("%s: stopped at the limit", name)
+		if l.after(7200*time.Second) || l.after(time.Second) || l.after(staleAfter-1) {
+			t.Errorf("%s: stopped before the worker was gone for long", name)
 		}
-		if got := l.after(time.Second); got != c.stopped {
+		if got := l.after(1); got != c.stopped {
 			t.Errorf("%s: stopped=%v; %v", name, got, l.logs)
 		}
+		if !c.stopped && !l.survives(12*time.Hour) {
+			t.Errorf("%s: stopped in the end; %v", name, l.logs)
+		}
 	}
-	for _, active := range []bool{true, false} {
-		l := newLiveRig()
-		l.reg, l.d.active, l.d.known = busy, active, active
-		l.onJob(1)
-		l.after(0)
-		l.onJob(2)
-		l.after(time.Hour)
-		if l.after(2 * time.Hour) {
-			t.Errorf("worker=%v: the job moved on 2 h ago, at the limit", active)
-		}
-		if !l.after(time.Second) {
-			t.Errorf("worker=%v: the job is stuck", active)
-		}
+	l := newLiveRig()
+	l.reg, l.d.known = &Registration{Status: "online", Busy: true}, true
+	l.onJob(1)
+	l.after(0)
+	l.onJob(2)
+	l.after(time.Hour)
+	if l.after(time.Hour+time.Second) || l.after(time.Hour-time.Second) {
+		t.Error("the job moved on 2 h ago, at the limit")
+	}
+	if !l.after(time.Second) {
+		t.Error("the job is stuck and has no worker")
 	}
 }
 
@@ -358,12 +383,12 @@ func TestObserveJobs_ForgetsOldJobsAndVetoes(t *testing.T) {
 		t.Fatalf("%v", l.logs)
 	}
 	l.clock = l.clock.Add(recoveryWindow)
-	l.ObserveJobs(nil)
+	l.ObserveJobs(nil, nil)
 	if len(l.held) != 1 || len(l.vetoes) != 1 || len(l.hosted) != 1 {
 		t.Error("forgotten too early")
 	}
 	l.clock = l.clock.Add(1)
-	l.ObserveJobs(nil)
+	l.ObserveJobs(nil, nil)
 	if len(l.held) != 0 || len(l.vetoes) != 0 || len(l.hosted) != 0 {
 		t.Error("never forgotten")
 	}
@@ -415,7 +440,7 @@ func TestRecoverStaleJobs_AMovingJobIsAlive(t *testing.T) {
 	job := state.QueuedJob{ID: 1, RunID: 55, Repo: "o/r", Status: "in_progress", RunnerName: &s.runnerRef, RunAttempt: &s.attempt}
 	pass := func(d time.Duration) string {
 		s.clock = s.clock.Add(d)
-		s.ObserveJobs(map[string][]state.QueuedJob{"o/r": {job}})
+		s.ObserveJobs(map[string][]state.QueuedJob{"o/r": {job}}, nil)
 		return s.RecoverStaleJobs(context.Background(), nil, []state.QueuedJob{job})[1]
 	}
 	pass(0)
@@ -520,5 +545,18 @@ func TestReapOrphanedEmulators_SparesThoseOfRunningJobs(t *testing.T) {
 		if slices.ContainsFunc(ex.calls, func(c []string) bool { return c[0] == "pkill" }) {
 			t.Errorf("%s: emulators killed under a running job", name)
 		}
+	}
+}
+
+// A short busy timeout does not shorten the time without any evidence.
+func TestReconcile_NoEvidenceHorizonIsFixed(t *testing.T) {
+	l := newLiveRig()
+	l.timeouts.BusySeconds = 600
+	l.after(0)
+	if l.after(noEvidenceAfter) {
+		t.Error("stopped at the limit")
+	}
+	if !l.after(time.Second) {
+		t.Error("never stopped")
 	}
 }

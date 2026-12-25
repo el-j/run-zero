@@ -2,12 +2,14 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/el-j/run-zero/pkg/cache"
 	"github.com/el-j/run-zero/pkg/driver"
+	"github.com/el-j/run-zero/pkg/github"
 	"github.com/el-j/run-zero/pkg/provider"
 	"github.com/el-j/run-zero/pkg/scheduling"
 	"github.com/el-j/run-zero/pkg/state"
@@ -28,9 +30,9 @@ func (s *Scaler) ScaleCycle(ctx context.Context) {
 	resolveRunnerRepos(activeRunners, tracked)
 	s.stampFirstSeen(activeRunners)
 
-	allJobs, jobsByRepo := s.collectActiveJobs(ctx, tracked)
+	allJobs, jobsByRepo, incomplete := s.collectActiveJobs(ctx, tracked)
 	if s.reaper != nil {
-		s.reaper.ObserveJobs(jobsByRepo)
+		s.reaper.ObserveJobs(jobsByRepo, incomplete)
 	}
 	activeRunners = s.reapCompletedRunners(ctx, activeRunners, allJobs)
 	activeRunners = s.reapStaleRunners(ctx, activeRunners, tracked)
@@ -125,22 +127,24 @@ func (s *Scaler) stampFirstSeen(runners []state.RunnerInfo) {
 
 // collectActiveJobs lists queued/in-progress jobs, whatever labels they ask
 // for, of every non-paused tracked repo, each stamped with its routing reason.
-func (s *Scaler) collectActiveJobs(ctx context.Context, tracked []string) ([]state.QueuedJob, map[string][]state.QueuedJob) {
-	var allJobs []state.QueuedJob
-	jobsByRepo := make(map[string][]state.QueuedJob)
+// incomplete are the repos of which only some jobs could be listed.
+func (s *Scaler) collectActiveJobs(ctx context.Context, tracked []string) (allJobs []state.QueuedJob, jobsByRepo map[string][]state.QueuedJob, incomplete map[string]bool) {
+	jobsByRepo = make(map[string][]state.QueuedJob)
+	incomplete = make(map[string]bool)
 	for _, repo := range tracked {
 		if s.priorityMgr != nil && s.priorityMgr.IsPaused(repo) {
 			continue
 		}
 		jobs, err := s.ghClient.ListActiveJobs(ctx, repo)
-		if err == nil {
+		incomplete[repo] = errors.Is(err, github.ErrJobsIncomplete)
+		if err == nil || incomplete[repo] {
 			s.routeRepoJobs(ctx, repo, jobs)
 			allJobs = append(allJobs, jobs...)
 			jobsByRepo[repo] = jobs
 		}
 	}
 	s.forgetOldRoutes()
-	return allJobs, jobsByRepo
+	return allJobs, jobsByRepo, incomplete
 }
 
 // jobMatchesRunner reports whether j is the job a runner is serving. Once GitHub
