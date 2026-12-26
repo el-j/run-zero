@@ -171,9 +171,10 @@ What run-zero does so that nothing stays stale:
 
 - A runner that is online without a job for `IDLE_TTL` (300 s), for example because GitHub ran its job
   elsewhere, is deregistered and removed. Busy runners and the standby pool are exempt.
-- **A runner that executes a job is never stopped because of what GitHub's runner list says**, which can
-  show busy runners as offline, or not at all, for many minutes. See [when a runner is
-  stopped](#when-a-runner-is-stopped).
+- **A runner whose worker process is seen running is not stopped**, even if GitHub's runner list shows it as
+  offline, or not at all, which happens for many minutes at a time. A job that GitHub lists on it protects
+  it too, until 2 minutes of looks showed no worker process. If it cannot be looked into, there is a 2-hour
+  limit. See [when a runner is stopped](#when-a-runner-is-stopped).
 - An in-progress job whose runner is gone (offline or unregistered on GitHub for 2 minutes, no longer on
   this host, and its job at a standstill) is marked `STALE`. Its run is cancelled once no other job of that run is still alive, and its
   failed jobs are then re-run, up to run attempt 3. This survives a daemon restart. **It also happens when
@@ -188,21 +189,27 @@ A runner counts as **working** if any one of these is true:
 
 1. GitHub calls it busy.
 2. GitHub lists a job in progress on it.
-3. A `Runner.Worker` process runs in it. run-zero looks into the container or VM for that, but only when it
-   is otherwise about to stop the runner. A look that fails says nothing. UTM VMs cannot be looked into.
+3. A `Runner.Worker` process runs in it. run-zero looks into the container or VM for that when it is
+   otherwise about to stop the runner, and **once more right before it stops it**. A look that fails proves
+   nothing. UTM VMs, and VMs behind a host bridge from before this version, cannot be looked into.
 
 | Runner | What happens |
 |---|---|
-| Working | Kept, however long GitHub shows it as offline or missing |
-| Offline or missing on GitHub for more than 3 minutes, not working | Stopped. An online reading restarts the 3 minutes |
-| The same, but GitHub still claims a job on it | Stopped after 2 more minutes in which its worker process was verifiably absent; if that cannot be checked, kept until GitHub drops the claim |
+| Its worker process is seen running | Kept, however long GitHub shows it as offline or missing |
+| Offline or missing on GitHub for more than 3 minutes, and a look shows no worker process | Stopped. If GitHub still claims a job on it, or its repo's jobs could not all be listed, only after 2 minutes in which every look showed none. An online reading restarts the 3 minutes |
+| Offline or missing, but it cannot be looked into | Kept while GitHub claims a job on it, otherwise **stopped after 2 hours**. A live job can be hit then, if its runner cannot be looked into and GitHub has shown neither the runner nor the job for 2 hours |
 | Online without a job for `IDLE_TTL`, not working | Deregistered, then stopped |
-| Busy for more than `RUNNER_BUSY_TIMEOUT_SECONDS` | Stopped, unless its job reached a new step within that time. If its worker process runs, GitHub must also list the job as standing still. Raise the setting if a single step may take longer than 2 hours |
+| Busy for more than `RUNNER_BUSY_TIMEOUT_SECONDS` | Stopped only if every look for 2 minutes succeeded and showed no worker process, and its job reached no new step within the timeout. A job whose worker runs is left to GitHub's own job timeout (`timeout-minutes`, 6 hours by default) |
 
-A run is cancelled only after run-zero has asked Docker and the VM engine again and the runner no longer
-exists. If they do not answer, nothing is cancelled. Runners that another run-zero host serves are left to
-that host once they have been seen online for 5 minutes. The log gives the evidence for every stop and
-cancel, and for each one that was held back (`🛡️`).
+An offline runner is deregistered before it is stopped. GitHub refuses that for a runner it considers busy;
+run-zero then keeps the runner until 2 minutes of looks showed no worker process.
+
+A run is cancelled only if its runner **ran on this host** and, asked again, Docker and the VM engine say
+that it no longer exists. If they do not answer, nothing is cancelled. run-zero keeps the names of its
+runners in `hosted.json` in the state directory, so this also works after a restart, and forgets them a day
+after they are gone. The runs and registrations of any other runner, such as one of a second run-zero host,
+are never touched. The log gives the evidence for every stop and cancel, and for each one that was held
+back (`🛡️`).
 
 Limits of the label claim, besides being unverified:
 
@@ -236,11 +243,13 @@ ephemeral OrbStack VM **cloned** (`orbctl clone`) from a golden base image `runz
   the next build refreshes it. Golden images are templates: they are never listed as runners and
   never pruned.
 - **Builds** run one at a time per host, in a VM named `runzero-vm-base-<arch>-building` that is limited to
-  2 CPUs and 4 GB (`RUNZERO_BUILD_CPUS`, `RUNZERO_BUILD_MEMORY`) and deleted however the build ends. The
-  old image stays usable until the new one replaces it. Builds the daemon starts by itself at start-up wait
-  up to 30 minutes for running jobs. After a failure the next start-ups skip that image for 30 minutes,
-  doubling up to a day, unless the script changed; the dashboard shows the error and *Retry* works at any
+  2 CPUs and 4 GB (`RUNZERO_BUILD_CPUS`, `RUNZERO_BUILD_MEMORY`) and deleted however the build ends, also
+  when the daemon or the bridge is stopped, which can take up to a minute. The old image stays usable until
+  the new one replaces it, and an image without a working Node.js is never put to use. Builds the daemon
+  starts by itself at start-up wait up to 30 minutes for running jobs; one you start meanwhile goes first.
+  After a failure the next start-ups skip that image for 30 minutes, doubling up to a day, unless the script changed; the dashboard shows the error and *Retry* works at any
   time. Provisioning is stopped after 90 minutes (`RUNZERO_PROVISION_TIMEOUT`, e.g. `2h`).
+  The lock that keeps builds apart is in the user's cache directory, or in `RUNZERO_LOCK_DIR`.
 - **Per job**: the bridge clones the image, starts it, then registers an `--ephemeral` runner with the
   job's labels (`local`, arch). If registration fails the VM is deleted rather than left idle.
   `localhost` is made IPv4-only in the VM (GitHub-hosted behaviour) so services bound to
@@ -586,7 +595,7 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `RUNNER_SIZING` | `auto` limits each runner as above; `unlimited` drops the limits so every runner may claim every host core (job-label sizes still apply; Multipass then uses 2 CPU / 2 GiB). The startup log shows the sizing and warns when `MAX_RUNNERS` runners oversubscribe the host | `auto` |
 | `HOST_CACHE_DIR` | Host directory for persistent per-runner package caches (caching is off when empty) | *None* |
 | `CLEANUP_RUNNERS_ON_SHUTDOWN` | Stop and remove all runners when the daemon exits | `false` |
-| `RUNNER_BUSY_TIMEOUT_SECONDS` | Reap a runner GitHub has reported busy for longer than this and whose job reached no new step in that time (stuck job) | `7200` |
+| `RUNNER_BUSY_TIMEOUT_SECONDS` | Stop a runner GitHub has reported busy for longer than this if its job reached no new step in that time and it verifiably has no worker process. A job that still runs is never stopped by this | `7200` |
 | `DASHBOARD_ENABLED` | Serve the dashboard and control-plane API | `true` |
 | `DASHBOARD_HOST` | Dashboard listen address | `127.0.0.1` |
 | `DASHBOARD_PORT` | Dashboard listen port | `49505` |
