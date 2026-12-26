@@ -18,7 +18,7 @@ var names = []string{"docker", "orbctl", "orb", "multipass", "tart", "wsl.exe", 
 const dirPrefix = "runzero-hostcli-"
 
 // Run runs m with every host command shadowed by a stub that fails, and with
-// state, locks and the bridge pointing away from the live ones. It returns the
+// state, locks, the home directory and the bridge pointing away from the live ones. It returns the
 // exit code of m. Call it from TestMain.
 func Run(m interface{ Run() int }) int {
 	dir, err := os.MkdirTemp("", dirPrefix)
@@ -29,8 +29,13 @@ func Run(m interface{ Run() int }) int {
 		must(os.WriteFile(filepath.Join(dir, name), stub, 0o755))
 	}
 	must(os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH")))
-	must(os.Setenv("RUNZERO_STATE_DIR", filepath.Join(dir, "state")))
-	must(os.Setenv("RUNZERO_LOCK_DIR", filepath.Join(dir, "locks")))
+	for env, sub := range map[string]string{
+		"RUNZERO_STATE_DIR": "state", "RUNZERO_LOCK_DIR": "locks",
+		"HOME": "home", "XDG_CACHE_HOME": "cache", "XDG_CONFIG_HOME": "config",
+	} {
+		must(os.MkdirAll(filepath.Join(dir, sub), 0o755))
+		must(os.Setenv(env, filepath.Join(dir, sub)))
+	}
 	must(os.Unsetenv("HOST_VM_BRIDGE_URL"))
 	return m.Run()
 }

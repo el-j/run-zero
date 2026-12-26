@@ -17,6 +17,9 @@ func TestRun_ShadowsEveryHostCLIAndCleansUp(t *testing.T) {
 	t.Setenv("PATH", os.Getenv("PATH"))
 	t.Setenv("RUNZERO_STATE_DIR", "/live/state")
 	t.Setenv("RUNZERO_LOCK_DIR", "/live/locks")
+	t.Setenv("HOME", "/live/home")
+	t.Setenv("XDG_CACHE_HOME", "/live/cache")
+	t.Setenv("XDG_CONFIG_HOME", "/live/config")
 	t.Setenv("HOST_VM_BRIDGE_URL", "http://live:1")
 	var dir string
 	code := Run(fakeM(func() int {
@@ -33,7 +36,7 @@ func TestRun_ShadowsEveryHostCLIAndCleansUp(t *testing.T) {
 		if !Stubbed() {
 			t.Error("Stubbed must report the shadowing")
 		}
-		for _, k := range []string{"RUNZERO_STATE_DIR", "RUNZERO_LOCK_DIR"} {
+		for _, k := range []string{"RUNZERO_STATE_DIR", "RUNZERO_LOCK_DIR", "HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME"} {
 			if !strings.HasPrefix(os.Getenv(k), dir) {
 				t.Errorf("%s still points at the live one: %s", k, os.Getenv(k))
 			}
