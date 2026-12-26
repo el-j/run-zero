@@ -314,7 +314,7 @@ func TestStandbyCoversOnlyJobsItsLabelsMatch(t *testing.T) {
 		}
 	}
 	s := &Scaler{}
-	if got := s.runnerLabels(&state.RunnerInfo{TargetArch: "amd64", Platform: "macos"}); !slices.Contains(got, "x64") || !slices.Contains(got, "macos") || slices.Contains(got, "linux") {
+	if got := s.runnerLabels(&state.RunnerInfo{TargetArch: "amd64", Platform: "windows"}); !slices.Contains(got, "x64") || !slices.Contains(got, "windows") || slices.Contains(got, "linux") {
 		t.Errorf("implicit labels: %v", got)
 	}
 }
