@@ -29,6 +29,9 @@ BRIDGE_HOME="${RUNZERO_BRIDGE_HOME:-$HOME/Library/Application Support/RunZero/br
 LAUNCHD_LOG_FILE="$BRIDGE_HOME/bridge.log"
 DOMAIN="gui/$(id -u)"
 SERVICE="$DOMAIN/$LABEL"
+# How long a stopping bridge gets to clean up a golden VM build. It needs up to
+# StopTimeout in pkg/builder/rebuild.go.
+STOP_SECONDS=60
 
 CYAN="\033[36m"; GREEN="\033[32m"; YELLOW="\033[33m"; RED="\033[31m"; RESET="\033[0m"
 
@@ -80,7 +83,7 @@ wait_port_free() {
 # e.g. a stale manual start running two-week-old code -- keeps answering /health.
 refuse_foreign_holder() {
     local port="$1" holder pid
-    wait_port_free "$port" 3 && return 0
+    wait_port_free "$port" "${2:-3}" && return 0
     holder="$(port_holder "$port")"
     [ -z "$holder" ] && return 0
     pid="${holder%% *}"
@@ -168,6 +171,8 @@ render_plist() {
   <true/>
   <key>KeepAlive</key>
   <true/>
+  <key>ExitTimeOut</key>
+  <integer>${STOP_SECONDS}</integer>
   <key>ThrottleInterval</key>
   <integer>5</integer>
   <key>ProcessType</key>
@@ -202,10 +207,17 @@ nohup_start() {
     echo -e "${GREEN}Host VM Bridge running in background (PID $(cat "$PID_FILE")).${RESET}"
 }
 
+# Ends process $1 and waits until it is gone.
+stop_pid() {
+    local deadline=$((SECONDS + STOP_SECONDS))
+    kill "$1" 2>/dev/null || return 0
+    while kill -0 "$1" 2>/dev/null && [ "$SECONDS" -lt "$deadline" ]; do sleep 0.3; done
+}
+
 nohup_stop() {
     if [ -f "$PID_FILE" ]; then
         pid="$(cat "$PID_FILE")"
-        if kill -0 "$pid" 2>/dev/null; then kill "$pid"; fi
+        stop_pid "$pid"
         rm -f "$PID_FILE"
     fi
     rm -f "$MODE_FILE"
@@ -224,16 +236,16 @@ launchd_start() {
 
     if [ -f "$PID_FILE" ]; then
         pid="$(cat "$PID_FILE")"
-        if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null || true; sleep 0.3; fi
+        stop_pid "$pid"
         rm -f "$PID_FILE"
     fi
 
     stage_bridge
     (umask 077 && render_plist > "$PLIST_PATH")
     chmod 600 "$PLIST_PATH"
-    launchctl bootout "$SERVICE" >/dev/null 2>&1 || true
-    local port; port="$(bridge_port)"; port="${port:-49504}"
-    refuse_foreign_holder "$port"
+    local port port_wait=3; port="$(bridge_port)"; port="${port:-49504}"
+    if launchctl bootout "$SERVICE" >/dev/null 2>&1; then port_wait="$STOP_SECONDS"; fi
+    refuse_foreign_holder "$port" "$port_wait"
     : >> "$LAUNCHD_LOG_FILE"
     ln -sfn "$LAUNCHD_LOG_FILE" "$LOG_FILE"
     launchctl bootstrap "$DOMAIN" "$PLIST_PATH"

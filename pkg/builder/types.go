@@ -67,6 +67,9 @@ type InfrastructureImageStatus struct {
 
 // ImageBuildProgress records active asynchronous build status.
 type ImageBuildProgress struct {
+	// deferred is set when the rest of a startup build waits for idle runners.
+	deferred bool
+
 	BuildID     string   `json:"build_id"`
 	Target      string   `json:"target"` // "all" | "vm" | "container"
 	Arch        string   `json:"arch"`   // "all" | "arm64" | "amd64"

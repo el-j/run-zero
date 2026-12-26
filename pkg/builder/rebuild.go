@@ -19,7 +19,14 @@ var (
 	provisionTimeout = 90 * time.Minute
 	// cleanupTimeout bounds reading the log of a failed build and deleting its VM.
 	cleanupTimeout = 2 * time.Minute
+	// stopGrace is how long a cancelled build may go on to finish a promotion and
+	// to delete its staging VM.
+	stopGrace = 50 * time.Second
 )
+
+// StopTimeout is how long to wait for a cancelled build to end. launchd kills the
+// bridge a little later (ExitTimeOut in scripts/bridge_supervisor.sh).
+const StopTimeout = 55 * time.Second
 
 const (
 	// defaultBuildCPUs and defaultBuildMemory limit a staging VM, so that a build
@@ -90,12 +97,13 @@ func (b *GoldenBuilder) BuildBaseImage(ctx context.Context, arch string) (built 
 // no staging VM is left.
 func (b *GoldenBuilder) buildStaging(ctx context.Context, arch string) (err error) {
 	stagingName := b.StagingImageName(arch)
+	graceCtx, cancelGrace := outliving(ctx, stopGrace)
+	defer cancelGrace()
 	if _, err := b.deleteVMs(ctx, stagingName); err != nil {
 		return err
 	}
 	defer func() {
-		// Also after a cancel, which must not cancel the clean-up.
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+		ctx, cancel := context.WithTimeout(graceCtx, cleanupTimeout)
 		defer cancel()
 		if _, cleanErr := b.deleteVMs(ctx, stagingName); cleanErr != nil && err != nil {
 			err = fmt.Errorf("%w; %w", err, cleanErr)
@@ -116,9 +124,24 @@ func (b *GoldenBuilder) buildStaging(ctx context.Context, arch string) (err erro
 		return err
 	}
 	// The limits are for the build only; clones would inherit them.
-	_, _ = b.exec.Run(ctx, "orbctl", "config", "set", "machine."+stagingName+".cpu", "0")
-	_, _ = b.exec.Run(ctx, "orbctl", "config", "set", "machine."+stagingName+".memory_mib", "0")
-	return b.PromoteStaging(ctx, stagingName, b.BaseImageName(arch))
+	for _, limit := range []string{"cpu", "memory_mib"} {
+		if out, err := b.exec.Run(graceCtx, "orbctl", "config", "set", "machine."+stagingName+"."+limit, "0"); err != nil {
+			msg := fmt.Sprintf("Could not remove the build's %s limit; VMs cloned from %s may inherit it: %v%s", limit, b.BaseImageName(arch), err, execOutputSuffix(out))
+			b.EmitEvent(StatusBuilding, arch, msg)
+			if b.warn != nil {
+				b.warn(msg)
+			}
+		}
+	}
+	// Interrupted between its two renames, it would leave no base image.
+	return b.PromoteStaging(graceCtx, stagingName, b.BaseImageName(arch))
+}
+
+// outliving returns a context that ends grace after ctx.
+func outliving(ctx context.Context, grace time.Duration) (context.Context, context.CancelFunc) {
+	longer, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stop := context.AfterFunc(ctx, func() { time.AfterFunc(grace, cancel) })
+	return longer, func() { stop(); cancel() }
 }
 
 // expired reports whether the deadline of inner passed, and not one of outer.

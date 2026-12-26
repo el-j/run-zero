@@ -56,15 +56,15 @@ func TestStartupBuilds_WaitForRunningJobs(t *testing.T) {
 	inner := m.runItem
 	m.runItem = func(ctx context.Context, it ImageBuildItem) error { busy.Store(true); return inner(ctx, it) }
 	busy.Store(false)
-	if err := <-done; err != nil {
-		t.Fatal(err)
-	}
 	waitFor(t, "the first image", func() bool { return len(built()) == 2 })
 	time.Sleep(20 * time.Millisecond)
 	if len(built()) != 2 {
 		t.Fatal("the second image did not wait for the job that came in")
 	}
 	busy.Store(false)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
 	waitFor(t, "the second image", func() bool { return len(built()) == 3 })
 	<-m.done
 }
@@ -173,6 +173,7 @@ func TestShutdown_WaitsForTheCleanUp(t *testing.T) {
 	b, o := orbRig(t)
 	m := NewBuildManager(b, o, nil, nil)
 	m.Shutdown(bg) // nothing to do
+	m = NewBuildManager(b, o, nil, nil)
 	o.hook = func(ctx context.Context, line string) error {
 		if strings.HasPrefix(line, "orb -m") {
 			<-ctx.Done()
@@ -290,7 +291,8 @@ func TestContainerBuild_WaitsForTheBridge(t *testing.T) {
 	m, _ := newTestManager(t, nil)
 	var logs []string
 	m.logHook = func(l string) { logs = append(logs, l) }
-	if err := m.buildContainerImage(bg, "arm64"); err != nil || polls.Load() != 3 {
+	if err := m.buildContainerImage(bg, "arm64"); err != nil || polls.Load() != 4 { // the last time with the lock taken
+
 		t.Fatal(err, polls.Load())
 	}
 	if n := strings.Count(strings.Join(logs, "\n"), "Waiting for the host bridge"); n != 1 {

@@ -29,6 +29,10 @@ const curlFetch = "curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20"
 // failed apt command. The Dockerfile checks the same ones.
 const requiredPackages = "libicu-dev git jq python3 build-essential"
 
+// nodeCheckSnippet fails the build when the toolchain script, which goes on after
+// a failed nvm, left no Node.js. nvm.sh must not run under this script's errexit.
+const nodeCheckSnippet = `bash -c '[ -s "$HOME/.nvm/nvm.sh" ] || exit 1; . "$HOME/.nvm/nvm.sh"; node --version && npm --version' || { echo "==> Node.js is missing after the toolchain provisioning"; exit 1; }`
+
 // DockerEngineSnippet generates the shell script to install dockerd with cgroupfs driver.
 func DockerEngineSnippet() string {
 	return `sudo install -m 0755 -d /etc/apt/keyrings
@@ -86,6 +90,7 @@ func FullProvisionScript(arch, runnerVersion, customScript string) string {
 		sb.WriteString("RUNZERO_PROVISION_EOF\n")
 		sb.WriteString("bash /tmp/runzero-provision-toolchain.sh \"$ARCH\"\n")
 		sb.WriteString("for p in " + requiredPackages + "; do dpkg -s \"$p\" > /dev/null 2>&1 || { echo \"==> Package $p is missing after the toolchain provisioning\"; exit 1; }; done\n")
+		sb.WriteString(nodeCheckSnippet + "\n")
 	}
 	sb.WriteString(RunnerDownloadSnippet(arch, runnerVersion) + "\n")
 	sb.WriteString("echo \"Base image provisioning complete.\"\n")

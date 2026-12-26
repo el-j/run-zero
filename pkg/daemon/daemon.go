@@ -197,6 +197,11 @@ func (d *Daemon) Stop() error {
 	d.state.AppendLog("[Go Engine] 🛑 Stopping RunZero daemon...")
 	d.state.SetAutoscalerStatus("stopped")
 
+	if d.buildMgr != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), builder.StopTimeout)
+		defer cancel()
+		d.buildMgr.Shutdown(ctx) // or its staging VM would outlive us
+	}
 	if d.cfg.CleanupOnShutdown && d.driver != nil {
 		_ = d.driver.CleanupAll(context.Background())
 	}

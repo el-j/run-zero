@@ -19,7 +19,11 @@ type GoldenBuilder struct {
 	cfg    Config
 	exec   driver.CmdExecutor
 	events chan ImageEvent
+	warn   func(msg string)
 }
+
+// SetWarn passes on problems that do not fail a build; nil drops them.
+func (b *GoldenBuilder) SetWarn(warn func(msg string)) { b.warn = warn }
 
 // NewGoldenBuilder creates an initialized builder instance.
 func NewGoldenBuilder(cfg Config, exec driver.CmdExecutor) *GoldenBuilder {

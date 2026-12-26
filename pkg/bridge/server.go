@@ -9,15 +9,10 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/el-j/run-zero/pkg/builder"
 	"github.com/el-j/run-zero/pkg/driver"
 )
-
-// buildStopTimeout bounds waiting for a cancelled image build to clean up; launchd
-// kills the bridge 20 s after asking it to stop.
-const buildStopTimeout = 15 * time.Second
 
 // Server coordinates HTTP API routing for the Host VM Bridge.
 type Server struct {
@@ -236,7 +231,7 @@ func (s *Server) Run(ctx context.Context) error {
 	select {
 	case <-ctx.Done():
 		// A build must not leave its staging VM behind.
-		stopCtx, cancel := context.WithTimeout(context.Background(), buildStopTimeout)
+		stopCtx, cancel := context.WithTimeout(context.Background(), builder.StopTimeout)
 		defer cancel()
 		s.buildMgr.Shutdown(stopCtx)
 		return s.httpSrv.Shutdown(context.Background())

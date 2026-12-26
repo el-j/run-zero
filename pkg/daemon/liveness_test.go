@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/el-j/run-zero/pkg/builder"
 	"github.com/el-j/run-zero/pkg/driver"
 	"github.com/el-j/run-zero/pkg/reaper"
 	"github.com/el-j/run-zero/pkg/state"
@@ -315,5 +316,45 @@ func TestChaos_OnlyRunsOfOurOwnRunnersAreCancelled(t *testing.T) {
 		if got := r.gh.hit(cancelPath) == 1; got != ours {
 			t.Errorf("ours %v: cancelled %v", ours, got)
 		}
+	}
+}
+
+// A daemon that runs natively builds golden VMs itself.
+func TestDaemon_StopLeavesNoStagingVM(t *testing.T) {
+	dir := t.TempDir()
+	vm := filepath.Join(dir, "vm")
+	for name, script := range map[string]string{
+		"orbctl": `case "$1" in
+create) touch ` + vm + ` ;;
+delete) rm ` + vm + ` ;;
+list) if [ -e ` + vm + ` ]; then echo '[{"id":"1","name":"runzero-vm-base-arm64-building","state":"running"}]'; else echo '[]'; fi ;;
+esac`,
+		"orb": "exec sleep 60",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	d := NewDaemon(baseCfg("o/r"), "test", "", "")
+	if _, err := d.buildMgr.TriggerBuild(context.Background(), builder.ImageBuildRequest{Target: "vm", Arch: "arm64"}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		if _, err := os.Stat(vm); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no build")
+		}
+	}
+	if err := d.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(vm); err == nil {
+		t.Error("the staging VM outlives the daemon")
+	}
+	if _, err := d.buildMgr.TriggerBuild(context.Background(), builder.ImageBuildRequest{Target: "vm", Arch: "arm64"}); !errors.Is(err, builder.ErrShuttingDown) {
+		t.Errorf("started another one: %v", err)
 	}
 }

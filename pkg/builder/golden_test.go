@@ -360,6 +360,14 @@ func TestFailures_BackOffPerContent(t *testing.T) {
 	}
 }
 
+func runBash(t *testing.T, home, script string) (string, error) {
+	t.Helper()
+	cmd := exec.Command("bash", "-c", script)
+	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
 // The retry helper and the error trap are what turn "exit status 1" into a cause.
 func TestProvisionScript_RetriesAndNamesTheFailingCommand(t *testing.T) {
 	dir := t.TempDir()

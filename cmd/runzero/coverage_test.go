@@ -137,13 +137,16 @@ func TestRunBuildVMBase_Paths(t *testing.T) {
 			return []byte(`[]`), nil
 		}
 		built = true
+		if len(args) > 1 && args[1] == "set" {
+			return nil, errors.New("unknown key")
+		}
 		return []byte("ok"), nil
 	}}
 	o.Reset()
 	if code := runBuildVMBase([]string{"-arch", "aarch64"}, &o, &e); code != 0 {
 		t.Fatalf("build: %d %s", code, e.String())
 	}
-	if !strings.Contains(o.String(), "Successfully built") {
+	if !strings.Contains(o.String(), "Successfully built") || !strings.Contains(e.String(), "Warning: Could not remove the build's cpu limit") {
 		t.Fatal(o.String())
 	}
 
