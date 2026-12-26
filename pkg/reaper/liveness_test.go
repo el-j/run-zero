@@ -23,6 +23,7 @@ type liveDriver struct {
 	active, known bool
 	hang          bool
 	probes        int
+	onProbe       func(n int)
 	listed        []state.RunnerInfo
 	listErr       error
 }
@@ -31,6 +32,9 @@ func (d *liveDriver) WorkerActive(ctx context.Context, _ state.RunnerInfo) (acti
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.probes++
+	if d.onProbe != nil {
+		d.onProbe(d.probes)
+	}
 	if d.hang {
 		<-ctx.Done()
 	}
@@ -558,5 +562,78 @@ func TestReconcile_NoEvidenceHorizonIsFixed(t *testing.T) {
 	}
 	if !l.after(time.Second) {
 		t.Error("never stopped")
+	}
+}
+
+// Several runners are looked into and stopped one after the other: the look that
+// justifies a stop must be the last thing before it.
+func TestReconcile_LooksAgainRightBeforeEveryStop(t *testing.T) {
+	for name, reg := range map[string]*Registration{
+		"missing": nil, "offline": {Status: "offline"}, "zombie": {Status: "offline", Busy: true}, "idle": {Status: "online"}, "busy": {Status: "online", Busy: true},
+	} {
+		for _, picksUp := range []bool{false, true} {
+			l := newLiveRig()
+			l.reg, l.d.known = reg, true
+			l.after(0)
+			l.after(7201 * time.Second)
+			if len(l.d.stopped) != 0 {
+				l = newLiveRig()
+				l.reg, l.d.known = reg, true
+				l.after(0)
+			}
+			first := l.d.probes + 1
+			l.d.onProbe = func(n int) { l.d.active = picksUp && n > first }
+			if got := l.after(7201 * time.Second); got == picksUp {
+				t.Errorf("%s, job picked up in between %v: stopped %v", name, picksUp, got)
+			}
+		}
+	}
+	l := newLiveRig()
+	l.reg, l.d.known = &Registration{Status: "online"}, true
+	l.after(0)
+	_ = l.Working(context.Background(), l.runner)
+	l.d.active = true
+	if l.EvictIdle(context.Background(), l.runner) {
+		t.Error("evicted on an old look")
+	}
+}
+
+// GitHub refuses to deregister a runner that executes a job.
+func TestReconcile_OfflineRunnerIsDeregisteredBeforeItIsStopped(t *testing.T) {
+	for name, c := range map[string]struct {
+		known   bool
+		code    int
+		after   time.Duration
+		stopped bool
+	}{
+		"accepted":                      {true, 204, 181 * time.Second, true},
+		"refused":                       {true, 422, 181 * time.Second, false},
+		"refused, long without worker":  {true, 422, 181*time.Second + staleAfter, true},
+		"no probe, refused":             {false, 422, 5 * time.Hour, false},
+		"no probe, accepted eventually": {false, 204, 5 * time.Hour, true},
+	} {
+		l := newLiveRig()
+		deletes, stoppedAtDelete := 0, 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if deletes == 0 {
+				stoppedAtDelete = len(l.d.stopped)
+			}
+			deletes++
+			w.WriteHeader(c.code)
+		}))
+		l.ghClient = github.NewClient("t", srv.URL, srv.Client())
+		l.reg, l.d.known = &Registration{ID: 9, Status: "offline"}, c.known
+		l.after(0)
+		stopped := false
+		for d := time.Duration(0); d < c.after && !stopped; d += time.Second {
+			stopped = l.after(time.Second)
+		}
+		if stopped != c.stopped || stoppedAtDelete != 0 || deletes == 0 {
+			t.Errorf("%s: stopped %v, %d deletes, %d stopped before; %v", name, stopped, deletes, stoppedAtDelete, l.logs)
+		}
+		if limit := int(c.after/staleAfter) + 1; deletes > limit {
+			t.Errorf("%s: asked GitHub %d times, want at most %d", name, deletes, limit)
+		}
+		srv.Close()
 	}
 }

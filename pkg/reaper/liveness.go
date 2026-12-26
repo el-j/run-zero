@@ -146,9 +146,9 @@ func (r *Reaper) examine(runner state.RunnerInfo, reg *Registration, conclusive 
 	return f
 }
 
-// probe looks into runners for a job being executed. What takes too long is
-// left unknown.
-func (r *Reaper) probe(ctx context.Context, runners []state.RunnerInfo) {
+// probe looks into runners for a job being executed, unless it did less than
+// maxAge ago. What takes too long is left unknown.
+func (r *Reaper) probe(ctx context.Context, runners []state.RunnerInfo, maxAge time.Duration) {
 	prober, ok := r.driver.(driver.WorkerProber)
 	if !ok {
 		return
@@ -164,7 +164,7 @@ func (r *Reaper) probe(ctx context.Context, runners []state.RunnerInfo) {
 	pending := 0
 	for _, runner := range runners {
 		last := r.workers[runner.Name]
-		if r.now().Sub(last.at) < probeTTL {
+		if r.now().Sub(last.at) < maxAge {
 			continue
 		}
 		r.workers[runner.Name] = workerReading{at: r.now()}
@@ -194,10 +194,14 @@ func (r *Reaper) probe(ctx context.Context, runners []state.RunnerInfo) {
 
 // Working says what shows that a runner is executing a job right now, or "".
 func (r *Reaper) Working(ctx context.Context, runner state.RunnerInfo) string {
+	return r.working(ctx, runner, probeTTL)
+}
+
+func (r *Reaper) working(ctx context.Context, runner state.RunnerInfo, maxAge time.Duration) string {
 	if r.holdsJob(runner.Name, 0) {
 		return fmt.Sprintf("GitHub says it is executing job #%d", r.held[runner.Name].id)
 	}
-	r.probe(ctx, []state.RunnerInfo{runner})
+	r.probe(ctx, []state.RunnerInfo{runner}, maxAge)
 	if r.workers[runner.Name].active {
 		return "its worker process is running"
 	}

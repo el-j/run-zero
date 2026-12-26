@@ -67,7 +67,7 @@ func (r *Reaper) EvictIdle(ctx context.Context, runner state.RunnerInfo) bool {
 	if !ok || o.Busy || o.Status == "offline" {
 		return false
 	}
-	if why := r.Working(ctx, runner); why != "" {
+	if why := r.working(ctx, runner, 0); why != "" {
 		r.vetoed("evict/"+runner.Name, "[Reaper] 🛡️ Keeping runner "+runner.Name+", which GitHub calls idle: "+why)
 		return false
 	}
@@ -89,6 +89,16 @@ func (r *Reaper) stopIdle(ctx context.Context, runner state.RunnerInfo, registra
 	}
 	r.stop(ctx, runner)
 	return true
+}
+
+// deregister deletes the registration of an offline runner, at most every
+// staleAfter, and reports whether it is gone. GitHub refuses that for a runner
+// executing a job.
+func (r *Reaper) deregister(ctx context.Context, runner state.RunnerInfo, registrationID int64) bool {
+	if r.ghClient == nil {
+		return true
+	}
+	return r.deleteDue(runner.Name) && r.ghClient.DeleteRunner(ctx, runner.TargetRepo, "", registrationID) == nil
 }
 
 // stop tears a runner down by ID, falling back to its name.

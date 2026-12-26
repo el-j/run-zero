@@ -255,10 +255,20 @@ func (r *Reaper) ReconcileLocalRunners(
 		}
 		findings[i] = f
 	}
-	r.probe(ctx, suspects)
+	r.probe(ctx, suspects, probeTTL)
 
 	for _, f := range findings {
-		switch r.verdict(f) {
+		action := r.verdict(f)
+		if action == ActionKeep {
+			continue
+		}
+		// Stopping the runners before this one took time, and so may have finding
+		// out about it: it may have picked up a job since.
+		r.probe(ctx, []state.RunnerInfo{f.runner}, 0)
+		if r.verdict(f) != action {
+			continue
+		}
+		switch action {
 		case ActionReapIdle:
 			// Only standby runners are exempt: one spawned for a job that went
 			// elsewhere, or started by hand, is not kept warm.
@@ -270,10 +280,16 @@ func (r *Reaper) ReconcileLocalRunners(
 				continue
 			}
 			delete(registrations, f.runner.Name) // already deregistered
-		case ActionReapUnregistered, ActionCheckStaleBusy:
+		case ActionReapUnregistered:
+			if f.reg != nil && r.deregister(ctx, f.runner, f.reg.ID) {
+				delete(registrations, f.runner.Name)
+			} else if f.reg != nil && !r.workerless(f.runner.Name) {
+				r.vetoed("reap/"+f.runner.Name, "[Reaper] 🛡️ Keeping runner "+f.runner.Name+", which GitHub did not let go: "+r.evidence(f))
+				continue
+			}
 			r.stop(ctx, f.runner)
-		default:
-			continue
+		case ActionCheckStaleBusy:
+			r.stop(ctx, f.runner)
 		}
 		r.logf("[Reaper] 🧹 Stopping runner %s (%s): %s", f.runner.Name, f.runner.TargetRepo, r.evidence(f))
 		reapedIDs = append(reapedIDs, f.runner.ID)
