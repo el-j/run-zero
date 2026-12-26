@@ -76,34 +76,10 @@ func (m *BuildManager) ReconcileOnStartup(ctx context.Context, ins *ImageInspect
 	var last *ImageBuildProgress
 	var tried []ImageBuildItem // not again, even if they still look stale
 	for {
-		// A build may already be running (the scaler rebuilding a missing image,
-		// or the operator). Wait for it instead of dropping the rest of the plan;
-		// if the operator cancelled it, leave the remaining builds to them.
-		if active := m.GetActiveBuild(); active != nil && active.Status == string(StatusBuilding) {
-			finished, err := m.waitForBuild(ctx, active.BuildID)
-			if err != nil {
-				return last, err
-			}
-			if finished != nil && finished.Error == errCancelledByOperator {
-				return last, nil
-			}
-		}
-
-		items, err := m.planStartup(ctx, ins, runnerArch, tried)
+		items, err := m.nextStartupItems(ctx, ins, runnerArch, tried)
 		if err != nil || len(items) == 0 {
 			return last, err
 		}
-		waited := m.waitUntilIdle(ctx)
-		if ctx.Err() != nil {
-			return last, ctx.Err()
-		}
-		if waited { // for long, maybe: others may have built something
-			items, err = m.planStartup(ctx, ins, runnerArch, tried)
-			if err != nil || len(items) == 0 {
-				return last, err
-			}
-		}
-
 		p, err := m.TriggerBuild(ctx, ImageBuildRequest{Items: items, Trigger: "startup"})
 		if errors.Is(err, ErrBuildInProgress) {
 			continue // another build started meanwhile: wait for it, then re-plan
@@ -121,6 +97,32 @@ func (m *BuildManager) ReconcileOnStartup(ctx context.Context, ins *ImageInspect
 		}
 		tried = append(tried, finished.Items...)
 	}
+}
+
+// nextStartupItems waits for a build in progress and for idle runners, then
+// returns what still needs building, except tried.
+func (m *BuildManager) nextStartupItems(ctx context.Context, ins *ImageInspector, runnerArch string, tried []ImageBuildItem) ([]ImageBuildItem, error) {
+	// A build may already be running (the scaler rebuilding a missing image, or
+	// the operator). Wait for it instead of dropping the rest of the plan; if the
+	// operator cancelled it, leave the remaining builds to them.
+	if active := m.GetActiveBuild(); active != nil && active.Status == string(StatusBuilding) {
+		finished, err := m.waitForBuild(ctx, active.BuildID)
+		if err != nil || (finished != nil && finished.Error == errCancelledByOperator) {
+			return nil, err
+		}
+	}
+	items, err := m.planStartup(ctx, ins, runnerArch, tried)
+	if err != nil || len(items) == 0 {
+		return nil, err
+	}
+	waited := m.waitUntilIdle(ctx)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if waited { // for long, maybe: others may have built something
+		return m.planStartup(ctx, ins, runnerArch, tried)
+	}
+	return items, nil
 }
 
 // planStartup inspects the images (re-trying VM status while a configured
