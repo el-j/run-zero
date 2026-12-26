@@ -613,6 +613,8 @@ func TestReapOrphanedEmulators_NeedsProofThatNoJobRuns(t *testing.T) {
 		"all idle":         {func(*liveRig) {}, true},
 		"busy":             {func(l *liveRig) { l.reg = &Registration{Status: "online", Busy: true} }, false},
 		"job":              {func(l *liveRig) { l.onJob(1) }, false},
+		"another's job":    {func(l *liveRig) { l.onJob(1); l.runner.Name = "runzero-y" }, false},
+		"job, none local":  {func(l *liveRig) { l.onJob(1); l.runner.Name = "" }, false},
 		"worker":           {func(l *liveRig) { l.d.active = true }, false},
 		"no probe":         {func(l *liveRig) { l.d.known = false }, false},
 		"jobs unlisted":    {func(l *liveRig) { l.jobs = nil }, false},

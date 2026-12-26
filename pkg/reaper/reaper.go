@@ -362,12 +362,11 @@ func runnerKey(runner state.RunnerInfo) string {
 // when no runner is executing a job. On Linux those of containers are host
 // processes too, so none are touched unless that is certain.
 func (r *Reaper) ReapOrphanedEmulators(ctx context.Context, localRunners []state.RunnerInfo) error {
-	if r.exec == nil {
+	if r.exec == nil || len(r.held) > 0 {
 		return nil
 	}
 	for _, runner := range localRunners {
-		_, holdsJob := r.held[runner.Name]
-		if holdsJob || !r.jobRepos[runner.TargetRepo] || r.observed[runner.Name].Busy || strings.Contains(strings.ToLower(runner.Name), "android") {
+		if !r.jobRepos[runner.TargetRepo] || r.observed[runner.Name].Busy || strings.Contains(strings.ToLower(runner.Name), "android") {
 			return nil
 		}
 	}
