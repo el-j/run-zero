@@ -2,6 +2,8 @@ package builder
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"syscall"
@@ -10,6 +12,9 @@ import (
 
 // lockPollInterval is how often a build waiting for another one looks again.
 var lockPollInterval = time.Second
+
+// flock is syscall.Flock, replaced in tests.
+var flock = syscall.Flock
 
 // lockDir is the directory of the host-wide build lock. The bridge, the daemon
 // and `runzero build-vm-base` have different state directories but build the same
@@ -37,9 +42,12 @@ func (b *GoldenBuilder) tryLockBuilds() (unlock func(), ok bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+	if err := flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
-		return nil, false, nil
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("cannot lock %s (set RUNZERO_LOCK_DIR to a directory on a local disk): %w", f.Name(), err)
 	}
 	return func() { _ = f.Close() }, true, nil
 }

@@ -44,6 +44,9 @@ func (b *GoldenBuilder) failures() map[string]buildFailure {
 	if data, err := os.ReadFile(b.failuresPath()); err == nil {
 		_ = json.Unmarshal(data, &all) // an unreadable file only costs the back-off
 	}
+	if all == nil { // the file says null
+		all = make(map[string]buildFailure)
+	}
 	return all
 }
 

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -295,6 +296,21 @@ func TestBuildLock_WaitsAndFails(t *testing.T) {
 	}
 }
 
+// Some file systems cannot lock at all. Waiting for that to change never ends.
+func TestBuildLock_OnlyWaitsForAnotherHolder(t *testing.T) {
+	setVar(t, &lockPollInterval, time.Millisecond)
+	b, _ := orbRig(t)
+	for err, waits := range map[error]bool{syscall.EWOULDBLOCK: true, syscall.ENOTSUP: false, syscall.ENOLCK: false} {
+		setVar(t, &flock, func(int, int) error { return err })
+		ctx, cancel := context.WithTimeout(bg, 200*time.Millisecond)
+		_, got := b.lockBuilds(ctx, nil)
+		cancel()
+		if errors.Is(got, context.DeadlineExceeded) != waits || (!waits && (!errors.Is(got, err) || !strings.Contains(got.Error(), "RUNZERO_LOCK_DIR"))) {
+			t.Errorf("%v: %v", err, got)
+		}
+	}
+}
+
 func TestLockDir(t *testing.T) {
 	t.Setenv("RUNZERO_LOCK_DIR", "")
 	home := t.TempDir()
@@ -345,6 +361,11 @@ func TestFailures_BackOffPerContent(t *testing.T) {
 	_ = b.noteOutcome(it, "v2", nil)
 	if len(b.failures()) != 0 {
 		t.Error("a success clears the failure")
+	}
+
+	_ = os.WriteFile(b.failuresPath(), []byte("null"), 0o600)
+	if err := b.noteOutcome(it, "v1", boom); err != nil || len(b.failures()) != 1 {
+		t.Errorf("an empty record is one without failures: %v", err)
 	}
 
 	file := filepath.Join(t.TempDir(), "file")
