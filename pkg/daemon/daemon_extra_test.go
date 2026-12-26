@@ -6,12 +6,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/el-j/run-zero/pkg/config"
 	"github.com/el-j/run-zero/pkg/driver"
+	"github.com/el-j/run-zero/pkg/state"
 )
 
 func TestNewDaemon_RegistersProvidersFromTokens(t *testing.T) {
@@ -244,5 +246,28 @@ func TestInitDriver_TartThroughTheBridge(t *testing.T) {
 		if ok != want || (ok && b.Backend() != driver.KindTart) {
 			t.Errorf("%s: bridged=%v", url, ok)
 		}
+	}
+}
+
+func TestRunnerSpec_MacOSRunnerDoesNotMatchLinuxJobs(t *testing.T) {
+	s := &Scaler{cfg: &config.Config{}}
+	labels := func(l ...string) []string {
+		return s.runnerSpec("o/r", "arm64", "auto", &state.QueuedJob{Labels: l}).Labels
+	}
+	if got := labels("self-hosted", "local", "macos"); slices.Contains(got, "arm64") {
+		t.Errorf("arm64 was not asked for: %v", got)
+	}
+	if got := labels("self-hosted", "local", "macos", "arm64"); !slices.Contains(got, "arm64") {
+		t.Errorf("arm64 was asked for: %v", got)
+	}
+	if got := labels("self-hosted", "local", "windows"); !slices.Contains(got, "arm64") {
+		t.Errorf("Windows runners keep the arch label: %v", got)
+	}
+}
+
+func TestRunnerLabels_MacOSRunnerHasNoArchLabel(t *testing.T) {
+	s := &Scaler{spawnLabels: map[string][]string{"m": {"self-hosted", "local", "macos"}}}
+	if got := s.runnerLabels(&state.RunnerInfo{Name: "m", Platform: "macos", TargetArch: "arm64"}); slices.Contains(got, "arm64") {
+		t.Errorf("must not cover Linux jobs: %v", got)
 	}
 }

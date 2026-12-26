@@ -164,6 +164,10 @@ func (s *Scaler) runnerLabels(r *state.RunnerInfo) []string {
 	if platform == "" {
 		platform = scheduling.PlatformLinux
 	}
+	if platform == scheduling.PlatformMacOS {
+		// Registered without GitHub's default labels.
+		return append(slices.Clone(labels), platform)
+	}
 	arch := r.TargetArch
 	if arch == "amd64" {
 		arch = "x64"

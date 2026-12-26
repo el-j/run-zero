@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -174,7 +175,7 @@ func (t *TartDriver) SpawnRunner(ctx context.Context, spec RunnerSpec) (*state.R
 		Name:   name,
 		Home:   "/Users/admin",
 		Spec:   spec,
-		Finish: "sudo shutdown -h now || true",
+		Finish: "sudo /sbin/shutdown -h now || true",
 	}
 	if out, err := t.executor.Run(ctx, "tart", "exec", name, "bash", "-c", g.detached()); err != nil {
 		t.discard(ctx, name)
@@ -217,7 +218,8 @@ func (t *TartDriver) ListRunners(ctx context.Context) ([]state.RunnerInfo, error
 	known := storeByName(t.store)
 	var runners []state.RunnerInfo
 	for _, vm := range listing {
-		if !strings.HasPrefix(vm.Name, "runzero-") {
+		// The base image has the prefix too; listed as a stopped runner it would be pruned.
+		if !strings.HasPrefix(vm.Name, "runzero-") || vm.Name == t.baseImage {
 			continue
 		}
 		status := "stopped"
@@ -267,6 +269,23 @@ func (t *TartDriver) CleanupAll(ctx context.Context) error {
 	return cleanupAll(ctx, t)
 }
 
+// macGuestPath is a login shell's PATH; `tart exec` starts with a shorter one.
+const macGuestPath = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+// macRunnerLabels returns every label a macOS runner registers: the job's own ones plus
+// "self-hosted", "local" and "macos". GitHub's default labels are off, because its "ARM64"
+// with "local" would hand Linux jobs (runs-on: [self-hosted, local, arm64]) to the VM.
+func macRunnerLabels(spec RunnerSpec) string {
+	var out []string
+	for _, l := range append([]string{"self-hosted", "local", scheduling.PlatformMacOS}, spec.RegistrationLabels()...) {
+		l = strings.TrimSpace(l)
+		if l != "" && !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, l) }) {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, ",")
+}
+
 // macGuestScript formats the runner bootstrap commands for a macOS guest.
 type macGuestScript struct {
 	Name   string
@@ -278,7 +297,7 @@ type macGuestScript struct {
 func (g macGuestScript) script() string {
 	tarball := fmt.Sprintf("actions-runner-osx-arm64-%s.tar.gz", RunnerVersion)
 	var b strings.Builder
-	fmt.Fprintf(&b, "set -e\nexport HOME=%s\n", shellQuote(g.Home))
+	fmt.Fprintf(&b, "set -e\nexport HOME=%s PATH=%s\n", shellQuote(g.Home), macGuestPath)
 	keys := make([]string, 0, len(g.Spec.Env))
 	for k := range g.Spec.Env {
 		if envName.MatchString(k) {
@@ -294,7 +313,7 @@ if [ ! -f ./config.sh ]; then
   curl -fsSL -O %[2]s
   tar xzf %[3]s && rm %[3]s
 fi
-%[9]s./config.sh --unattended --ephemeral --replace --url %[4]s --token %[5]s --name %[6]s --labels %[7]s --work _work
+%[9]s./config.sh --unattended --ephemeral --replace --no-default-labels --url %[4]s --token %[5]s --name %[6]s --labels %[7]s --work _work
 # macOS has no timeout(1); the alarm outlives the exec.
 perl -e 'alarm shift; exec @ARGV' 21600 ./run.sh || true
 %[8]s
@@ -305,14 +324,16 @@ perl -e 'alarm shift; exec @ARGV' 21600 ./run.sh || true
 		shellQuote("https://github.com/"+g.Spec.Repo),
 		shellQuote(g.Spec.Token),
 		shellQuote(g.Name),
-		shellQuote(runnerLabels(g.Spec)),
+		shellQuote(macRunnerLabels(g.Spec)),
 		g.Finish,
 		actionsCacheSetup(g.Spec))
 	return b.String()
 }
 
-// detached starts the bootstrap in the background (macOS has no setsid).
+// detached starts the bootstrap in the background (macOS has no setsid). With `&&` instead of
+// `;` the shell would background both commands in a subshell that keeps the output of
+// `tart exec` open, which then returns only after the job.
 func (g macGuestScript) detached() string {
-	return fmt.Sprintf("mkdir -p %[1]s && nohup bash -c %[2]s > %[1]s/runzero-setup.log 2>&1 < /dev/null &",
+	return fmt.Sprintf("mkdir -p %[1]s; nohup bash -c %[2]s > %[1]s/runzero-setup.log 2>&1 < /dev/null &",
 		shellQuote(g.Home), shellQuote(g.script()))
 }

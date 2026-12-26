@@ -425,7 +425,11 @@ func (s *Scaler) runnerSpec(repo, targetArch, backend string, job *state.QueuedJ
 		spec.RunID = &job.RunID
 		spec.WorkflowName = job.WorkflowName
 		if spec.Platform != scheduling.PlatformLinux {
-			spec.Labels = []string{"self-hosted", "local", spec.Platform, targetArch}
+			spec.Labels = []string{"self-hosted", "local", spec.Platform}
+			// With the arch label unasked, a macOS runner would also match Linux jobs.
+			if spec.Platform != scheduling.PlatformMacOS {
+				spec.Labels = append(spec.Labels, targetArch)
+			}
 		}
 		for _, l := range job.Labels {
 			if p := scheduling.PlatformForLabel(l); p != "" && p != spec.Platform {
