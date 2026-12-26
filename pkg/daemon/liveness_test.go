@@ -291,3 +291,26 @@ func TestDaemon_StartupBuildsWaitForTheFleet(t *testing.T) {
 		t.Fatalf("built anyway: %v", err)
 	}
 }
+
+// Only runners of this host are missed when they are not here, also when they
+// died before a cycle ever listed them.
+func TestChaos_OnlyRunsOfOurOwnRunnersAreCancelled(t *testing.T) {
+	for _, ours := range []bool{true, false} {
+		r := newReaperRig(t, routingCfg("zero"), hostedJob, 500)
+		r.gh.routes[runnersPath] = `{"runners":[]}`
+		name := "runzero-of-another-host"
+		if ours {
+			r.cycle()
+			name = r.drv.spawned[0].Name
+			r.drv.runners = nil
+		}
+		r.setJobs(`[{"id":1,"run_id":101,"name":"build","status":"in_progress","labels":["ubuntu-latest"],"runner_name":"` + name + `"}]`)
+		for range 90 { // 15 minutes
+			r.cycle()
+			r.later(cycleEvery)
+		}
+		if got := r.gh.hit(cancelPath) == 1; got != ours {
+			t.Errorf("ours %v: cancelled %v", ours, got)
+		}
+	}
+}

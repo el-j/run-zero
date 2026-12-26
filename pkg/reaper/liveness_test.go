@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -388,12 +390,12 @@ func TestObserveJobs_ForgetsOldJobsAndVetoes(t *testing.T) {
 	}
 	l.clock = l.clock.Add(recoveryWindow)
 	l.ObserveJobs(nil, nil)
-	if len(l.held) != 1 || len(l.vetoes) != 1 || len(l.hosted) != 1 {
+	if len(l.held) != 1 || len(l.vetoes) != 1 {
 		t.Error("forgotten too early")
 	}
 	l.clock = l.clock.Add(1)
 	l.ObserveJobs(nil, nil)
-	if len(l.held) != 0 || len(l.vetoes) != 0 || len(l.hosted) != 0 {
+	if len(l.held) != 0 || len(l.vetoes) != 0 {
 		t.Error("never forgotten")
 	}
 }
@@ -460,51 +462,113 @@ func TestRecoverStaleJobs_AMovingJobIsAlive(t *testing.T) {
 	}
 }
 
-// Another run-zero host's runner cannot be looked at from here: its own host
-// recovers its jobs.
-func TestRecoverStaleJobs_LeavesOtherHostsRunnersToThem(t *testing.T) {
-	const online, offline = `[{"id":3,"name":"runzero-dead","status":"online"}]`, `[{"id":3,"name":"runzero-dead","status":"offline"}]`
-	for _, c := range []struct {
-		onlineFor time.Duration
-		local     bool
-		recovered bool
-	}{{foreignAfter, false, false}, {foreignAfter - 1, false, true}, {foreignAfter, true, true}} {
+// Another run-zero host's runner is absent here by nature, which says nothing
+// about it: its own host recovers its jobs.
+func TestRecoverStaleJobs_LeavesRunnersItNeverHostedAlone(t *testing.T) {
+	for name, c := range map[string]struct {
+		host   func(*staleRig)
+		cancel bool
+	}{
+		"never here": {func(*staleRig) {}, false},
+		"spawned":    {func(s *staleRig) { s.NoteHosted(state.RunnerInfo{Name: "runzero-other"}) }, true},
+		"listed": {func(s *staleRig) {
+			s.RecoverStaleJobs(context.Background(), []state.RunnerInfo{{Name: "runzero-other"}}, nil)
+		}, true},
+		"reconciled": {func(s *staleRig) {
+			s.Reconcile(context.Background(), []state.RunnerInfo{{Name: "runzero-other", TargetRepo: "o/r"}}, 0)
+		}, true},
+	} {
 		s := newStaleRig(t)
-		s.runners = online
-		if c.local { // it once ran here
-			s.Reconcile(context.Background(), []state.RunnerInfo{{Name: "runzero-dead", TargetRepo: "o/r"}}, 0)
+		s.runnerRef = "runzero-other"
+		c.host(s)
+		for range 30 { // an hour
+			s.pass(staleAfter, true)
 		}
-		s.pass(0, true)
-		s.pass(c.onlineFor, true)
-		s.pass(staleAfter, true)
-		s.runners = offline
-		s.pass(staleAfter, true)
-		s.pass(staleAfter, true)
-		if got := s.cancels() == 1; got != c.recovered && c.onlineFor == foreignAfter {
-			t.Errorf("%+v: cancelled=%v", c, got)
+		if got := s.cancels() == 1; got != c.cancel {
+			t.Errorf("%s: cancelled=%v; %v", name, got, s.logs)
 		}
 	}
+}
+
+// A runner that dies while the daemon is down is still known to be ours.
+func TestHostedRunnersSurviveARestart(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "state", "hosted.json")
 	s := newStaleRig(t)
-	s.runners = online
+	if err := s.LoadHosted(file); err != nil {
+		t.Fatal(err)
+	}
+	s.runnerRef = "runzero-other"
+	s.NoteHosted(state.RunnerInfo{Name: "runzero-other", Backend: "orbstack"})
+	restart := func() {
+		old := s.Reaper
+		s.Reaper = NewReaper(old.driver, old.ghClient, Timeouts{})
+		s.Now, s.Logf = old.Now, old.Logf
+		if err := s.LoadHosted(file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	restart()
+	if s.hosted["runzero-other"].Backend != "orbstack" {
+		t.Fatalf("%+v", s.hosted)
+	}
 	s.pass(0, true)
-	s.pass(foreignAfter-1, true)
-	s.runners = offline
-	s.pass(staleAfter, true)
-	if s.pass(staleAfter, true) == "" {
-		t.Error("seen online only briefly, it may have been ours")
+	if s.pass(staleAfter, true) == "" || s.cancels() != 1 {
+		t.Fatalf("not recovered: %v", s.logs)
+	}
+	// It is remembered while GitHub lists a job on it, and for hostedFor after.
+	s.pass(hostedFor, true)
+	s.pass(hostedFor, false)
+	s.ObserveJobs(nil, nil)
+	restart()
+	if len(s.hosted) != 1 {
+		t.Fatal("forgotten too early")
+	}
+	s.pass(hostedFor+1, false)
+	s.ObserveJobs(nil, nil)
+	restart()
+	if len(s.hosted) != 0 {
+		t.Fatal("never forgotten")
+	}
+	for content, wantErr := range map[string]bool{"{": true, "null": false, `{"runzero-a":{"backend":"docker"}}`: false} {
+		_ = os.WriteFile(file, []byte(content), 0o600)
+		if err := s.LoadHosted(file); (err != nil) != wantErr {
+			t.Errorf("%s: %v", content, err)
+		}
+		s.NoteHosted(state.RunnerInfo{Name: "runzero-b"}) // must not panic
+	}
+	if s.LoadHosted(dir) == nil {
+		t.Error("a directory is not a state file")
+	}
+	_ = os.WriteFile(filepath.Join(dir, "f"), nil, 0o600)
+	s = newStaleRig(t)
+	s.hostedFile = filepath.Join(dir, "f", "hosted.json")
+	s.NoteHosted(state.RunnerInfo{Name: "runzero-c"})
+	s.NoteHosted(state.RunnerInfo{Name: "runzero-d"})
+	if len(s.logs) != 1 || !strings.Contains(s.logs[0], "Could not save") {
+		t.Errorf("must be logged once: %v", s.logs)
+	}
+	now := time.Now()
+	s = newStaleRig(t)
+	s.hostedFile = file
+	s.NoteHosted(state.RunnerInfo{Name: "runzero-e"})
+	_ = os.Chtimes(file, now.Add(-time.Hour), now.Add(-time.Hour))
+	s.NoteHosted(state.RunnerInfo{Name: "runzero-e"})
+	if info, err := os.Stat(file); err != nil || now.Sub(info.ModTime()) < time.Minute {
+		t.Error("written without a change")
 	}
 }
 
 func TestCleanOfflineRunners_KeepsRegistrationsOfRunnersThatMayLive(t *testing.T) {
 	for name, c := range map[string]struct {
 		d       *liveDriver
-		foreign bool
+		hosted  bool
 		deletes int
 	}{
-		"gone":        {&liveDriver{}, false, 1},
-		"still there": {&liveDriver{listed: []state.RunnerInfo{{Name: "runzero-z", State: "running"}}}, false, 0},
-		"cannot tell": {&liveDriver{listErr: errors.New("hangs")}, false, 0},
-		"other host":  {&liveDriver{}, true, 0},
+		"gone":        {&liveDriver{}, true, 1},
+		"still there": {&liveDriver{listed: []state.RunnerInfo{{Name: "runzero-z", State: "running"}}}, true, 0},
+		"cannot tell": {&liveDriver{listErr: errors.New("hangs")}, true, 0},
+		"other host":  {&liveDriver{}, false, 0},
 	} {
 		deletes, status := 0, "online"
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -518,10 +582,8 @@ func TestCleanOfflineRunners_KeepsRegistrationsOfRunnersThatMayLive(t *testing.T
 		now := time.Unix(1e9, 0)
 		r.Now = func() time.Time { return now }
 		local := []state.RunnerInfo{{Name: "runzero-other", TargetRepo: "o/r"}}
-		if c.foreign {
-			r.Reconcile(context.Background(), local, 0)
-			now = now.Add(foreignAfter)
-			r.Reconcile(context.Background(), local, 0)
+		if c.hosted {
+			r.NoteHosted(state.RunnerInfo{Name: "runzero-z"})
 		}
 		status = "offline"
 		r.Reconcile(context.Background(), local, 0)

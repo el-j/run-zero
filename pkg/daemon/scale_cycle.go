@@ -391,6 +391,9 @@ func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.Queued
 	}
 	delete(s.spawnBackoff, spawnKey)
 	s.spawnLabels[info.Name] = spec.RegistrationLabels()
+	if s.reaper != nil {
+		s.reaper.NoteHosted(*info)
+	}
 
 	purpose := "standby"
 	if job != nil {

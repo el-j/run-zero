@@ -64,6 +64,7 @@ func newStaleRig(t *testing.T) *staleRig {
 	s.Reaper = NewReaper(&mockDriver{}, github.NewClient("t", srv.URL, srv.Client()), Timeouts{})
 	s.Now = func() time.Time { return s.clock }
 	s.Logf = func(f string, a ...any) { s.logs = append(s.logs, fmt.Sprintf(f, a...)) }
+	hostZombies(s.Reaper)
 	return s
 }
 
@@ -461,6 +462,7 @@ func (s *staleRig) restart(t *testing.T, file string) {
 	old := s.Reaper
 	s.Reaper = NewReaper(old.driver, old.ghClient, Timeouts{})
 	s.Now, s.Logf = old.Now, old.Logf
+	hostZombies(s.Reaper)
 	if err := s.LoadRecoveries(file); err != nil {
 		t.Fatal(err)
 	}

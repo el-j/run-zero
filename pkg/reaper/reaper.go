@@ -28,7 +28,10 @@ type Reaper struct {
 	// orphansListed is when a repo's jobs were last listed to find a zombie's, by repo.
 	orphansListed map[string]time.Time
 	// hosted are the runners that ran on this host, by name.
-	hosted map[string]hostedRunner
+	// kept in hostedFile (when set) across restarts: the absence of any other
+	// runner from this host means nothing.
+	hosted     map[string]hostedRunner
+	hostedFile string
 	// goneSince is the unix time GitHub first called a local runner offline or
 	// did not list it, by name; an online reading ends it.
 	goneSince map[string]float64
@@ -146,8 +149,8 @@ func (r *Reaper) fetchRegistrations(
 	return registrations, conclusiveRepos
 }
 
-// cleanOfflineRunners deletes the registrations of runzero runners that have
-// been offline for staleAfter and do not run locally. A zombie (offline but
+// cleanOfflineRunners deletes the registrations of runzero runners of this host
+// that have been offline for staleAfter and no longer run here. A zombie (offline but
 // still busy) holds an orphaned job, and GitHub refuses to delete a busy
 // runner, so its job is cancelled first.
 func (r *Reaper) cleanOfflineRunners(ctx context.Context, repo string, regs []github.RunnerRegistration, local map[string]bool) {
@@ -161,7 +164,8 @@ func (r *Reaper) cleanOfflineRunners(ctx context.Context, repo string, regs []gi
 			r.noteOnline(reg.Name, !local[reg.Name])
 			continue
 		}
-		if r.noteOffline(reg.Name) && !local[reg.Name] && !r.presences[reg.Name].foreign {
+		_, ours := r.hosted[reg.Name]
+		if r.noteOffline(reg.Name) && !local[reg.Name] && ours {
 			dead = append(dead, reg)
 			zombies = zombies || reg.Busy
 		}

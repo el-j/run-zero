@@ -15,10 +15,9 @@ const (
 	probeTimeout = 10 * time.Second
 	// probeTTL is how long a look into a runner is reused, i.e. for one cycle.
 	probeTTL = 5 * time.Second
-	// foreignAfter is how long GitHub must see a runner online that does not run
-	// here before it is taken for another host's. GitHub notices the death of one
-	// of ours sooner.
-	foreignAfter = 5 * time.Minute
+	// hostedFor is how long a runner that ran here is remembered after it is gone
+	// and GitHub no longer lists a job on it.
+	hostedFor = 24 * time.Hour
 	// noEvidenceAfter is how long GitHub must call a runner offline or missing
 	// before it is stopped although nothing could look for its worker.
 	noEvidenceAfter = 2 * time.Hour
@@ -42,8 +41,8 @@ type workerReading struct {
 
 // hostedRunner is a runner that ran on this host.
 type hostedRunner struct {
-	backend string
-	seen    time.Time
+	Backend string    `json:"backend"`
+	seen    time.Time // when it was last listed here, or GitHub listed a job on it
 }
 
 type veto struct {
@@ -84,11 +83,7 @@ func (r *Reaper) ObserveJobs(jobsByRepo map[string][]state.QueuedJob, incomplete
 			delete(r.held, name)
 		}
 	}
-	for name, h := range r.hosted {
-		if old(h.seen) {
-			delete(r.hosted, name)
-		}
-	}
+	r.forgetHosted()
 	for key, v := range r.vetoes {
 		if old(v.at) {
 			delete(r.vetoes, key)
@@ -126,7 +121,7 @@ func (r *Reaper) moving(name string) bool {
 
 // examine updates what is remembered about a local runner and sums it up.
 func (r *Reaper) examine(runner state.RunnerInfo, reg *Registration, conclusive bool, nowUnix float64) finding {
-	r.hosted[runner.Name] = hostedRunner{backend: runner.Backend, seen: r.now()}
+	r.NoteHosted(runner)
 	f := finding{runner: runner, reg: reg, conclusive: conclusive, age: r.runnerAge(runner, nowUnix)}
 	f.idle, f.busy = r.observe(runner.Name, reg, conclusive, nowUnix)
 	switch {
@@ -287,7 +282,7 @@ func (r *Reaper) gone(ctx context.Context, name string) bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.probeTimeout)
 	defer cancel()
-	present, known := driver.Locate(ctx, r.driver, state.RunnerInfo{Name: name, Backend: r.hosted[name].backend})
+	present, known := driver.Locate(ctx, r.driver, state.RunnerInfo{Name: name, Backend: r.hosted[name].Backend})
 	if known && !present {
 		return true
 	}

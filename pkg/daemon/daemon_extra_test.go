@@ -213,12 +213,14 @@ func TestInitDriver_TartOnlyOnAppleSilicon(t *testing.T) {
 	}
 }
 
-func TestDaemonRestoresPendingRecoveries(t *testing.T) {
+func TestDaemonRestoresTheReapersState(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("RUNZERO_STATE_DIR", dir)
 	for content, warned := range map[string]bool{`{}`: false, `{`: true} {
-		if err := os.WriteFile(filepath.Join(dir, "recoveries.json"), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
+		for _, name := range []string{"recoveries.json", "hosted.json"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		cfg, err := config.LoadConfig(config.MapEnv{})
 		if err != nil {
@@ -227,6 +229,9 @@ func TestDaemonRestoresPendingRecoveries(t *testing.T) {
 		d := NewDaemon(cfg, "test", "", "")
 		if got := strings.Contains(fmt.Sprint(d.State().GetLogs()), "pending re-runs"); got != warned {
 			t.Errorf("%s: warned = %v, want %v", content, got, warned)
+		}
+		if got := strings.Contains(fmt.Sprint(d.State().GetLogs()), "which runners ran here"); got != warned {
+			t.Errorf("hosted %s: warned = %v, want %v", content, got, warned)
 		}
 	}
 }

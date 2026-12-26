@@ -53,6 +53,13 @@ func zombieGitHub(t *testing.T, cancelCode, runsCode int) (*github.Client, *[]st
 	return github.NewClient("t", srv.URL, srv.Client()), &calls
 }
 
+// hostZombies lets the runners these tests call dead have run on this host.
+func hostZombies(r *Reaper) {
+	for _, name := range []string{"runzero-zombie", "runzero-z9", "runzero-z10", "runzero-dead", "runzero-dead2"} {
+		r.NoteHosted(state.RunnerInfo{Name: name})
+	}
+}
+
 func reconcileZombie(t *testing.T, gh *github.Client) []string {
 	t.Helper()
 	var logs []string
@@ -70,6 +77,7 @@ func reconcileZombie(t *testing.T, gh *github.Client) []string {
 // later. Another runner of the repo is alive locally; the zombie is not.
 func reconcileOverStaleAfter(r *Reaper, between func()) {
 	r.SetExecutor(&mockCmdExecutor{})
+	hostZombies(r)
 	now := time.Now()
 	r.Now = func() time.Time { return now }
 	local := []state.RunnerInfo{{ID: "x", Name: "runzero-alive", TargetRepo: "o/z"}}
@@ -131,6 +139,7 @@ func TestReconcile_ZombieJobsAreListedSparingly(t *testing.T) {
 	gh, calls := zombieGitHub(t, http.StatusInternalServerError, 0)
 	r := NewReaper(&mockDriver{}, gh, Timeouts{})
 	r.SetExecutor(&mockCmdExecutor{})
+	hostZombies(r)
 	now := time.Now()
 	r.Now = func() time.Time { return now }
 	local := []state.RunnerInfo{{ID: "x", Name: "runzero-alive", TargetRepo: "o/z"}}
@@ -175,6 +184,7 @@ func TestReconcile_RefusedRunnerDeletionBacksOff(t *testing.T) {
 	defer srv.Close()
 	r := NewReaper(&mockDriver{}, github.NewClient("t", srv.URL, srv.Client()), Timeouts{})
 	r.SetExecutor(&mockCmdExecutor{})
+	hostZombies(r)
 	now := time.Now()
 	r.Now = func() time.Time { return now }
 	local := []state.RunnerInfo{{ID: "x", Name: "runzero-alive", TargetRepo: "o/z"}}

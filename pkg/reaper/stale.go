@@ -27,7 +27,7 @@ const (
 	fullRunnerPage = 100
 )
 
-// RecoverStaleJobs finds in-progress jobs whose run-zero runner is dead: offline
+// RecoverStaleJobs finds in-progress jobs whose runner, one of this host, is dead: offline
 // or unregistered on GitHub for staleAfter, its job at a standstill, and gone
 // from this host, which is checked again right before the cancel. Their
 // run is cancelled once no other job of it is alive, and its failed jobs are
@@ -41,6 +41,9 @@ func (r *Reaper) RecoverStaleJobs(ctx context.Context, localRunners []state.Runn
 		if r.now().Sub(p.checked) > recoveryWindow {
 			delete(r.presences, name)
 		}
+	}
+	for _, runner := range localRunners {
+		r.NoteHosted(runner)
 	}
 	stale := r.recoverJobs(ctx, runnerNames(localRunners), jobs)
 	activeRuns := make(map[int64]bool)
@@ -58,6 +61,10 @@ func (r *Reaper) recoverJobs(ctx context.Context, local map[string]bool, jobs []
 	listings := make(map[string]map[string]string)
 	for _, j := range jobs {
 		name := runzeroRunner(j)
+		if h, ours := r.hosted[name]; ours {
+			h.seen = r.now()
+			r.hosted[name] = h
+		}
 		if _, checked := dead[name]; checked || name == "" {
 			continue
 		}

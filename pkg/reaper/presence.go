@@ -10,23 +10,14 @@ import (
 // presence is whether GitHub last saw a runner online or offline.
 type presence struct {
 	offlineSince time.Time // zero while online
-	onlineSince  time.Time // zero while offline
 	checked      time.Time
-	elsewhere    bool      // seen online without running locally: another host serves it
-	foreign      bool      // elsewhere for so long that it cannot be a dead one of ours
+	elsewhere    bool      // seen online without being listed locally
 	lastDelete   time.Time // last attempt to delete its registration while offline
 }
 
 // noteOnline records that GitHub sees runner name online.
 func (r *Reaper) noteOnline(name string, elsewhere bool) {
-	p := r.presences[name]
-	since := p.onlineSince
-	if since.IsZero() {
-		since = r.now()
-	}
-	_, ours := r.hosted[name]
-	foreign := elsewhere && !ours && (p.foreign || r.now().Sub(since) >= foreignAfter)
-	r.presences[name] = presence{checked: r.now(), elsewhere: elsewhere, onlineSince: since, foreign: foreign}
+	r.presences[name] = presence{checked: r.now(), elsewhere: elsewhere}
 }
 
 // noteOffline records that GitHub sees runner name offline, or not at all, and
@@ -36,7 +27,7 @@ func (r *Reaper) noteOffline(name string) bool {
 	if p.offlineSince.IsZero() {
 		p.offlineSince = r.now()
 	}
-	p.checked, p.elsewhere, p.onlineSince = r.now(), false, time.Time{}
+	p.checked, p.elsewhere = r.now(), false
 	r.presences[name] = p
 	return r.now().Sub(p.offlineSince) >= staleAfter
 }
@@ -61,10 +52,13 @@ func (r *Reaper) online(name string) bool {
 }
 
 // isDead reports whether runner name of repo, which does not run locally, has
-// been offline for staleAfter. Another host's runner cannot be judged from here:
-// that host recovers its jobs. One seen online, served by another run-zero
-// host, is looked up again only after staleAfter.
+// been offline for staleAfter. Only one that ran on this host can be judged from
+// here: another run-zero host recovers the jobs of its own. One seen online is
+// looked up again only after staleAfter.
 func (r *Reaper) isDead(ctx context.Context, repo, name string, listings map[string]map[string]string) bool {
+	if _, ours := r.hosted[name]; !ours {
+		return false
+	}
 	if r.presences[name].elsewhere && r.now().Sub(r.presences[name].checked) < staleAfter {
 		return false
 	}
@@ -72,7 +66,7 @@ func (r *Reaper) isDead(ctx context.Context, repo, name string, listings map[str
 	case "":
 		return false
 	case "offline":
-		return r.noteOffline(name) && !r.presences[name].foreign
+		return r.noteOffline(name)
 	}
 	r.noteOnline(name, true)
 	return false
