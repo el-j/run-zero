@@ -77,7 +77,7 @@ func (r *Reaper) recoverJobs(ctx context.Context, local map[string]bool, jobs []
 		switch {
 		case name == "":
 		case dead[name]:
-			stale[j.ID] = r.recoverRun(ctx, j, hasLiveSibling(j, jobs, dead))
+			stale[j.ID] = r.recoverRun(ctx, j, hasLiveSibling(j, jobs, dead), dead)
 		case local[name] || r.online(name):
 			r.runnerIsBack(j.RunID, name)
 		}
@@ -87,10 +87,30 @@ func (r *Reaper) recoverJobs(ctx context.Context, local map[string]bool, jobs []
 
 // runzeroRunner returns the name of the run-zero runner executing j, or "".
 func runzeroRunner(j state.QueuedJob) string {
-	if j.Status != "in_progress" || j.RunnerName == nil || !strings.HasPrefix(*j.RunnerName, runnerPrefix) {
+	return runzeroName(j.Status, j.RunnerName)
+}
+
+func runzeroName(status string, runner *string) string {
+	if status != "in_progress" || runner == nil || !strings.HasPrefix(*runner, runnerPrefix) {
 		return ""
 	}
-	return *j.RunnerName
+	return *runner
+}
+
+// onlyDeadRunnersLeft asks GitHub again, right before the run of j is cancelled,
+// for the run's jobs, and reports whether j is still in progress and every other
+// one in progress is on a dead runner too. The list of this cycle may be older
+// than a job that was picked up since.
+func (r *Reaper) onlyDeadRunnersLeft(ctx context.Context, j state.QueuedJob, dead map[string]bool) bool {
+	jobs, complete := r.ghClient.ListRunJobs(ctx, j.Repo, j.RunID)
+	lost := false
+	for _, o := range jobs {
+		if o.Status == "in_progress" && !dead[runzeroName(o.Status, o.RunnerName)] {
+			return false
+		}
+		lost = lost || (o.ID == j.ID && o.Status == "in_progress")
+	}
+	return complete && lost
 }
 
 // hasLiveSibling reports whether another job of j's run is, or may be, being
@@ -128,7 +148,8 @@ func (r *Reaper) heartbeat(ctx context.Context, repo, name string, listings map[
 // recoverRun notes the run of job j, whose runner is dead, for a re-run of its
 // failed jobs, and cancels it unless hold is set. It returns the explanation
 // shown to the user.
-func (r *Reaper) recoverRun(ctx context.Context, j state.QueuedJob, hold bool) string {
+// dead tells which runners are.
+func (r *Reaper) recoverRun(ctx context.Context, j state.QueuedJob, hold bool, dead map[string]bool) string {
 	attempt := 0
 	if j.RunAttempt != nil {
 		attempt = *j.RunAttempt
@@ -143,7 +164,9 @@ func (r *Reaper) recoverRun(ctx context.Context, j state.QueuedJob, hold bool) s
 		r.saveRecoveries()
 	}
 	if !hold && !rec.Sent && (rec.lastCancel.IsZero() || r.now().Sub(rec.lastCancel) >= staleAfter) {
-		r.cancelRun(ctx, j, rec)
+		if hold = !r.onlyDeadRunnersLeft(ctx, j, dead); !hold {
+			r.cancelRun(ctx, j, rec)
+		}
 	}
 	switch {
 	case !rec.Sent && hold:

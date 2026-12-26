@@ -123,7 +123,7 @@ func (c *Client) ListActiveJobs(ctx context.Context, repo string) ([]state.Queue
 
 	var activeJobs []state.QueuedJob
 	for _, run := range allRuns {
-		jobs, complete := c.listRunJobs(ctx, repo, run.ID)
+		jobs, complete := c.ListRunJobs(ctx, repo, run.ID)
 		allComplete = allComplete && complete
 		stagesTotal := len(jobs)
 		stagesDone := 0
@@ -148,9 +148,9 @@ func (c *Client) ListActiveJobs(ctx context.Context, repo string) ([]state.Queue
 	return activeJobs, nil
 }
 
-// listRunJobs returns the jobs of a run, reading page after page. complete is
+// ListRunJobs returns the jobs of a run, reading page after page. complete is
 // false when some could not be read.
-func (c *Client) listRunJobs(ctx context.Context, repo string, runID int64) (jobs []workflowJob, complete bool) {
+func (c *Client) ListRunJobs(ctx context.Context, repo string, runID int64) (jobs []workflowJob, complete bool) {
 	total := 0
 	for page := 1; ; page++ {
 		endpoint := fmt.Sprintf("/repos/%s/actions/runs/%d/jobs?per_page=100&page=%d", repo, runID, page)

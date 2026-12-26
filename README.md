@@ -197,7 +197,7 @@ A runner counts as **working** if any one of these is true:
 |---|---|
 | Its worker process is seen running | Kept, however long GitHub shows it as offline or missing |
 | Offline or missing on GitHub for more than 3 minutes, and a look shows no worker process | Stopped. If GitHub still claims a job on it, or its repo's jobs could not all be listed, only after 2 minutes in which every look showed none. An online reading restarts the 3 minutes |
-| Offline or missing, but it cannot be looked into | Kept while GitHub claims a job on it, otherwise **stopped after 2 hours**. A live job can be hit then, if its runner cannot be looked into and GitHub has shown neither the runner nor the job for 2 hours |
+| Offline or missing, but it cannot be looked into | Kept while GitHub claims a job on it, otherwise **stopped after 2 hours**. A live job can be hit then, if its runner cannot be looked into and GitHub has shown neither the runner nor the job for 2 hours, or could not list the job |
 | Online without a job for `IDLE_TTL`, not working | Deregistered, then stopped |
 | Busy for more than `RUNNER_BUSY_TIMEOUT_SECONDS` | Stopped only if every look for 2 minutes succeeded and showed no worker process, and its job reached no new step within the timeout. A job whose worker runs is left to GitHub's own job timeout (`timeout-minutes`, 6 hours by default) |
 
@@ -205,7 +205,8 @@ An offline runner is deregistered before it is stopped. GitHub refuses that for 
 run-zero then keeps the runner until 2 minutes of looks showed no worker process.
 
 A run is cancelled only if its runner **ran on this host** and, asked again, Docker and the VM engine say
-that it no longer exists. If they do not answer, nothing is cancelled. run-zero keeps the names of its
+that it no longer exists. Right before the cancel GitHub is asked again for the run's jobs. If another one
+is in progress on a runner not known to be dead, or if anyone does not answer, nothing is cancelled. run-zero keeps the names of its
 runners in `hosted.json` in the state directory, so this also works after a restart, and forgets them a day
 after they are gone. The runs and registrations of any other runner, such as one of a second run-zero host,
 are never touched. The log gives the evidence for every stop and cancel, and for each one that was held

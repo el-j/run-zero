@@ -145,7 +145,7 @@ func TestReconcile_ZombieJobsAreListedSparingly(t *testing.T) {
 	local := []state.RunnerInfo{{ID: "x", Name: "runzero-alive", TargetRepo: "o/z"}}
 	listed := func() (n int) {
 		for _, c := range *calls {
-			if c == "GET /repos/o/z/actions/runs/55/jobs" {
+			if c == "GET /repos/o/z/actions/runs/56/jobs" { // run 55 is also looked at before a cancel
 				n++
 			}
 		}
