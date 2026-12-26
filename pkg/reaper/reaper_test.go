@@ -224,8 +224,9 @@ func (m *mockCmdExecutor) LookPath(file string) (string, error) {
 func TestReapOrphanedEmulators(t *testing.T) {
 	ctx := context.Background()
 	mock := &mockCmdExecutor{}
-	r := NewReaper(nil, nil, Timeouts{})
+	r := NewReaper(&mockDriver{}, nil, Timeouts{})
 	r.SetExecutor(mock)
+	r.ObserveJobs(map[string][]state.QueuedJob{"": nil}, nil)
 
 	// 1. When an active runner is running an android job, emulators are kept
 	activeRunners := []state.RunnerInfo{{Name: "runzero-android-job1"}}
@@ -241,7 +242,7 @@ func TestReapOrphanedEmulators(t *testing.T) {
 	if err := r.ReapOrphanedEmulators(ctx, noAndroidRunners); err != nil {
 		t.Fatal(err)
 	}
-	if len(mock.calls) != 1 || mock.calls[0][0] != "pkill" {
+	if len(mock.calls) != 2 || mock.calls[1][0] != "pkill" {
 		t.Fatalf("expected pkill call, got: %v", mock.calls)
 	}
 

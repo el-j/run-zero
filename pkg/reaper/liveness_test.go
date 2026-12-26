@@ -61,6 +61,8 @@ type liveRig struct {
 	listing bool              // the registration listing succeeds
 	jobs    []state.QueuedJob // nil: the job listing fails
 	partial bool              // the job listing misses some
+
+	noEmulators bool // pgrep finds none
 }
 
 func newLiveRig() *liveRig {
@@ -337,19 +339,24 @@ func TestWorking(t *testing.T) {
 	l := newLiveRig()
 	l.reg = &Registration{Status: "online"}
 	l.after(0)
-	if why := l.Working(ctx, l.runner); why != "" {
+	if why := l.MayBeWorking(ctx, l.runner); !strings.Contains(why, "could not be looked for") {
+		t.Fatalf("nobody could look, but %q", why)
+	}
+	l.d.known = true
+	l.clock = l.clock.Add(probeTTL)
+	if why := l.MayBeWorking(ctx, l.runner); why != "" {
 		t.Fatalf("idle, but %q", why)
 	}
 	l.onJob(1)
 	l.after(time.Minute)
-	if why := l.Working(ctx, l.runner); !strings.Contains(why, "job #7") || l.EvictIdle(ctx, l.runner) {
+	if why := l.MayBeWorking(ctx, l.runner); !strings.Contains(why, "job #7") || l.EvictIdle(ctx, l.runner) {
 		t.Fatalf("%q", why)
 	}
 	l.jobs = []state.QueuedJob{}
 	l.d.active, l.d.known = true, true
 	l.after(time.Second)
 	l.clock = l.clock.Add(probeTTL)
-	if why := l.Working(ctx, l.runner); !strings.Contains(why, "worker") || l.EvictIdle(ctx, l.runner) || len(l.d.stopped) != 0 {
+	if why := l.MayBeWorking(ctx, l.runner); !strings.Contains(why, "worker") || l.EvictIdle(ctx, l.runner) || len(l.d.stopped) != 0 {
 		t.Fatalf("%q %v", why, l.d.stopped)
 	}
 	l.d.active = false
@@ -597,19 +604,47 @@ func TestCleanOfflineRunners_KeepsRegistrationsOfRunnersThatMayLive(t *testing.T
 }
 
 // On a Linux host a container's emulator is a host process: pkill would hit the
-// one a job is using.
-func TestReapOrphanedEmulators_SparesThoseOfRunningJobs(t *testing.T) {
-	for name, setup := range map[string]func(*liveRig){
-		"busy": func(l *liveRig) { l.reg = &Registration{Status: "online", Busy: true} },
-		"job":  func(l *liveRig) { l.onJob(1) },
+// one a job is using. It takes proof that no runner is executing a job.
+func TestReapOrphanedEmulators_NeedsProofThatNoJobRuns(t *testing.T) {
+	for name, c := range map[string]struct {
+		setup  func(*liveRig)
+		killed bool
+	}{
+		"all idle":         {func(*liveRig) {}, true},
+		"busy":             {func(l *liveRig) { l.reg = &Registration{Status: "online", Busy: true} }, false},
+		"job":              {func(l *liveRig) { l.onJob(1) }, false},
+		"worker":           {func(l *liveRig) { l.d.active = true }, false},
+		"no probe":         {func(l *liveRig) { l.d.known = false }, false},
+		"jobs unlisted":    {func(l *liveRig) { l.jobs = nil }, false},
+		"some unlisted":    {func(l *liveRig) { l.partial = true }, false},
+		"nothing left":     {func(l *liveRig) { l.noEmulators = true }, false},
+		"an android job":   {func(l *liveRig) { l.runner.Name = "runzero-Android-x" }, false},
+		"no runner at all": {func(l *liveRig) { l.runner.Name = "" }, true},
 	} {
 		l, ex := newLiveRig(), &mockCmdExecutor{}
+		l.d.known = true
+		c.setup(l)
+		ex.runFunc = func(_ context.Context, cmd string, _ ...string) ([]byte, error) {
+			if cmd == "pgrep" && l.noEmulators {
+				return nil, errors.New("exit status 1")
+			}
+			return nil, nil
+		}
 		l.SetExecutor(ex)
-		setup(l)
 		l.after(0)
-		_ = l.ReapOrphanedEmulators(context.Background(), []state.RunnerInfo{l.runner})
-		if slices.ContainsFunc(ex.calls, func(c []string) bool { return c[0] == "pkill" }) {
-			t.Errorf("%s: emulators killed under a running job", name)
+		probes := l.d.probes
+		runners := []state.RunnerInfo{l.runner}
+		if l.runner.Name == "" {
+			runners = nil
+		}
+		if err := l.ReapOrphanedEmulators(context.Background(), runners); err != nil {
+			t.Fatal(err)
+		}
+		if got := slices.ContainsFunc(ex.calls, func(c []string) bool { return c[0] == "pkill" }); got != c.killed {
+			t.Errorf("%s: emulators killed: %v", name, got)
+		}
+		if l.noEmulators && l.d.probes != probes {
+			t.Error("runners are looked into although there is no emulator")
 		}
 	}
 }
@@ -653,7 +688,7 @@ func TestReconcile_LooksAgainRightBeforeEveryStop(t *testing.T) {
 	l := newLiveRig()
 	l.reg, l.d.known = &Registration{Status: "online"}, true
 	l.after(0)
-	_ = l.Working(context.Background(), l.runner)
+	_ = l.MayBeWorking(context.Background(), l.runner)
 	l.d.active = true
 	if l.EvictIdle(context.Background(), l.runner) {
 		t.Error("evicted on an old look")

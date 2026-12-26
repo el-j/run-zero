@@ -219,8 +219,8 @@ func (s *Scaler) runnerStillNeeded(ctx context.Context, r state.RunnerInfo, acti
 		s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🧹 Stopped idle runner '%s' for %s: %s", r.Name, r.TargetRepo, reason))
 		return false
 	}
-	if r.JobID == nil && s.reaper != nil && s.reaper.Working(ctx, r) != "" {
-		return true // only its run is known, and it is on another job
+	if r.JobID == nil && s.reaper != nil && s.reaper.MayBeWorking(ctx, r) != "" {
+		return true // only its run is known, and it may be on another job
 	}
 	s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🧹 Reaped finished runner '%s' for %s: %s", r.Name, r.TargetRepo, reason))
 	s.runnersFinished.Store(true)

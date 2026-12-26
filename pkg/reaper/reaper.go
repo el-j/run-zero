@@ -359,16 +359,26 @@ func runnerKey(runner state.RunnerInfo) string {
 }
 
 // ReapOrphanedEmulators terminates leftover qemu-system-* emulator processes
-// when no active runners are running an android-emulator job. On Linux those of
-// containers are host processes too, so none are touched while any job runs.
+// when no runner is executing a job. On Linux those of containers are host
+// processes too, so none are touched unless that is certain.
 func (r *Reaper) ReapOrphanedEmulators(ctx context.Context, localRunners []state.RunnerInfo) error {
+	if r.exec == nil {
+		return nil
+	}
 	for _, runner := range localRunners {
-		if _, holdsJob := r.held[runner.Name]; holdsJob || r.observed[runner.Name].Busy || strings.Contains(strings.ToLower(runner.Name), "android") {
+		_, holdsJob := r.held[runner.Name]
+		if holdsJob || !r.jobRepos[runner.TargetRepo] || r.observed[runner.Name].Busy || strings.Contains(strings.ToLower(runner.Name), "android") {
 			return nil
 		}
 	}
-	if r.exec == nil {
-		return nil
+	if _, err := r.exec.Run(ctx, "pgrep", "-f", "qemu-system-"); err != nil {
+		return nil // there are none, so the runners need not be looked into
+	}
+	r.probe(ctx, localRunners, probeTTL)
+	for _, runner := range localRunners {
+		if w := r.workers[runner.Name]; w.active || !w.known {
+			return nil
+		}
 	}
 	_, err := r.exec.Run(ctx, "pkill", "-f", "qemu-system-")
 	return err

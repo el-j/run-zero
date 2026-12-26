@@ -223,7 +223,10 @@ func TestRunOnlyRunnerIsKeptWhileItWorks(t *testing.T) {
 	c.gh.routes["/repos/o/r/actions/runs/101"] = `{"id":101,"status":"completed","conclusion":"success"}`
 	c.run(time.Minute, func(int) {})
 	c.assertUntouched(t, "run only")
-	c.host.active = false
+	c.noProbe()
+	c.run(time.Minute, func(int) {})
+	c.assertUntouched(t, "run only, no probe")
+	c.host.known = true
 	c.run(cycleEvery, func(int) {})
 	if len(c.drv.stopped) != 1 {
 		t.Fatal("finished runner kept")

@@ -187,11 +187,17 @@ func (r *Reaper) probe(ctx context.Context, runners []state.RunnerInfo, maxAge t
 	}
 }
 
-// Working says what shows that a runner is executing a job right now, or "".
-func (r *Reaper) Working(ctx context.Context, runner state.RunnerInfo) string {
-	return r.working(ctx, runner, probeTTL)
+// MayBeWorking says why a runner may be executing a job right now, or "" when it
+// verifiably does not.
+func (r *Reaper) MayBeWorking(ctx context.Context, runner state.RunnerInfo) string {
+	if why := r.working(ctx, runner, probeTTL); why != "" || r.workers[runner.Name].known {
+		return why
+	}
+	return "its worker process could not be looked for"
 }
 
+// working says what shows that a runner is executing a job right now, or "", as
+// of a look into it at most maxAge ago.
 func (r *Reaper) working(ctx context.Context, runner state.RunnerInfo, maxAge time.Duration) string {
 	if r.holdsJob(runner.Name, 0) {
 		return fmt.Sprintf("GitHub says it is executing job #%d", r.held[runner.Name].id)
