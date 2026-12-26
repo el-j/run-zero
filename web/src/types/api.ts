@@ -447,6 +447,10 @@ export interface components {
             created_at?: string;
             /** @description "unavailable": this image kind cannot exist on this host (golden VMs without OrbStack) */
             status: ("ready" | "missing" | "stale" | "building" | "failed" | "unavailable") | string;
+            /** @description Why the last build failed; only while the image is not ready */
+            last_error?: string;
+            /** @description RFC 3339 time when the startup check tries a failed build again */
+            retry_at?: string;
         };
         /** @description Log line entry */
         LogEntry: {

@@ -11,7 +11,7 @@ import (
 type presence struct {
 	offlineSince time.Time // zero while online
 	checked      time.Time
-	elsewhere    bool      // seen online without running locally: another host serves it
+	elsewhere    bool      // seen online without being listed locally
 	lastDelete   time.Time // last attempt to delete its registration while offline
 }
 
@@ -52,9 +52,13 @@ func (r *Reaper) online(name string) bool {
 }
 
 // isDead reports whether runner name of repo, which does not run locally, has
-// been offline for staleAfter. One seen online, served by another run-zero
-// host, is looked up again only after staleAfter.
+// been offline for staleAfter. Only one that ran on this host can be judged from
+// here: another run-zero host recovers the jobs of its own. One seen online is
+// looked up again only after staleAfter.
 func (r *Reaper) isDead(ctx context.Context, repo, name string, listings map[string]map[string]string) bool {
+	if _, ours := r.hosted[name]; !ours {
+		return false
+	}
 	if r.presences[name].elsewhere && r.now().Sub(r.presences[name].checked) < staleAfter {
 		return false
 	}

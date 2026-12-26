@@ -2,11 +2,13 @@ package reaper
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,6 +31,9 @@ type staleRig struct {
 	attempt   int
 	siblings  []state.QueuedJob
 	onCancel  func()
+	listed    []state.QueuedJob                         // the jobs of the last pass
+	fresh     func([]state.QueuedJob) []state.QueuedJob // changes them for a look at the run alone
+	jobTotal  int                                       // more than are served: the listing is truncated
 }
 
 func newStaleRig(t *testing.T) *staleRig {
@@ -51,6 +56,10 @@ func newStaleRig(t *testing.T) *staleRig {
 			if s.runners != "" {
 				body = `{"runners":` + s.runners + `}`
 			}
+		case strings.HasSuffix(r.URL.Path, "/runs/55/jobs"):
+			if body = `{"jobs":[]}`; r.URL.Query().Get("page") == "1" {
+				body = s.runJobs()
+			}
 		case strings.HasSuffix(r.URL.Path, "/runs/55"):
 			body = s.run
 		}
@@ -64,7 +73,21 @@ func newStaleRig(t *testing.T) *staleRig {
 	s.Reaper = NewReaper(&mockDriver{}, github.NewClient("t", srv.URL, srv.Client()), Timeouts{})
 	s.Now = func() time.Time { return s.clock }
 	s.Logf = func(f string, a ...any) { s.logs = append(s.logs, fmt.Sprintf(f, a...)) }
+	hostZombies(s.Reaper)
 	return s
+}
+
+// runJobs is GitHub's answer when asked for the jobs of run 55, "" to fail.
+func (s *staleRig) runJobs() string {
+	jobs := slices.Clone(s.listed)
+	if s.fresh != nil {
+		if jobs = s.fresh(jobs); jobs == nil {
+			return ""
+		}
+	}
+	jobs = slices.DeleteFunc(jobs, func(j state.QueuedJob) bool { return j.RunID != 55 })
+	data, _ := json.Marshal(map[string]any{"total_count": max(s.jobTotal, len(jobs)), "jobs": jobs})
+	return string(data)
 }
 
 // pass runs one recovery pass after d, with the job in progress or gone.
@@ -75,6 +98,7 @@ func (s *staleRig) pass(d time.Duration, inProgress bool, local ...state.RunnerI
 		jobs = []state.QueuedJob{{ID: 1, RunID: 55, Name: "build", Repo: "o/r", Status: "in_progress", RunnerName: &s.runnerRef, RunAttempt: &s.attempt}}
 		jobs = append(jobs, s.siblings...)
 	}
+	s.listed = jobs
 	return s.RecoverStaleJobs(context.Background(), local, jobs)[1]
 }
 
@@ -425,7 +449,7 @@ func TestRecoverStaleJobs_ForgetsARunnerThatComesBack(t *testing.T) {
 
 func TestReconcile_OfflineBlipOfALiveLocalRunnerIsHarmless(t *testing.T) {
 	gh, calls := zombieGitHub(t, http.StatusAccepted, 0)
-	d := &mockDriver{}
+	d := &liveDriver{known: true} // no worker process
 	r := NewReaper(d, gh, Timeouts{IdleSeconds: 600, UnregisteredSeconds: 180, BusySeconds: 7200})
 	r.SetExecutor(&mockCmdExecutor{})
 	now := time.Now()
@@ -445,8 +469,13 @@ func TestReconcile_OfflineBlipOfALiveLocalRunnerIsHarmless(t *testing.T) {
 	}
 	now = now.Add(61 * time.Second)
 	r.Reconcile(context.Background(), local, 0)
+	if len(d.stopped) != 0 {
+		t.Error("GitHub still calls it busy: one look inside is not enough")
+	}
+	now = now.Add(staleAfter)
+	r.Reconcile(context.Background(), local, 0)
 	if len(d.stopped) != 1 {
-		t.Error("offline for longer than the limit: it is dead")
+		t.Error("offline for longer than the limit and without a worker: it is dead")
 	}
 }
 
@@ -456,6 +485,7 @@ func (s *staleRig) restart(t *testing.T, file string) {
 	old := s.Reaper
 	s.Reaper = NewReaper(old.driver, old.ghClient, Timeouts{})
 	s.Now, s.Logf = old.Now, old.Logf
+	hostZombies(s.Reaper)
 	if err := s.LoadRecoveries(file); err != nil {
 		t.Fatal(err)
 	}
@@ -666,8 +696,8 @@ func TestRecoverStaleJobs_HoldsTheCancelWhileJobsAreUnlisted(t *testing.T) {
 	s := newStaleRig(t)
 	pass := func(incomplete bool) string {
 		s.clock = s.clock.Add(staleAfter)
-		return s.RecoverStaleJobs(context.Background(), nil, []state.QueuedJob{
-			{ID: 1, RunID: 55, Repo: "o/r", Status: "in_progress", RunnerName: &s.runnerRef, RunAttempt: &s.attempt, RunIncomplete: incomplete}})[1]
+		s.listed = []state.QueuedJob{{ID: 1, RunID: 55, Repo: "o/r", Status: "in_progress", RunnerName: &s.runnerRef, RunAttempt: &s.attempt, RunIncomplete: incomplete}}
+		return s.RecoverStaleJobs(context.Background(), nil, s.listed)[1]
 	}
 	pass(true)
 	if got := pass(true); !strings.Contains(got, "waiting for the run's other jobs") || s.cancels() != 0 {
@@ -675,5 +705,50 @@ func TestRecoverStaleJobs_HoldsTheCancelWhileJobsAreUnlisted(t *testing.T) {
 	}
 	if pass(false); s.cancels() != 1 {
 		t.Fatalf("%d cancels, want 1", s.cancels())
+	}
+}
+
+// The cycle's job list is some seconds old when the cancel goes out: a job that
+// was queued in it may have been picked up since.
+func TestRecoverStaleJobs_ListsTheRunsJobsAgainRightBeforeTheCancel(t *testing.T) {
+	running := func(name *string) func([]state.QueuedJob) []state.QueuedJob {
+		return func(jobs []state.QueuedJob) []state.QueuedJob {
+			jobs[1].Status, jobs[1].RunnerName = "in_progress", name
+			return jobs
+		}
+	}
+	local, unknown, hosted, dead := "runzero-local", "runzero-new", "GitHub Actions 3", "runzero-dead"
+	for name, c := range map[string]struct {
+		fresh  func([]state.QueuedJob) []state.QueuedJob
+		total  int
+		cancel bool
+	}{
+		"still queued":             {nil, 0, true},
+		"on the dead runner too":   {running(&dead), 0, true},
+		"picked up by a local one": {running(&local), 0, false},
+		"by one never judged":      {running(&unknown), 0, false},
+		"by a hosted one":          {running(&hosted), 0, false},
+		"by an unnamed one":        {running(nil), 0, false},
+		"listing fails":            {func([]state.QueuedJob) []state.QueuedJob { return nil }, 0, false},
+		"listing truncated":        {nil, 9, false},
+		"lost job over":            {func(jobs []state.QueuedJob) []state.QueuedJob { return jobs[1:] }, 0, false},
+	} {
+		s := newStaleRig(t)
+		s.siblings = []state.QueuedJob{{ID: 2, RunID: 55, Repo: "o/r", Status: "queued"}}
+		s.fresh, s.jobTotal = c.fresh, c.total
+		runner := state.RunnerInfo{Name: local}
+		s.pass(0, true, runner)
+		got := s.pass(staleAfter, true, runner)
+		if (s.cancels() == 1) != c.cancel || strings.Contains(got, "waiting for the run's other jobs") == c.cancel {
+			t.Errorf("%s: %q, %d cancels", name, got, s.cancels())
+		}
+		if c.cancel {
+			continue
+		}
+		// It is held, not given up: once nothing else runs the cancel goes out.
+		s.fresh, s.jobTotal = nil, 0
+		if s.pass(time.Second, true, runner); s.cancels() != 1 {
+			t.Errorf("%s: %d cancels after the hold", name, s.cancels())
+		}
 	}
 }

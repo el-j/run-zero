@@ -64,6 +64,9 @@ func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *D
 	if err := reaperInst.LoadRecoveries(filepath.Join(stateDir(), "recoveries.json")); err != nil {
 		st.AppendLog(fmt.Sprintf("[Reaper] ⚠️ Could not read the pending re-runs of the last session: %v", err))
 	}
+	if err := reaperInst.LoadHosted(filepath.Join(stateDir(), "hosted.json")); err != nil {
+		st.AppendLog(fmt.Sprintf("[Reaper] ⚠️ Could not read which runners ran here in the last session: %v", err))
+	}
 	scaler := NewScaler(cfg, st, runnerDriver, ghClient, pm, rec, poller, reaperInst)
 	// One build manager per process: builds started by the scaler, the startup
 	// check or the dashboard all show up in the dashboard and never overlap.
@@ -76,6 +79,7 @@ func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *D
 		inspector = builder.NewImageInspector(nil, nil)
 	}
 	scaler.SetImageBuilder(buildMgr)
+	buildMgr.SetBusyCheck(scaler.MayBeBusy)
 
 	providerMgr := provider.NewManager()
 	if cfg.ProvidersConfigFile != "" {
@@ -193,6 +197,11 @@ func (d *Daemon) Stop() error {
 	d.state.AppendLog("[Go Engine] 🛑 Stopping RunZero daemon...")
 	d.state.SetAutoscalerStatus("stopped")
 
+	if d.buildMgr != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), builder.StopTimeout)
+		defer cancel()
+		d.buildMgr.Shutdown(ctx) // or its staging VM would outlive us
+	}
 	if d.cfg.CleanupOnShutdown && d.driver != nil {
 		_ = d.driver.CleanupAll(context.Background())
 	}

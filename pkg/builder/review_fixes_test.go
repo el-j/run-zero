@@ -110,7 +110,7 @@ func TestBuildVMImageViaBridge_AdoptsRunningBridgeBuild(t *testing.T) {
 			return
 		}
 		polled.Store(r.URL.Path)
-		_ = json.NewEncoder(w).Encode(ImageBuildProgress{BuildID: "build-42", Status: "ready"})
+		_ = json.NewEncoder(w).Encode(ImageBuildProgress{BuildID: "build-42", Status: "ready", Items: []ImageBuildItem{{Kind: "vm", Arch: "amd64"}}})
 	}))
 	defer srv.Close()
 

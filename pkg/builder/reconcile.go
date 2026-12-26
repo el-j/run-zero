@@ -1,11 +1,13 @@
 package builder
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -19,6 +21,10 @@ var (
 	// reconcilePollInterval is how often the startup check looks whether a build
 	// that was already running (e.g. the scaler's own rebuild) has finished.
 	reconcilePollInterval = 2 * time.Second
+	// Builds of the startup check wait for the runners to be idle: looked at every
+	// idlePollInterval, but no longer than idleWaitMax.
+	idlePollInterval = 15 * time.Second
+	idleWaitMax      = 30 * time.Minute
 )
 
 // PlanStartupBuilds returns the images that need building, in order: missing
@@ -58,40 +64,70 @@ func PlanStartupBuilds(st ImagesStatusResponse, runnerArch, hostArch string) []I
 	return items
 }
 
-// ReconcileOnStartup inspects all runner images and starts one build (trigger
-// "startup") for those missing or stale. It returns (nil, nil) when nothing
-// needs building or a build is already running.
+// ReconcileOnStartup inspects all runner images and builds (trigger "startup")
+// those missing or stale. It returns the last build it started, or (nil, nil) when
+// nothing needs building. What a build that was killed left behind is removed
+// first. While runners are busy it waits without a build in progress, so that
+// others can build meanwhile.
 func (m *BuildManager) ReconcileOnStartup(ctx context.Context, ins *ImageInspector, runnerArch string) (*ImageBuildProgress, error) {
+	if cleaned := m.gb.CleanInterrupted(ctx); len(cleaned) > 0 {
+		m.appendLog(fmt.Sprintf("[BUILD] Deleted VMs left behind by interrupted builds: %s", strings.Join(cleaned, ", ")))
+	}
+	var last *ImageBuildProgress
+	var tried []ImageBuildItem // not again, even if they still look stale
 	for {
-		// A build may already be running (the scaler rebuilding a missing image,
-		// or the operator). Wait for it instead of dropping the rest of the plan;
-		// if the operator cancelled it, leave the remaining builds to them.
-		if active := m.GetActiveBuild(); active != nil && active.Status == string(StatusBuilding) {
-			finished, err := m.waitForBuild(ctx, active.BuildID)
-			if err != nil {
-				return nil, err
-			}
-			if finished != nil && finished.Error == errCancelledByOperator {
-				return nil, nil
-			}
-		}
-
-		items, err := m.planStartup(ctx, ins, runnerArch)
+		items, err := m.nextStartupItems(ctx, ins, runnerArch, tried)
 		if err != nil || len(items) == 0 {
-			return nil, err
+			return last, err
 		}
-
 		p, err := m.TriggerBuild(ctx, ImageBuildRequest{Items: items, Trigger: "startup"})
 		if errors.Is(err, ErrBuildInProgress) {
 			continue // another build started meanwhile: wait for it, then re-plan
 		}
-		return p, err
+		if err != nil || len(items) == 1 {
+			return cmp.Or(p, last), err
+		}
+		last = p
+		finished, err := m.waitForBuild(ctx, p.BuildID)
+		if err != nil {
+			return last, err
+		}
+		if last = finished; !finished.deferred {
+			return last, nil
+		}
+		tried = append(tried, finished.Items...)
 	}
 }
 
+// nextStartupItems waits for a build in progress and for idle runners, then
+// returns what still needs building, except tried.
+func (m *BuildManager) nextStartupItems(ctx context.Context, ins *ImageInspector, runnerArch string, tried []ImageBuildItem) ([]ImageBuildItem, error) {
+	// A build may already be running (the scaler rebuilding a missing image, or
+	// the operator). Wait for it instead of dropping the rest of the plan; if the
+	// operator cancelled it, leave the remaining builds to them.
+	if active := m.GetActiveBuild(); active != nil && active.Status == string(StatusBuilding) {
+		finished, err := m.waitForBuild(ctx, active.BuildID)
+		if err != nil || (finished != nil && finished.Error == errCancelledByOperator) {
+			return nil, err
+		}
+	}
+	items, err := m.planStartup(ctx, ins, runnerArch, tried)
+	if err != nil || len(items) == 0 {
+		return nil, err
+	}
+	waited := m.waitUntilIdle(ctx)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	if waited { // for long, maybe: others may have built something
+		return m.planStartup(ctx, ins, runnerArch, tried)
+	}
+	return items, nil
+}
+
 // planStartup inspects the images (re-trying VM status while a configured
-// bridge may still be starting) and returns what needs building.
-func (m *BuildManager) planStartup(ctx context.Context, ins *ImageInspector, runnerArch string) ([]ImageBuildItem, error) {
+// bridge may still be starting) and returns what needs building, except tried.
+func (m *BuildManager) planStartup(ctx context.Context, ins *ImageInspector, runnerArch string, tried []ImageBuildItem) ([]ImageBuildItem, error) {
 	st, known := ins.InspectWithVMKnown(ctx)
 	retries := reconcileVMRetries
 	if bridge := os.Getenv("HOST_VM_BRIDGE_URL"); bridge == "" || bridge == "none" {
@@ -106,7 +142,13 @@ func (m *BuildManager) planStartup(ctx context.Context, ins *ImageInspector, run
 		st, known = ins.InspectWithVMKnown(ctx)
 	}
 
-	items := PlanStartupBuilds(st, runnerArch, runtime.GOARCH)
+	planned := slices.DeleteFunc(PlanStartupBuilds(st, runnerArch, runtime.GOARCH), func(it ImageBuildItem) bool {
+		return slices.ContainsFunc(tried, func(t ImageBuildItem) bool { return t.Kind == it.Kind && t.Arch == it.Arch })
+	})
+	items := m.dueItems(planned)
+	if len(items) == 0 && len(planned) > 0 {
+		return nil, nil
+	}
 	if len(items) == 0 {
 		m.appendLog("[BUILD] Startup check: all runner images up to date")
 		return nil, nil
@@ -117,6 +159,50 @@ func (m *BuildManager) planStartup(ctx context.Context, ins *ImageInspector, run
 	}
 	m.appendLog(fmt.Sprintf("[BUILD] Startup check: %d image(s) to build: %s", len(items), strings.Join(names, ", ")))
 	return items, nil
+}
+
+// dueItems drops the images whose last build failed and is not to be repeated yet.
+func (m *BuildManager) dueItems(items []ImageBuildItem) []ImageBuildItem {
+	return slices.DeleteFunc(slices.Clone(items), func(it ImageBuildItem) bool {
+		f, failed := m.gb.failureOf(it.Kind, it.Arch, m.gb.contentOf(it.Kind, m.dockerDir))
+		if !failed || !time.Now().Before(f.RetryAt) {
+			return false
+		}
+		m.appendLog(fmt.Sprintf("[BUILD] Startup check: not rebuilding %s/%s before %s, it failed %d time(s): %s",
+			it.Kind, it.Arch, f.RetryAt.Format(time.RFC3339), f.Count, f.Error))
+		return true
+	})
+}
+
+// isBusy reports whether a runner is, or may be, executing a job.
+func (m *BuildManager) isBusy() bool {
+	m.mu.RLock()
+	busy := m.busy
+	m.mu.RUnlock()
+	return busy != nil && busy()
+}
+
+// waitUntilIdle waits until no runner is busy, at most idleWaitMax: an image
+// build competes with running jobs for the host's CPU and memory. It reports
+// whether it had to wait.
+func (m *BuildManager) waitUntilIdle(ctx context.Context) (waited bool) {
+	if !m.isBusy() {
+		return false
+	}
+	m.appendLog(fmt.Sprintf("[BUILD] Waiting for the running jobs before building images (at most %s)", idleWaitMax))
+	deadline := time.Now().Add(idleWaitMax)
+	for m.isBusy() {
+		if !time.Now().Before(deadline) {
+			m.appendLog("[BUILD] Runners are still busy; building images anyway")
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return true
+		case <-time.After(idlePollInterval):
+		}
+	}
+	return true
 }
 
 // waitForBuild blocks until build id is no longer building and returns its

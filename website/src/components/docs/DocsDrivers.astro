@@ -32,6 +32,13 @@
   <code>runzero-vm-base-&lt;arch&gt;</code>). Subsequent VM jobs spin up in
   seconds by cloning the base image!
 </p>
+<p>
+  Images are built one at a time, in a VM limited to 2 CPUs and 4 GB that is
+  deleted however the build ends. The old image stays in use until the new one
+  is ready. Builds at start-up wait for running jobs without holding up those
+  you start yourself, and a failed build is not repeated at every start; the
+  dashboard shows why it failed.
+</p>
 
 <h3 id="docker-driver">
   🐳 Docker Container Driver (<code>RUNNER_BACKEND=docker</code>)

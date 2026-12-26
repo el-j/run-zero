@@ -105,32 +105,6 @@ func TestBuilder_ListVMsErrorsAndEvents(t *testing.T) {
 	}
 }
 
-func TestBuildBaseImage_StaleAndPromoteFailure(t *testing.T) {
-	var promoteFails bool
-	mock := &mockExecutor{runFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		if name == "orbctl" && len(args) > 0 {
-			switch args[0] {
-			case "list":
-				return []byte(vmListJSON("stopped")), nil
-			case "rename", "clone":
-				if promoteFails {
-					return nil, errors.New("nope")
-				}
-			}
-		}
-		return nil, nil
-	}}
-	gb := NewGoldenBuilder(Config{StateDir: t.TempDir(), CPUs: "2", Memory: "4G"}, mock)
-	promoteFails = true
-	if built, err := gb.BuildBaseImage(context.Background(), "arm64"); err == nil || built {
-		t.Errorf("expected promotion failure, got %v %v", built, err)
-	}
-	promoteFails = false
-	if built, err := gb.BuildBaseImage(context.Background(), "arm64"); err != nil || !built {
-		t.Errorf("expected stale rebuild success, got %v %v", built, err)
-	}
-}
-
 func TestNewImageInspectorAndManagerDefaults(t *testing.T) {
 	work := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(work, "docker"), 0o755); err != nil {
@@ -247,22 +221,6 @@ func TestInspect_FetchVMsFromBridge(t *testing.T) {
 	}
 }
 
-func TestPromoteStaging_DeletesExistingBase(t *testing.T) {
-	var deleted bool
-	mock := &mockExecutor{runFunc: func(ctx context.Context, name string, args ...string) ([]byte, error) {
-		if len(args) > 0 && args[0] == "list" {
-			return []byte(`[{"name":"other"},{"name":"base"}]`), nil
-		}
-		if len(args) > 2 && args[0] == "delete" && args[2] == "base" {
-			deleted = true
-		}
-		return nil, nil
-	}}
-	if err := NewGoldenBuilder(Config{}, mock).PromoteStaging(context.Background(), "stage", "base"); err != nil || !deleted {
-		t.Errorf("err=%v deleted=%v", err, deleted)
-	}
-}
-
 func TestBuildManager_GetBuildByIDAndEmptyStates(t *testing.T) {
 	m, _ := newTestManager(t, nil)
 	if m.GetActiveBuild() != nil {
@@ -319,7 +277,8 @@ func TestBuildManager_FullBuildSuccess(t *testing.T) {
 func TestBuildManager_VMOnlyAndContainerOnlyArchSelection(t *testing.T) {
 	fakeDocker(t, "exit 0")
 	t.Setenv("HOST_VM_BRIDGE_URL", "")
-	m, _ := newTestManager(t, nil)
+	b, o := orbRig(t)
+	m := NewBuildManager(b, o, nil, nil)
 	if _, err := m.TriggerBuild(context.Background(), ImageBuildRequest{Target: "vm", Arch: "amd64"}); err != nil {
 		t.Fatal(err)
 	}
@@ -568,18 +527,5 @@ func TestBuildVMImageViaBridge_ContextCancelSendsCancel(t *testing.T) {
 		if !errors.Is(err, context.DeadlineExceeded) || cancels.Load() != 1 {
 			t.Errorf("token=%q err=%v cancels=%d", token, err, cancels.Load())
 		}
-	}
-}
-
-func TestBuildVMImageViaBridge_BadPollURL(t *testing.T) {
-	fastPoll(t)
-	t.Setenv("RUNZERO_BRIDGE_TOKEN", "")
-	// A build id containing a control character makes the poll URL unparsable.
-	srv := bridgeStub(t, "bad\u007fid", []func(http.ResponseWriter, *http.Request){jsonPoll(ImageBuildProgress{})}, nil)
-	m, _ := newTestManager(t, nil)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
-	defer cancel()
-	if err := m.buildVMImageViaBridge(ctx, srv.URL, "arm64"); err == nil {
-		t.Error("expected context error")
 	}
 }

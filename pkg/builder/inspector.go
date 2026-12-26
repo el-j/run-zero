@@ -73,6 +73,8 @@ func (ins *ImageInspector) Inspect(ctx context.Context) ImagesStatusResponse {
 func (ins *ImageInspector) InspectWithVMKnown(ctx context.Context) (ImagesStatusResponse, bool) {
 	vmImages, known := ins.inspectVMs(ctx)
 	containerImages := ins.inspectContainers(ctx)
+	ins.gb.annotateFailures("vm", ins.dockerDir, vmImages)
+	ins.gb.annotateFailures("container", ins.dockerDir, containerImages)
 
 	return ImagesStatusResponse{
 		VMImages:        vmImages,

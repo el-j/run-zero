@@ -182,6 +182,7 @@ func (b *BridgeDriver) SpawnRunner(ctx context.Context, spec RunnerSpec) (*state
 
 	var res struct {
 		RunnerID string `json:"runner_id"`
+		Name     string `json:"name"`
 		Error    string `json:"error"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
@@ -191,10 +192,14 @@ func (b *BridgeDriver) SpawnRunner(ctx context.Context, spec RunnerSpec) (*state
 		return nil, fmt.Errorf("bridge spawn error: %s", res.Error)
 	}
 
+	name := res.Name
+	if name == "" { // a bridge that does not say; every VM engine names its machines so
+		name = orbstackMachineName(spec.Name)
+	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	info := &state.RunnerInfo{
 		ID:         res.RunnerID,
-		Name:       spec.Name,
+		Name:       name,
 		Status:     "running",
 		State:      "running",
 		TargetRepo: spec.Repo,

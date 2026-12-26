@@ -365,7 +365,7 @@ func (r *Router) driverFor(backend string) RunnerDriver {
 		return r.dockerDriver
 	case (b == "tart" || b == "macos" || b == "macos-vm") && r.macosDriver != nil:
 		return r.macosDriver
-	case (b == "windows" || b == "windows-vm" || b == "utm" || b == "qemu") && r.windowsDriver != nil:
+	case (b == "windows" || b == "windows-vm" || b == "utm" || b == "qemu" || b == HypervisorUTM || b == HypervisorParallels) && r.windowsDriver != nil:
 		return r.windowsDriver
 	}
 	return nil

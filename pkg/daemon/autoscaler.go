@@ -61,6 +61,7 @@ type Scaler struct {
 	cachedWorkflows    int
 	lastHistoryRefresh time.Time
 	historyRunning     atomic.Bool
+	fleetKnown         atomic.Bool // a cycle has published the fleet
 	// runnersFinished is set when a runner's job ended, so the finished job
 	// shows up in history without waiting for the 5-minute sweep.
 	runnersFinished  atomic.Bool

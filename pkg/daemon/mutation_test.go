@@ -240,7 +240,7 @@ func TestInitReaper_KillsLeftoverEmulatorsOnTheHost(t *testing.T) {
 	if err := initReaper(&config.Config{}, nil, nil).ReapOrphanedEmulators(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
-	if len(rec.calls) != 1 || rec.calls[0] != "pkill -f qemu-system-" {
+	if strings.Join(rec.calls, ";") != "pgrep -f qemu-system-;pkill -f qemu-system-" {
 		t.Fatalf("ran %v", rec.calls)
 	}
 }

@@ -562,8 +562,9 @@
           <code>7200</code>
         </td>
         <td>
-          Reap a runner GitHub has reported busy for longer than this (stuck
-          job).
+          Stop a runner GitHub has reported busy for longer than this if its job
+          reached no new step in that time and it verifiably has no worker
+          process. A job that still runs is never stopped by this.
         </td>
       </tr>
       <tr>

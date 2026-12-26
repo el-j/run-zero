@@ -33,6 +33,9 @@ type fakeGH struct {
 	hits   []string
 }
 
+// dropped as a code closes the connection without an answer, as after a timeout.
+const dropped = -1
+
 func (f *fakeGH) handler(w http.ResponseWriter, r *http.Request) {
 	key := r.URL.Path
 	if q := r.URL.Query().Get("status"); q != "" {
@@ -43,6 +46,9 @@ func (f *fakeGH) handler(w http.ResponseWriter, r *http.Request) {
 	body, ok := f.routes[key]
 	code := f.codes[key]
 	f.mu.Unlock()
+	if code == dropped {
+		panic(http.ErrAbortHandler)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-RateLimit-Remaining", "4990")
 	w.Header().Set("X-RateLimit-Limit", "5000")
@@ -340,7 +346,14 @@ func TestScaleCycle_ReaperRemovesOrphansAndRecollects(t *testing.T) {
 	}}
 	s, st := newTestScaler(t, baseCfg("o/r", "el-j/herbful"), gh, drv, nil, "o/r", "el-j/herbful")
 	s.reaper = reaper.NewReaper(drv, gh, reaper.DefaultTimeouts())
+	now := time.Now().Add(-181 * time.Second)
+	s.reaper.Now = func() time.Time { return now }
 
+	s.ScaleCycle(context.Background())
+	if len(drv.stopped) != 0 {
+		t.Fatalf("missing from one listing only, but stopped %v", drv.stopped)
+	}
+	now = time.Now()
 	s.ScaleCycle(context.Background())
 
 	if len(drv.stopped) != 1 || drv.stopped[0] != "orphan" {

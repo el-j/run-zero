@@ -357,3 +357,45 @@ func TestHealth_ListsTartOnlyWhenReady(t *testing.T) {
 		}
 	}
 }
+
+// The daemon waits for the bridge's build before it builds containers.
+func TestImages_ShowTheActiveBuildAndShutdownEndsIt(t *testing.T) {
+	s := newTestServer(t, "", nil)
+	s.port = freePort(t)
+	provisioning, deleted := make(chan struct{}, 1), make(chan struct{}, 9)
+	ex := fakeExec{run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		switch {
+		case name == "orb":
+			provisioning <- struct{}{}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		case args[0] == "delete":
+			deleted <- struct{}{}
+			return nil, nil
+		case args[0] == "list" && len(provisioning) > 0 && len(deleted) == 0:
+			return []byte(`[{"id":"1","name":"runzero-vm-base-arm64-building","state":"running"}]`), nil
+		}
+		return []byte("[]"), nil
+	}}
+	s.gb = builder.NewGoldenBuilder(builder.Config{StateDir: t.TempDir()}, ex)
+	s.buildMgr = builder.NewBuildManager(s.gb, ex, nil, nil)
+	if _, err := s.buildMgr.TriggerBuild(context.Background(), builder.ImageBuildRequest{Target: "vm", Arch: "arm64"}); err != nil {
+		t.Fatal(err)
+	}
+	for len(provisioning) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/images", nil))
+	if !strings.Contains(rec.Body.String(), `"active_build":{"build_id"`) {
+		t.Errorf("no active build in %s", rec.Body)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(deleted) != 1 {
+		t.Error("the bridge ended before the staging VM was deleted")
+	}
+}
