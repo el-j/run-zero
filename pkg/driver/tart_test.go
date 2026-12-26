@@ -154,6 +154,9 @@ func TestTartDriver_SpawnRunner_Lifecycle(t *testing.T) {
 		t.Fatalf("must wait for the guest first: %v", got)
 	}
 	script := mock.calls[4][5]
+	if !strings.HasPrefix(script, "mkdir -p '/Users/admin'; nohup ") {
+		t.Errorf("the start must not wait for the job: %.60s", script)
+	}
 	for _, missing := range []string{"setsid", "timeout 6h"} {
 		if strings.Contains(script, missing) {
 			t.Errorf("macOS has no %s", missing)
@@ -282,6 +285,7 @@ func TestTartDriver_ListRunners(t *testing.T) {
 	jsonOutput := `[
 		{"Name": "runzero-vm-1", "Running": true, "State": "running"},
 		{"Name": "runzero-vm-2", "Running": false, "State": "stopped"},
+		{"Name": "runzero-macos-base", "Running": false, "State": "stopped"},
 		{"Name": "ignored-vm", "Running": true, "State": "running"}
 	]`
 	store := NewInstanceStore("")
@@ -442,5 +446,25 @@ func TestTartDriver_Ready(t *testing.T) {
 	d.executor, d.hostArch = &mockExecutor{}, "amd64"
 	if d.Ready(ctx) {
 		t.Error("not ready on Intel")
+	}
+}
+
+func TestMacRunnerLabels(t *testing.T) {
+	for _, c := range []struct {
+		spec RunnerSpec
+		want string
+	}{
+		{RunnerSpec{Arch: "arm64"}, "self-hosted,local,macos"},
+		{RunnerSpec{Labels: []string{"self-hosted", "macOS", " ", "ARM64"}, ExtraLabels: []string{"macos-15"}}, "self-hosted,local,macos,ARM64,macos-15"},
+	} {
+		if got := macRunnerLabels(c.spec); got != c.want {
+			t.Errorf("got %s, want %s", got, c.want)
+		}
+	}
+	script := macGuestScript{Home: "/Users/admin", Finish: "true"}.script()
+	for _, want := range []string{"--no-default-labels", "PATH=" + macGuestPath} {
+		if !strings.Contains(script, want) {
+			t.Errorf("script lacks %q", want)
+		}
 	}
 }
