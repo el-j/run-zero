@@ -358,3 +358,40 @@ esac`,
 		t.Errorf("started another one: %v", err)
 	}
 }
+
+// GitHub said itself that this runner's job is over, so nothing needs a look.
+func TestRunnerWhoseJobIsOverIsStoppedWithoutALook(t *testing.T) {
+	c := newChaosRig(t)
+	c.noProbe()
+	c.setJobs(`[]`)
+	c.gh.routes["/repos/o/r/actions/jobs/1"] = `{"id":1,"run_id":101,"status":"completed","conclusion":"success","runner_name":"` + c.name + `"}`
+	c.run(time.Minute, func(int) {})
+	if len(c.drv.stopped) != 1 {
+		t.Fatalf("stopped %v", c.drv.stopped)
+	}
+}
+
+// One run whose jobs GitHub fails to list must not keep the others waiting.
+func TestJobsOfOtherRunsAreServedWhenOneRunCannotBeListed(t *testing.T) {
+	r := newReaperRig(t, routingCfg("zero"), hostedJob, 500)
+	r.gh.routes["/repos/o/r/actions/runs?status=queued"] = `{"workflow_runs":[{"id":102,"status":"queued"},{"id":101,"status":"queued"}]}`
+	r.gh.codes["/repos/o/r/actions/runs/102/jobs"] = http.StatusBadGateway
+	r.cycle()
+	if len(r.drv.spawned) != 1 {
+		t.Fatalf("spawned %d", len(r.drv.spawned))
+	}
+}
+
+// When GitHub fails to list the job a runner may have, one look without a worker
+// process is not enough to stop it.
+func TestRunnerWhoseJobsCannotBeListedNeedsMoreThanOneLook(t *testing.T) {
+	c := newChaosRig(t)
+	c.host.active = false
+	c.runJobs(http.StatusBadGateway, `{}`)
+	c.run(4*time.Minute, func(int) { c.listing("", http.StatusOK) })
+	c.assertUntouched(t, "jobs of the run not listed")
+	c.run(2*time.Minute, func(int) {})
+	if len(c.drv.stopped) != 1 {
+		t.Fatalf("dead runner kept: %v", c.drv.stopped)
+	}
+}
