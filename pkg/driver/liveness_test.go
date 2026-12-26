@@ -178,6 +178,8 @@ func TestLocate(t *testing.T) {
 		"router: unknown, may be a VM":     {NewRouter(lists("x", "running"), fails, "", true, nil), state.RunnerInfo{Name: vmName}, false, false},
 		"router: unknown, engine absent":   {NewRouter(lists("x", "running"), absent, "", true, nil), state.RunnerInfo{Name: vmName}, false, true},
 		"router: unknown, found in the VM": {NewRouter(fails, lists(vmName, "running"), "", true, nil), state.RunnerInfo{Name: vmName}, true, true},
+		"router: own engine not set up":    {NewRouter(lists("x", "running"), nil, "", true, nil), state.RunnerInfo{Name: vmName, Backend: "orbstack"}, false, false},
+		"router: unknown backend":          {NewRouter(lists("x", "running"), nil, "", true, nil), state.RunnerInfo{Name: vmName, Backend: "podman"}, false, false},
 		"router: no docker":                {NewRouter(nil, lists("x", "running"), "", true, nil), state.RunnerInfo{Name: dockerName}, false, true},
 	} {
 		if present, known := Locate(context.Background(), c.d, c.runner); present != c.present || known != c.known {

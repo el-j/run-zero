@@ -43,12 +43,14 @@ func holds(ctx context.Context, d RunnerDriver, name string) (bool, error) {
 }
 
 // RunnerPresent asks the backend runner is recorded on, or, when that is not
-// known, every one that may hold a runner of its name.
+// recorded, every one that may hold a runner of its name.
 func (r *Router) RunnerPresent(ctx context.Context, runner state.RunnerInfo) (present, known bool) {
 	owner := r.driverFor(runner.Backend)
 	drivers := []RunnerDriver{owner}
 	switch {
 	case owner != nil:
+	case runner.Backend != "":
+		return false, false // that backend is not set up here (any more)
 	case orbstackMachineName(runner.Name) != runner.Name:
 		drivers = []RunnerDriver{r.dockerDriver} // no VM can have this name
 	default:
