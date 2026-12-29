@@ -4,7 +4,7 @@ import { jsonResponse, mountDashboard, stubFetch } from "../test/helpers";
 import { fleet } from "../test/factories";
 import { dom } from "./dom";
 
-const data = vi.hoisted(() => ({ refreshState: vi.fn(), loadCacheStats: vi.fn() }));
+const data = vi.hoisted(() => ({ refreshState: vi.fn(), loadCacheStats: vi.fn(), loadCacheHealth: vi.fn() }));
 vi.mock("./data", () => data);
 const renderState = vi.hoisted(() => vi.fn());
 vi.mock("./render/state", () => ({ renderState }));
@@ -72,6 +72,9 @@ describe("startStreams", () => {
     expect(data.refreshState).toHaveBeenCalledTimes(2);
     expect(data.loadCacheStats).toHaveBeenCalledTimes(1);
     expect(modal.refresh).toHaveBeenCalledTimes(1);
+    expect(data.loadCacheHealth).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(10000);
+    expect(data.loadCacheHealth).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
   });
 });

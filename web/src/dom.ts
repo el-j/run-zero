@@ -105,6 +105,7 @@ function queryDom() {
     actionsRemaining: document.getElementById("actions-remaining"),
     actionsUpdated: document.getElementById("actions-updated"),
     actionsStatus: document.getElementById("actions-status"),
+    cacheHealthBody: document.getElementById("cache-health-body"),
     btnPurgeAllCaches: document.getElementById("btn-purge-all-caches"),
     btnHeaderMenu: document.getElementById("btn-header-menu") as HTMLButtonElement | null,
     headerMenuBackdrop: document.getElementById("header-menu-backdrop") as HTMLElement | null,

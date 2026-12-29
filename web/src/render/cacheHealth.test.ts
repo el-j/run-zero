@@ -1,0 +1,119 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { mountDashboard } from "../../test/helpers";
+import { dom, initDom } from "../dom";
+import type { CacheHealth } from "../api/client";
+import { renderCacheHealth } from "./cacheHealth";
+
+const base = (over: Partial<CacheHealth> = {}): CacheHealth => ({
+  enabled: true,
+  proxies: [
+    { name: "npm", software: "Verdaccio", port: 49501, reachable: true, latency_ms: 7 },
+    {
+      name: "apt",
+      software: "apt-cacher-ng",
+      port: 49503,
+      reachable: true,
+      latency_ms: 12,
+      hit_rate_pct: 92.8,
+      hit_rate_basis: "bytes served from cache",
+    },
+    { name: "go", software: "Athens", port: 49500, reachable: false },
+  ],
+  folders: { available: true, folders: [{ name: "npm", bytes: 10, human: "10 B" }] },
+  runners_without_proxies: [],
+  ...over,
+});
+
+const html = () => dom.cacheHealthBody!.innerHTML;
+const text = () => dom.cacheHealthBody!.textContent!;
+
+beforeEach(() => {
+  mountDashboard();
+});
+
+describe("renderCacheHealth", () => {
+  it("lists proxies with status, port, latency and hit rate", () => {
+    renderCacheHealth(base());
+    const rows = dom.cacheHealthBody!.querySelectorAll("tbody tr");
+    expect(rows).toHaveLength(3);
+    expect(rows[0].classList.contains("ok")).toBe(true);
+    expect(rows[0].textContent).toContain(":49501");
+    expect(rows[0].textContent).toContain("7 ms");
+    expect(rows[0].querySelector(".cache-health-na")!.textContent).toBe("n/a");
+    expect(rows[1].textContent).toContain("92.8%");
+    expect(rows[1].innerHTML).toContain('title="bytes served from cache"');
+    expect(rows[2].classList.contains("down")).toBe(true);
+    expect(rows[2].textContent).toContain("unreachable");
+    expect(rows[2].querySelector(".cache-health-dot.down")).not.toBeNull();
+  });
+
+  it("falls back to an empty basis tooltip", () => {
+    const h = base();
+    h.proxies = [{ name: "apt", software: "x", port: 1, reachable: true, hit_rate_pct: 50 }];
+    renderCacheHealth(h);
+    expect(html()).toContain('title=""');
+    expect(text()).toContain("50.0%");
+  });
+
+  it("shows unreachable for a reachable proxy without a latency", () => {
+    const h = base();
+    h.proxies = [{ name: "npm", software: "x", port: 1, reachable: true }];
+    renderCacheHealth(h);
+    expect(text()).toContain("unreachable");
+  });
+
+  it("shows the warning banner only when a proxy is down", () => {
+    renderCacheHealth(base({ warning: "Proxy unreachable: go <b>" }));
+    const warn = dom.cacheHealthBody!.querySelector(".cache-health-warn")!;
+    expect(warn.getAttribute("role")).toBe("alert");
+    expect(warn.textContent).toBe("Proxy unreachable: go <b>");
+    renderCacheHealth(base());
+    expect(dom.cacheHealthBody!.querySelector(".cache-health-warn")).toBeNull();
+  });
+
+  it("says when proxies are disabled", () => {
+    renderCacheHealth(base({ enabled: false }));
+    expect(text()).toContain("Proxies are disabled");
+    renderCacheHealth(base());
+    expect(text()).not.toContain("Proxies are disabled");
+  });
+
+  it("lists folder sizes, marking partial sizes and an exhausted budget", () => {
+    renderCacheHealth(base());
+    expect(text()).toContain("10 B");
+    expect(text()).not.toContain("at least");
+    expect(text()).not.toContain("lower bounds");
+    renderCacheHealth(
+      base({
+        folders: {
+          available: true,
+          partial: true,
+          folders: [{ name: "go-pkg", bytes: 5, human: "5 B", partial: true }],
+        },
+      }),
+    );
+    expect(text()).toContain("at least 5 B");
+    expect(text()).toContain("lower bounds");
+  });
+
+  it("explains missing cache folders", () => {
+    renderCacheHealth(base({ folders: { available: false, folders: [] } }));
+    expect(text()).toContain("not visible to the daemon");
+  });
+
+  it("lists runners that started while a proxy was down", () => {
+    renderCacheHealth(base());
+    expect(text()).not.toContain("Runners without proxies");
+    renderCacheHealth(
+      base({ runners_without_proxies: [{ runner: "zero-1", proxies_down: ["go", "npm"] }] }),
+    );
+    expect(text()).toContain("Runners without proxies");
+    expect(text()).toContain("zero-1 started while go, npm was down");
+  });
+
+  it("does nothing without the panel", () => {
+    document.getElementById("cache-health-body")!.remove();
+    initDom();
+    expect(() => renderCacheHealth(base())).not.toThrow();
+  });
+});

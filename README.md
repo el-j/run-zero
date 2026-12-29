@@ -284,6 +284,31 @@ on any host other than `localhost`/`127.0.0.1` unless that host is explicitly tr
 both runner engines set this automatically alongside `PIP_INDEX_URL` wherever the index isn't reached via
 `localhost`; uv has no equivalent restriction.
 
+### 🩺 Cache & Dependency Proxies panel
+
+The dashboard's **Cache & Dependency Proxies** panel (API: `GET /api/cache/health`) shows, per proxy, a status dot,
+port, probe latency and hit rate, plus the size of each folder under `HOST_CACHE_DIR`.
+
+- **Reachability** is a short read-only HTTP probe, cached for 30 seconds. The daemon tries the compose service name
+  (it runs on `runner-network`), then `host.docker.internal`, then `localhost`; set `CACHE_PROXY_HOST` to probe one
+  host instead.
+- **Hit rate** is shown only where the proxy exposes one without side effects: apt-cacher-ng, from the plain
+  `/acng-report.html` page (bytes served from cache since the proxy started: `1 - fetched / served`). It never
+  triggers a log count. Every other proxy shows `n/a`; no number is ever estimated.
+- **Folder sizes** are computed lazily, cached for five minutes, and stop at 200k entries or 3 seconds. A stopped scan
+  is marked "at least" and the panel says the list may be incomplete. The folder list is empty when `HOST_CACHE_DIR` is
+  not mounted into the daemon.
+- **Warning:** when a proxy is unreachable the panel turns red: runners started now fall back to the public registries
+  silently (`docker/start.sh` and the VM guest setup check each proxy once, at runner start).
+- **Runners without proxies:** at spawn time the daemon probes the proxies (result at most 30 seconds old) and
+  remembers the ones that were down for that runner, so the panel can list "runner X started while go was down". This
+  lives in memory: it is lost when the daemon restarts, and it does not inspect a runner's real environment.
+
+What the panel does **not** guarantee: a reachable proxy does not prove a job used it, and a hit rate is for the
+whole proxy, not one run. HTTPS apt repositories bypass apt-cacher-ng (it only caches plain HTTP). The
+`actions/cache` step is not served locally unless the opt-in [local Actions cache](#-local-actions-cache) is enabled.
+Registry-mirror, devpi, Verdaccio, Athens and kellnr traffic is not measured at all.
+
 ### 🪐 OrbStack VM Local Disk Caching
 
 The proxy registries above cache package *downloads* over the network. Package managers also keep a local,

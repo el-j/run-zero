@@ -1,5 +1,6 @@
 import { client, type CacheStats } from "./api/client";
 import { dom } from "./dom";
+import { renderCacheHealth } from "./render/cacheHealth";
 import { renderState } from "./render/state";
 import { state } from "./state";
 import { setConnectionStatus } from "./ui";
@@ -45,6 +46,20 @@ export async function loadCacheStats() {
     });
   } catch (err) {
     console.warn("Could not refresh cache stats:", err);
+  }
+}
+
+/**
+ * Fetches proxy and cache-folder health and renders the panel. A failed fetch
+ * keeps the previous rendering.
+ */
+export async function loadCacheHealth() {
+  try {
+    const data = await client.getCacheHealth();
+    state.latestCacheHealth = data;
+    renderCacheHealth(data);
+  } catch (err) {
+    console.warn("Could not refresh cache health:", err);
   }
 }
 
