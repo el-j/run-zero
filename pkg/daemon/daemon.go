@@ -42,6 +42,23 @@ var startupReconcile = func(ctx context.Context, m *builder.BuildManager, ins *b
 	_, _ = m.ReconcileOnStartup(ctx, ins, runnerArch)
 }
 
+// wireScaler lets the scaler rebuild images and note proxy outages, and keeps
+// image builds from starting while the scaler may be busy.
+func wireScaler(scaler *Scaler, buildMgr *builder.BuildManager, srv *api.Server) {
+	scaler.SetImageBuilder(buildMgr)
+	scaler.SetCacheProbe(cacheProbeFor(srv))
+	buildMgr.SetBusyCheck(scaler.MayBeBusy)
+}
+
+// cacheProbeFor returns the dashboard's proxy monitor, so the spawn-time notes
+// show up on its panel, or a private one when the dashboard is off.
+func cacheProbeFor(srv *api.Server) CacheProbe {
+	if srv != nil {
+		return srv.CacheHealth()
+	}
+	return cachehealth.New(cachehealth.DefaultClient(), os.Getenv)
+}
+
 // NewDaemon initializes a new daemon instance.
 func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *Daemon {
 	st := state.NewState(cfg.MaxRunners, version, nil)
@@ -80,13 +97,7 @@ func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *D
 		buildMgr = builder.NewBuildManager(nil, nil, st.AppendLog, nil)
 		inspector = builder.NewImageInspector(nil, nil)
 	}
-	scaler.SetImageBuilder(buildMgr)
-	if srv != nil {
-		scaler.SetCacheProbe(srv.CacheHealth())
-	} else {
-		scaler.SetCacheProbe(cachehealth.New(cachehealth.DefaultClient(), os.Getenv))
-	}
-	buildMgr.SetBusyCheck(scaler.MayBeBusy)
+	wireScaler(scaler, buildMgr, srv)
 
 	providerMgr := provider.NewManager()
 	if cfg.ProvidersConfigFile != "" {

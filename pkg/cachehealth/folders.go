@@ -3,7 +3,8 @@ package cachehealth
 import (
 	"io/fs"
 	"os"
-	"sort"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/el-j/run-zero/pkg/cache"
@@ -73,7 +74,7 @@ func sizeFolders(fsys fs.FS, b Budget, now func() time.Time) FolderSizes {
 			break
 		}
 	}
-	sort.Slice(res.Folders, func(i, j int) bool { return res.Folders[i].Name < res.Folders[j].Name })
+	slices.SortFunc(res.Folders, func(a, b Folder) int { return strings.Compare(a.Name, b.Name) })
 	return res
 }
 

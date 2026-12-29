@@ -369,3 +369,60 @@ func writeFile(path string, n int) error {
 	}
 	return os.WriteFile(path, make([]byte, n), 0o644)
 }
+
+func TestBoundaries(t *testing.T) {
+	// Everything fetched, nothing from cache: 0%, a valid reading.
+	if r, err := AptHitRate(`<td>Data fetched:</td><td>1 MiB</td></tr><td>Data served:</td><td>1 MiB</td></tr>`); err != nil || r != 0 {
+		t.Errorf("fetched == served: %v %v", r, err)
+	}
+	if b := DefaultBudget(); b.MaxEntries != 200_000 || b.MaxTime != 3*time.Second {
+		t.Errorf("budget = %+v", b)
+	}
+	frozen := func() time.Time { return time.Unix(0, 0) }
+	// Exactly MaxEntries files fit; one more does not.
+	if res := sizeFolders(treeFS(), Budget{MaxEntries: 4, MaxTime: time.Hour}, frozen); res.Partial {
+		t.Errorf("4 files within a budget of 4: %+v", res)
+	}
+	if res := sizeFolders(treeFS(), Budget{MaxEntries: 3, MaxTime: time.Hour}, frozen); !res.Partial {
+		t.Error("4 files over a budget of 3")
+	}
+	// Reaching the deadline exactly is still inside the budget.
+	if res := sizeFolders(treeFS(), Budget{MaxEntries: 100, MaxTime: 0}, frozen); res.Partial {
+		t.Errorf("deadline not yet passed: %+v", res)
+	}
+}
+
+func TestTTLBoundaries(t *testing.T) {
+	c := &clock{t: time.Unix(1000, 0)}
+	f := &fakeDoer{pages: allUp()}
+	m := newMon(f, c)
+	m.Statuses(context.Background())
+	n := f.callCount()
+	c.add(probeTTL)
+	m.Statuses(context.Background())
+	if f.callCount() == n {
+		t.Error("a probe exactly 30s old must be refreshed")
+	}
+
+	dir := t.TempDir()
+	if err := writeFile(dir+"/npm/a", 1); err != nil {
+		t.Fatal(err)
+	}
+	m.Folders(dir)
+	if err := writeFile(dir+"/npm/b", 1); err != nil {
+		t.Fatal(err)
+	}
+	c.add(folderTTL)
+	if got := m.Folders(dir).Folders[0].Bytes; got != 2 {
+		t.Errorf("sizes exactly 5m old must be recomputed, got %d", got)
+	}
+}
+
+func TestStatus400IsDown(t *testing.T) {
+	pages := map[string]fakeResp{"http://athens:3000/": {status: 400}}
+	m := newMon(&fakeDoer{pages: pages}, &clock{t: time.Unix(1, 0)})
+	m.Proxies = []Proxy{DefaultProxies()[1]}
+	if m.Statuses(context.Background())[0].Reachable {
+		t.Error("HTTP 400 must count as down")
+	}
+}

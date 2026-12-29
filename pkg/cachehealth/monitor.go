@@ -4,7 +4,8 @@ import (
 	"context"
 	"io"
 	"net/http"
-	"sort"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -190,6 +191,6 @@ func (m *Monitor) notesFor(live []string) []SpawnNote {
 		}
 		out = append(out, SpawnNote{Runner: name, ProxiesDown: down})
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Runner < out[j].Runner })
+	slices.SortFunc(out, func(a, b SpawnNote) int { return strings.Compare(a.Runner, b.Runner) })
 	return out
 }

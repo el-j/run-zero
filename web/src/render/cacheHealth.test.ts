@@ -116,4 +116,39 @@ describe("renderCacheHealth", () => {
     initDom();
     expect(() => renderCacheHealth(base())).not.toThrow();
   });
+
+  it("renders exactly the expected text, with nothing between the parts", () => {
+    const h = base({
+      folders: {
+        available: true,
+        folders: [
+          { name: "npm", bytes: 10, human: "10 B" },
+          { name: "go-pkg", bytes: 20, human: "20 B" },
+        ],
+      },
+      runners_without_proxies: [
+        { runner: "a", proxies_down: ["go"] },
+        { runner: "b", proxies_down: ["npm"] },
+      ],
+    });
+    renderCacheHealth(h);
+    const squash = (el: Element) => el.textContent!.replace(/\s+/g, " ").trim();
+    expect(squash(dom.cacheHealthBody!.querySelector("tbody")!)).toBe(
+      "npm Verdaccio :49501 7 ms n/a apt apt-cacher-ng :49503 12 ms 92.8% go Athens :49500 unreachable n/a",
+    );
+    expect(squash(dom.cacheHealthBody!.querySelector(".cache-health-folders")!)).toBe(
+      "npm10 Bgo-pkg20 B",
+    );
+    expect(squash(dom.cacheHealthBody!.querySelector(".cache-health-runners")!)).toBe(
+      "a started while go was downb started while npm was down",
+    );
+    expect(squash(dom.cacheHealthBody!)).toBe(
+      "ProxyPortLatencyHit rate npm Verdaccio :49501 7 ms n/a apt apt-cacher-ng :49503 12 ms 92.8% go Athens :49500 unreachable n/a Cache folders npm10 Bgo-pkg20 B Runners without proxiesa started while go was downb started while npm was down",
+    );
+    renderCacheHealth(base({ folders: { available: true, folders: [] } }));
+    expect(squash(dom.cacheHealthBody!)).toBe(
+      "ProxyPortLatencyHit rate npm Verdaccio :49501 7 ms n/a apt apt-cacher-ng :49503 12 ms 92.8% go Athens :49500 unreachable n/a Cache folders",
+    );
+    expect(dom.cacheHealthBody!.querySelectorAll(".cache-health-note")).toHaveLength(0);
+  });
 });
