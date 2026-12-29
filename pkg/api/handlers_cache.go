@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/el-j/run-zero/pkg/cache"
+	"github.com/el-j/run-zero/pkg/cachehealth"
 	"github.com/el-j/run-zero/pkg/config"
 	"github.com/el-j/run-zero/pkg/state"
 )
@@ -81,4 +82,22 @@ func handleCleanCacheLegacy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeError(w, http.StatusGone, "This action was removed; use POST /api/cache/purge")
+}
+
+// handleCacheHealth answers GET /api/cache/health: whether the local
+// dependency proxies are reachable, cache folder sizes and the runners that
+// were started while a proxy was down.
+func handleCacheHealth(cfg *config.Config, st *state.State, mon *cachehealth.Monitor) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			writeError(w, http.StatusMethodNotAllowed, "Method not allowed")
+			return
+		}
+		snap := cfg.Snapshot()
+		var live []string
+		for _, ri := range st.GetSnapshot().Runners {
+			live = append(live, ri.Name)
+		}
+		writeJSON(w, http.StatusOK, mon.Report(r.Context(), snap.ProxiesEnabled, snap.HostCacheDir, live))
+	}
 }

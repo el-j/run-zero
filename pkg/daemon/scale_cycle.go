@@ -383,6 +383,10 @@ func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.Queued
 	if hostedLabel != "" {
 		spec.ExtraLabels = []string{hostedLabel}
 	}
+	var proxiesDown []string
+	if s.cacheProbe != nil && spec.Proxies {
+		proxiesDown = s.cacheProbe.Down(ctx)
+	}
 	info, err := s.driver.SpawnRunner(ctx, spec)
 	if err != nil {
 		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ❌ Failed to spawn %s runner for %s: %v", backend, repo, err))
@@ -391,6 +395,10 @@ func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.Queued
 	}
 	delete(s.spawnBackoff, spawnKey)
 	s.spawnLabels[info.Name] = spec.RegistrationLabels()
+	if len(proxiesDown) > 0 {
+		s.cacheProbe.NoteSpawn(info.Name, proxiesDown)
+		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ⚠️ Runner '%s' started while the %s proxy was unreachable; it falls back to the public registries", info.Name, strings.Join(proxiesDown, ", ")))
+	}
 	if s.reaper != nil {
 		s.reaper.NoteHosted(*info)
 	}

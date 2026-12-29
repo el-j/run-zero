@@ -3,12 +3,14 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/el-j/run-zero/pkg/api"
 	"github.com/el-j/run-zero/pkg/builder"
+	"github.com/el-j/run-zero/pkg/cachehealth"
 	"github.com/el-j/run-zero/pkg/config"
 	"github.com/el-j/run-zero/pkg/driver"
 	"github.com/el-j/run-zero/pkg/github"
@@ -79,6 +81,11 @@ func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *D
 		inspector = builder.NewImageInspector(nil, nil)
 	}
 	scaler.SetImageBuilder(buildMgr)
+	if srv != nil {
+		scaler.SetCacheProbe(srv.CacheHealth())
+	} else {
+		scaler.SetCacheProbe(cachehealth.New(cachehealth.DefaultClient(), os.Getenv))
+	}
 	buildMgr.SetBusyCheck(scaler.MayBeBusy)
 
 	providerMgr := provider.NewManager()
