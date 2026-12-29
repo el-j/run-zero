@@ -3684,3 +3684,79 @@ body {
 .settings-error[hidden] {
   display: none;
 }
+
+/* Cache & dependency proxy health panel */
+.cache-health-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.cache-health-table th {
+  text-align: left;
+  color: var(--text-dim);
+  font-weight: 500;
+  padding: 4px 8px;
+}
+.cache-health-table td {
+  padding: 6px 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+.cache-health-sw {
+  color: var(--text-dim);
+  margin-left: 6px;
+}
+.cache-health-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 8px;
+}
+.cache-health-dot.ok {
+  background: var(--emerald);
+  box-shadow: 0 0 6px var(--emerald-glow);
+}
+.cache-health-dot.down {
+  background: var(--crimson);
+  box-shadow: 0 0 6px var(--crimson-glow);
+}
+.cache-health-na {
+  color: var(--text-dim);
+}
+.cache-health-warn {
+  background: var(--crimson-dim);
+  border: 1px solid var(--border-crimson);
+  color: var(--crimson-light);
+  border-radius: var(--radius-sm);
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  font-size: 12px;
+}
+.cache-health-note {
+  color: var(--text-muted);
+  font-size: 12px;
+  margin: 6px 0;
+}
+.cache-health-sub {
+  color: var(--text-dim);
+  text-transform: uppercase;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  margin: 12px 0 4px;
+}
+.cache-health-folders,
+.cache-health-runners {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+}
+.cache-health-folders li {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+}
+.cache-health-runners li {
+  padding: 3px 0;
+  color: var(--solar-light);
+}

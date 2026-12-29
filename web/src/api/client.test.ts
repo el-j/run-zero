@@ -22,10 +22,12 @@ describe("RunZeroClient GET endpoints", () => {
     await c.getFleet();
     await c.getSettings();
     await c.getCacheStats();
+    await c.getCacheHealth();
     expect(fetchSpy.mock.calls.map((c) => c[0])).toEqual([
       "http://x/api/fleet",
       "http://x/api/settings",
       "http://x/api/cache",
+      "http://x/api/cache/health",
     ]);
   });
 
@@ -36,6 +38,7 @@ describe("RunZeroClient GET endpoints", () => {
     );
     await expect(client.getSettings()).rejects.toThrow("Failed to fetch settings");
     await expect(client.getCacheStats()).rejects.toThrow("Failed to fetch cache stats");
+    await expect(client.getCacheHealth()).rejects.toThrow("Failed to fetch cache health");
   });
 });
 

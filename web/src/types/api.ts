@@ -140,6 +140,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/cache/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Reachability, latency and hit rate of the local dependency proxies, plus cache folder sizes */
+        get: operations["Api_getCacheHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/cache/purge": {
         parameters: {
             query?: never;
@@ -341,12 +358,64 @@ export interface components {
             bytes: number;
             human_readable: string;
         };
+        /** @description Size of one top-level folder under HOST_CACHE_DIR */
+        CacheFolder: {
+            name: string;
+            /** Format: int64 */
+            bytes: number;
+            human: string;
+            /** @description The size budget ran out; bytes is a lower bound */
+            partial?: boolean;
+        };
+        /** @description Cache folder sizes, computed lazily under a time and entry budget */
+        CacheFolderSizes: {
+            /** @description False when HOST_CACHE_DIR is unset or not visible to the daemon */
+            available: boolean;
+            folders: components["schemas"]["CacheFolder"][];
+            partial?: boolean;
+        };
+        /** @description Health of the local dependency proxies and cache folders */
+        CacheHealth: {
+            /** @description PROXIES_ENABLED: when false runners are not pointed at the proxies */
+            enabled: boolean;
+            proxies: components["schemas"]["CacheProxyStatus"][];
+            /** @description Set when a proxy runners use is unreachable: new runners may fall back to public registries or fail to fetch */
+            warning?: string;
+            /** @description Set when CACHE_PROXY_HOST is invalid and was ignored */
+            config_warning?: string;
+            folders: components["schemas"]["CacheFolderSizes"];
+            runners_without_proxies: components["schemas"]["CacheSpawnNote"][];
+        };
+        /** @description One local caching proxy (npm, Go, apt, Docker, pip/uv, cargo) */
+        CacheProxyStatus: {
+            name: string;
+            software: string;
+            /** Format: int32 */
+            port: number;
+            reachable: boolean;
+            /**
+             * Format: int64
+             * @description Absent when the proxy is unreachable
+             */
+            latency_ms?: number;
+            /**
+             * Format: double
+             * @description Absent (shown as n/a) unless the proxy exposes one without side effects; only apt-cacher-ng does
+             */
+            hit_rate_pct?: number;
+            hit_rate_basis?: string;
+        };
         /** @description Cache purge request */
         CachePurgeRequest: {
             /** @description One of the known cache directories, e.g. npm; anything else is rejected with 400 */
             category?: string;
             repo?: string;
             all?: boolean;
+        };
+        /** @description A live runner that was started while a proxy was unreachable */
+        CacheSpawnNote: {
+            runner: string;
+            proxies_down: string[];
         };
         /** @description Overall cache statistics */
         CacheStats: {
@@ -888,6 +957,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CacheStats"];
+                };
+            };
+            /** @description An unexpected error response. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    Api_getCacheHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request has succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CacheHealth"];
                 };
             };
             /** @description An unexpected error response. */

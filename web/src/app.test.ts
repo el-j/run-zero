@@ -21,6 +21,7 @@ vi.mock("./data", () => ({
   refreshState: track("refresh"),
   loadSettings: track("settings"),
   loadCacheStats: track("cache"),
+  loadCacheHealth: track("cacheHealth"),
 }));
 vi.mock("./stream", () => ({
   loadInitialLogs: vi.fn(async () => void m.order.push("logs")),
@@ -65,6 +66,7 @@ describe("startApp", () => {
       "refresh",
       "settings",
       "cache",
+      "cacheHealth",
       "logs",
       "modal",
       "banner",

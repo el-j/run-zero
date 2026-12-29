@@ -51,6 +51,8 @@ export type RunnerInfo = components["schemas"]["RunnerInfo"];
 export type SystemSettings = components["schemas"]["SystemSettings"];
 /** Cache usage statistics. */
 export type CacheStats = components["schemas"]["CacheStats"];
+/** Health of the local dependency proxies and cache folders. */
+export type CacheHealth = components["schemas"]["CacheHealth"];
 /** Generic success response. */
 export type SuccessResponse = components["schemas"]["SuccessResponse"];
 /** Generic error response. */
@@ -180,6 +182,11 @@ export class RunZeroClient {
   /** Fetches cache statistics. @throws On a non-2xx response. */
   async getCacheStats(): Promise<CacheStats> {
     return this.get("/api/cache", "cache stats");
+  }
+
+  /** Fetches proxy reachability and cache folder sizes. @throws On a non-2xx response. */
+  async getCacheHealth(): Promise<CacheHealth> {
+    return this.get("/api/cache/health", "cache health");
   }
 
   /**

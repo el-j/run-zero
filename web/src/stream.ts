@@ -2,7 +2,7 @@ import { BuildImagesModal } from "./components/BuildImagesModal";
 import { BuildBanner } from "./components/BuildBanner";
 import { client } from "./api/client";
 import { appendLog } from "./terminal";
-import { loadCacheStats, refreshState } from "./data";
+import { loadCacheHealth, loadCacheStats, refreshState } from "./data";
 import { renderState } from "./render/state";
 import { setConnectionStatus } from "./ui";
 
@@ -47,8 +47,9 @@ export function startStreams(imagesModal: BuildImagesModal, banner: BuildBanner)
     },
   });
 
-  // Background refresh every 10s for state, 20s for cache, 15s for image status
+  // Background refresh every 10s for state, 20s for cache, 30s for proxy health, 15s for image status
   window.setInterval(refreshState, 10000);
   window.setInterval(loadCacheStats, 20000);
+  window.setInterval(loadCacheHealth, 30000);
   window.setInterval(() => imagesModal.refresh(), 15000);
 }

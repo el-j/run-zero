@@ -66,6 +66,7 @@ type Scaler struct {
 	// shows up in history without waiting for the 5-minute sweep.
 	runnersFinished  atomic.Bool
 	imageBuilder     ImageBuilder
+	cacheProbe       CacheProbe
 	providerMgr      *provider.Manager
 	spawnBackoff     map[string]spawnBackoff
 	firstSeen        map[string]time.Time
@@ -96,6 +97,18 @@ const (
 	minSpawnBackoff = 30 * time.Second
 	maxSpawnBackoff = 10 * time.Minute
 )
+
+// CacheProbe tells the scaler which dependency proxies are down, and records
+// which runners were started while one was; satisfied by *cachehealth.Monitor.
+type CacheProbe interface {
+	Down(ctx context.Context) []string
+	Refresh()
+	NoteSpawn(runner string, down []string)
+}
+
+// SetCacheProbe makes the scaler record, per spawned runner, the proxies that
+// were unreachable at that moment (shown on the dashboard's cache panel).
+func (s *Scaler) SetCacheProbe(p CacheProbe) { s.cacheProbe = p }
 
 // SetImageBuilder lets the scaler rebuild a missing runner image on its own.
 func (s *Scaler) SetImageBuilder(b ImageBuilder) { s.imageBuilder = b }
