@@ -194,4 +194,10 @@ describe("renderCacheHealth", () => {
     initDom();
     expect(() => renderCacheHealthError()).not.toThrow();
   });
+
+  it("tolerates a null proxy list from the API", () => {
+    renderCacheHealth(base({ proxies: null as unknown as CacheHealth["proxies"] }));
+    expect(dom.cacheHealthBody!.querySelectorAll("tbody tr")).toHaveLength(0);
+    expect(text()).toContain("Cache folders");
+  });
 });

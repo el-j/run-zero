@@ -1,6 +1,7 @@
 package cachehealth
 
 import (
+	"net"
 	"strconv"
 )
 
@@ -37,7 +38,7 @@ func DefaultProxies() []Proxy {
 func (p Proxy) bases(host string) []string {
 	port := strconv.Itoa(p.Port)
 	if host != "" {
-		return []string{"http://" + host + ":" + port}
+		return []string{"http://" + net.JoinHostPort(host, port)}
 	}
 	return []string{
 		"http://" + p.Service + ":" + strconv.Itoa(p.ServicePort),

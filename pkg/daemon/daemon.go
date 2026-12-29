@@ -46,7 +46,9 @@ var startupReconcile = func(ctx context.Context, m *builder.BuildManager, ins *b
 // image builds from starting while the scaler may be busy.
 func wireScaler(scaler *Scaler, buildMgr *builder.BuildManager, srv *api.Server) {
 	scaler.SetImageBuilder(buildMgr)
-	scaler.SetCacheProbe(cacheProbeFor(srv))
+	probe := cacheProbeFor(srv)
+	probe.Refresh() // so a reading exists by the first spawn
+	scaler.SetCacheProbe(probe)
 	buildMgr.SetBusyCheck(scaler.MayBeBusy)
 }
 

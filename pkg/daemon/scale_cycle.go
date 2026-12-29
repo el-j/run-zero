@@ -17,6 +17,9 @@ import (
 
 // ScaleCycle runs one complete autoscaling cycle across tracked repositories.
 func (s *Scaler) ScaleCycle(ctx context.Context) {
+	if s.cacheProbe != nil {
+		s.cacheProbe.Refresh() // background; keeps a recent reading for spawn-time notes
+	}
 	s.DiscoverAndSync(ctx)
 	s.pruneFinishedRunners(ctx)
 

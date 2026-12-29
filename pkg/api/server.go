@@ -28,10 +28,6 @@ type Server struct {
 	cacheMon   *cachehealth.Monitor
 }
 
-// cacheProbeClient is the HTTP client the proxy probes use; tests replace it
-// so they never reach a real proxy.
-var cacheProbeClient cachehealth.Doer = cachehealth.DefaultClient()
-
 // CacheHealth returns the monitor behind /api/cache/health, so the daemon can
 // record proxy state at spawn time on the same instance.
 func (s *Server) CacheHealth() *cachehealth.Monitor { return s.cacheMon }
@@ -98,7 +94,7 @@ func NewServerWithDeps(
 	mux.HandleFunc("/api/settings", handleSettings(cfg, st))
 	mux.HandleFunc("/api/cache", handleCache(cfg, st))
 	mux.HandleFunc("/api/cache/purge", handleCachePurge(cfg, st))
-	cacheMon := cachehealth.New(cacheProbeClient, os.Getenv)
+	cacheMon := cachehealth.New(cachehealth.DefaultClient(), os.Getenv)
 	mux.HandleFunc("/api/cache/health", handleCacheHealth(cfg, st, cacheMon))
 	mux.HandleFunc("/api/actions/clean-cache", handleCleanCacheLegacy)
 

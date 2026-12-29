@@ -102,6 +102,7 @@ const (
 // which runners were started while one was; satisfied by *cachehealth.Monitor.
 type CacheProbe interface {
 	Down(ctx context.Context) []string
+	Refresh()
 	NoteSpawn(runner string, down []string)
 }
 

@@ -30,6 +30,9 @@ type fakeResp struct {
 }
 
 func (f *fakeDoer) Do(r *http.Request) (*http.Response, error) {
+	if err := r.Context().Err(); err != nil {
+		return nil, err
+	}
 	f.mu.Lock()
 	f.calls = append(f.calls, r.URL.String())
 	resp, ok := f.pages[r.URL.String()]
@@ -361,6 +364,18 @@ func TestFoldersCachedForFiveMinutes(t *testing.T) {
 	}
 }
 
+func TestSetDefaultClient(t *testing.T) {
+	fake := &fakeDoer{}
+	SetDefaultClient(fake)
+	if DefaultClient() != Doer(fake) {
+		t.Error("override not returned")
+	}
+	SetDefaultClient(nil)
+	if _, ok := DefaultClient().(*http.Client); !ok {
+		t.Error("nil must restore the production client")
+	}
+}
+
 func TestDefaultClient(t *testing.T) {
 	if DefaultClient() == nil {
 		t.Fatal("nil client")
@@ -457,33 +472,102 @@ func TestCancelledRequestDoesNotPoisonProbe(t *testing.T) {
 	}
 }
 
-func TestHangingFirstCandidateDoesNotStarveTheRest(t *testing.T) {
+func TestHangingCandidateDoesNotDelayAHealthyOne(t *testing.T) {
 	pages := allUp()
 	delete(pages, "http://athens:3000/")
 	pages["http://localhost:49500/"] = fakeResp{status: 200}
 	f := hangDoer(pages, "http://athens:3000/")
-	c := &clock{t: time.Unix(1000, 0)}
-	m := newMon(f, c)
+	m := newMon(f, &clock{t: time.Unix(1000, 0)})
 	m.Proxies = []Proxy{DefaultProxies()[1]}
 	start := time.Now()
 	st := m.Statuses(context.Background())
 	if !st[0].Reachable {
-		t.Fatal("healthy localhost candidate not reached behind a hanging one")
+		t.Fatal("healthy localhost candidate not reached next to a hanging one")
 	}
-	if time.Since(start) > 2*time.Second {
-		t.Errorf("took %v", time.Since(start))
+	if time.Since(start) > time.Second {
+		t.Errorf("took %v: the healthy address waited for the hanging one", time.Since(start))
 	}
-	// The working candidate is remembered and tried first next time.
-	c.add(time.Minute)
-	f.mu.Lock()
-	f.calls = nil
-	f.mu.Unlock()
+}
+
+func TestSlowButUsableProxyIsUp(t *testing.T) {
+	// start.sh allows a proxy 3s in total; a lone address gets the whole budget.
+	f := &fakeDoer{pages: map[string]fakeResp{"http://10.0.0.5:49500/": {status: 200, wait: 1200 * time.Millisecond}}}
+	m := New(f, func(string) string { return "10.0.0.5" })
+	m.Proxies = []Proxy{DefaultProxies()[1]}
+	st := m.Statuses(context.Background())
+	if !st[0].Reachable || st[0].LatencyMs == nil || *st[0].LatencyMs < 1000 {
+		t.Errorf("1.2s proxy: %+v", st[0])
+	}
+}
+
+func TestOldReadingIsUnknown(t *testing.T) {
+	pages := allUp()
+	delete(pages, "http://athens:3000/")
+	c := &clock{t: time.Unix(1000, 0)}
+	f := &fakeDoer{pages: pages}
+	m := newMon(f, c)
+	m.Statuses(context.Background()) // go is down
+	if d := m.Down(context.Background()); len(d) != 1 {
+		t.Fatalf("fresh reading: %v", d)
+	}
+	c.add(maxReadingAge) // exactly at the limit: still usable
+	if d := m.Down(context.Background()); len(d) != 1 {
+		t.Fatalf("reading at the limit: %v", d)
+	}
+	// 72 hours later the proxy is healthy again, but nobody has probed since.
+	pages["http://athens:3000/"] = fakeResp{status: 200}
+	c.add(72 * time.Hour)
+	if d := m.Down(context.Background()); d != nil {
+		t.Errorf("a 72h old outage must not become a note: %v", d)
+	}
+}
+
+func TestRefreshStartsOnlyWhenStale(t *testing.T) {
+	f := &fakeDoer{pages: allUp()}
+	c := &clock{t: time.Unix(1000, 0)}
+	m := newMon(f, c)
+	m.Refresh()
 	m.Statuses(context.Background())
-	f.mu.Lock()
-	first := f.calls[0]
-	f.mu.Unlock()
-	if first != "http://localhost:49500/" {
-		t.Errorf("first candidate = %s", first)
+	n := f.callCount()
+	m.Refresh()
+	m.Statuses(context.Background())
+	if f.callCount() != n {
+		t.Error("Refresh probed although the reading was fresh")
+	}
+	c.add(time.Minute)
+	m.Refresh()
+	m.Statuses(context.Background())
+	if f.callCount() == n {
+		t.Error("Refresh did not probe a stale reading")
+	}
+}
+
+func TestStatusesNeverNil(t *testing.T) {
+	m := newMon(&fakeDoer{}, &clock{})
+	m.Proxies = nil
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if got := m.Statuses(ctx); got == nil {
+		t.Error("nil statuses marshal as null")
+	}
+	if got := m.Report(context.Background(), true, "", nil); got.Proxies == nil {
+		t.Error("report proxies must be [] not null")
+	}
+}
+
+func TestHostValidationShapes(t *testing.T) {
+	for _, good := range []string{"::1", "fe80::1", "my_host", "a.b-c.d", "10.0.0.5"} {
+		if !validHost(good) {
+			t.Errorf("%q rejected", good)
+		}
+	}
+	for _, bad := range []string{"a..b", ".a", "a.", "[::1]", "-a", "a b"} {
+		if validHost(bad) {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+	if got := (Proxy{Port: 1, Path: "/"}).bases("::1"); got[0] != "http://[::1]:1" {
+		t.Errorf("IPv6 base = %s", got[0])
 	}
 }
 
@@ -633,6 +717,7 @@ func TestNoteExactlyMaxAgeIsKept(t *testing.T) {
 func TestConcurrentCallersShareOneProbe(t *testing.T) {
 	f := &fakeDoer{pages: allUp()}
 	m := newMon(f, &clock{t: time.Unix(1000, 0)})
+	m.Host = "h" // one candidate per proxy
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
@@ -641,15 +726,5 @@ func TestConcurrentCallersShareOneProbe(t *testing.T) {
 	wg.Wait()
 	if n := f.callCount(); n != len(DefaultProxies()) {
 		t.Errorf("%d requests for one refresh of %d proxies", n, len(DefaultProxies()))
-	}
-}
-
-func TestFirstCandidateIsTriedFirstWhenNothingIsRemembered(t *testing.T) {
-	f := &fakeDoer{pages: allUp()}
-	m := newMon(f, &clock{t: time.Unix(1000, 0)})
-	m.Proxies = []Proxy{DefaultProxies()[1]}
-	m.Statuses(context.Background())
-	if f.calls[0] != "http://athens:3000/" {
-		t.Errorf("first call = %s", f.calls[0])
 	}
 }

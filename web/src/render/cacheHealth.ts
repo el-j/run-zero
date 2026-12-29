@@ -75,7 +75,7 @@ export function renderCacheHealth(h: CacheHealth, stale = false): void {
     `${staleNote}${config}${banner}${off}
     <table class="cache-health-table">
       <thead><tr><th scope="col">Proxy</th><th scope="col">Port</th><th scope="col">Latency</th><th scope="col">Hit rate</th></tr></thead>
-      <tbody>${h.proxies.map(proxyRow).join("")}</tbody>
+      <tbody>${(h.proxies ?? []).map(proxyRow).join("")}</tbody>
     </table>
     <div class="cache-health-sub">Cache folders</div>
     ${foldersHtml(h.folders)}

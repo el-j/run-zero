@@ -6,11 +6,13 @@ import (
 )
 
 type fakeCacheProbe struct {
-	down  []string
-	noted map[string][]string
-	asked int
+	down      []string
+	noted     map[string][]string
+	asked     int
+	refreshed int
 }
 
+func (f *fakeCacheProbe) Refresh()                      { f.refreshed++ }
 func (f *fakeCacheProbe) Down(context.Context) []string { f.asked++; return f.down }
 func (f *fakeCacheProbe) NoteSpawn(runner string, down []string) {
 	if f.noted == nil {
@@ -45,6 +47,9 @@ func TestSpawnRecordsProxiesThatWereDown(t *testing.T) {
 		}
 		if c.want && !hasLog(r.st, "go, npm proxy was unreachable") {
 			t.Errorf("%s: no warning logged", c.name)
+		}
+		if probe.refreshed == 0 {
+			t.Errorf("%s: the scale cycle did not refresh the proxy reading", c.name)
 		}
 		if !c.proxies && probe.asked != 0 {
 			t.Errorf("%s: probed although proxies are disabled", c.name)

@@ -3,6 +3,7 @@ package cachehealth
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"slices"
@@ -14,13 +15,13 @@ import (
 const (
 	probeTTL     = 30 * time.Second
 	probeTimeout = 2500 * time.Millisecond
-	// candidateTimeout bounds one address so a hanging first candidate cannot
-	// use up the budget of the ones behind it.
-	candidateTimeout = 800 * time.Millisecond
-	noteGrace        = 2 * time.Minute
-	maxNoteAge       = 24 * time.Hour
-	maxNotes         = 256
-	maxPageBytes     = 1 << 20
+	// maxReadingAge: an older reading says nothing about the proxy now, so it
+	// is treated as unknown rather than as up or down.
+	maxReadingAge = 90 * time.Second
+	noteGrace     = 2 * time.Minute
+	maxNoteAge    = 24 * time.Hour
+	maxNotes      = 256
+	maxPageBytes  = 1 << 20
 )
 
 // Doer is the part of http.Client the probes use; tests inject a fake.
@@ -62,8 +63,6 @@ type Monitor struct {
 	probed   time.Time
 	statuses []ProxyStatus
 	inflight chan struct{}
-	// preferred remembers the base URL that last worked, per proxy name.
-	preferred map[string]string
 
 	fmu      sync.Mutex
 	sizedAt  time.Time
@@ -82,20 +81,39 @@ func New(client Doer, getenv func(string) string) *Monitor {
 		Now:          time.Now,
 		FolderBudget: DefaultBudget(),
 		notes:        map[string]note{},
-		preferred:    map[string]string{},
 	}
-	if host := getenv("CACHE_PROXY_HOST"); validHost.MatchString(host) {
+	if host := getenv("CACHE_PROXY_HOST"); validHost(host) {
 		m.Host = host
 	} else if host != "" {
-		m.ConfigWarning = "CACHE_PROXY_HOST=" + host + " is not a bare host name or IP address (no scheme, port or path); ignored, probing the default addresses"
+		m.ConfigWarning = "CACHE_PROXY_HOST=" + host + " is not a bare host name or IP address (no scheme, port, path or empty label); ignored, probing the default addresses"
 	}
 	return m
 }
 
-var validHost = regexp.MustCompile(`^([A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?)?$`)
+var hostLabel = regexp.MustCompile(`^[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?$`)
+
+// validHost accepts the empty string (no override), an IP literal or a dotted
+// host name whose labels are all non-empty.
+func validHost(h string) bool {
+	if h == "" || net.ParseIP(h) != nil {
+		return true
+	}
+	return !slices.ContainsFunc(strings.Split(h, "."), func(l string) bool { return !hostLabel.MatchString(l) })
+}
+
+// clientOverride replaces the production client; set by SetDefaultClient.
+var clientOverride Doer
+
+// SetDefaultClient replaces the client DefaultClient returns. Tests of
+// packages that start a daemon call it from init so they never probe the real
+// proxies; nil restores the production client.
+func SetDefaultClient(d Doer) { clientOverride = d }
 
 // DefaultClient is the HTTP client used in production: no redirects, no proxy.
 func DefaultClient() Doer {
+	if clientOverride != nil {
+		return clientOverride
+	}
 	return &http.Client{
 		Timeout:       probeTimeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -131,7 +149,8 @@ func (m *Monitor) fresh() bool {
 	return m.statuses != nil && m.Now().Sub(m.probed) < probeTTL
 }
 
-func (m *Monitor) copyStatuses() []ProxyStatus { return append([]ProxyStatus(nil), m.statuses...) }
+// copyStatuses never returns nil, so the JSON is [] and not null.
+func (m *Monitor) copyStatuses() []ProxyStatus { return append([]ProxyStatus{}, m.statuses...) }
 
 // startRefresh starts a probe unless one is running and returns the channel
 // that closes when it is done. The caller holds m.mu.
@@ -167,36 +186,36 @@ func (m *Monitor) probeAll(ctx context.Context) []ProxyStatus {
 	return out
 }
 
-// bases returns the candidates of p with the one that worked last first.
-func (m *Monitor) bases(p Proxy) []string {
-	all := p.bases(m.Host)
-	m.mu.Lock()
-	want := m.preferred[p.Name]
-	m.mu.Unlock()
-	rest := slices.DeleteFunc(slices.Clone(all), func(b string) bool { return b == want })
-	if len(rest) < len(all) {
-		return append([]string{want}, rest...)
-	}
-	return all
+type attempt struct {
+	ok      bool
+	body    string
+	latency int64
 }
 
+// probe tries every address of p at once, each with the whole probe budget (a
+// slow but usable proxy must not be marked down, and a hanging address must not
+// delay a healthy one). The first address that answers wins.
 func (m *Monitor) probe(ctx context.Context, p Proxy) ProxyStatus {
 	st := ProxyStatus{Name: p.Name, Software: p.Software, Port: p.Port, runnerFacing: p.RunnerFacing}
-	for _, base := range m.bases(p) {
-		start := m.Now()
-		cctx, cancel := context.WithTimeout(ctx, candidateTimeout)
-		body, ok := m.get(cctx, base+p.Path, p.Name == "apt")
-		cancel()
-		if !ok {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	bases := p.bases(m.Host)
+	results := make(chan attempt, len(bases))
+	for _, base := range bases {
+		go func() {
+			start := m.Now()
+			body, ok := m.get(ctx, base+p.Path, p.Name == "apt")
+			results <- attempt{ok, body, m.Now().Sub(start).Milliseconds()}
+		}()
+	}
+	for range bases {
+		a := <-results
+		if !a.ok {
 			continue
 		}
-		ms := m.Now().Sub(start).Milliseconds()
-		st.Reachable, st.LatencyMs = true, &ms
-		m.mu.Lock()
-		m.preferred[p.Name] = base
-		m.mu.Unlock()
+		st.Reachable, st.LatencyMs = true, &a.latency
 		if p.Name == "apt" {
-			if rate, err := AptHitRate(body); err == nil {
+			if rate, err := AptHitRate(a.body); err == nil {
 				st.HitRatePct = &rate
 				st.HitRateBasis = "bytes served from cache since the proxy started"
 			}
@@ -228,18 +247,27 @@ func (m *Monitor) get(ctx context.Context, url string, wantBody bool) (string, b
 	return string(b), true
 }
 
-// Down returns the proxies runners are pointed at that were unreachable at the
-// last probe. It never waits: a stale or missing reading starts a background
-// refresh and the last known state is returned (nil before the first probe, so
-// an unknown proxy is not reported as down).
-func (m *Monitor) Down(context.Context) []string {
+// Refresh starts a background probe when the last reading is older than 30s.
+// It never waits; call it from loops that want a recent reading to exist.
+func (m *Monitor) Refresh() {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	if !m.fresh() {
 		m.startRefresh()
 	}
-	statuses := m.copyStatuses()
-	m.mu.Unlock()
-	return downNames(statuses)
+}
+
+// Down returns the proxies runners are pointed at that were unreachable at the
+// last probe. It never waits. A reading older than 90s (or none yet) counts as
+// unknown, so nothing is reported, and a background refresh is started.
+func (m *Monitor) Down(context.Context) []string {
+	m.Refresh()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.statuses == nil || m.Now().Sub(m.probed) > maxReadingAge {
+		return nil
+	}
+	return downNames(m.statuses)
 }
 
 func downNames(statuses []ProxyStatus) []string {

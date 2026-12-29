@@ -17,7 +17,8 @@ type Report struct {
 	Warning string      `json:"warning,omitempty"`
 	Folders FolderSizes `json:"folders"`
 	// RunnersWithoutProxies lists live runners that were started while a proxy
-	// was down, as of the last probe (at most 30s old at spawn time).
+	// was down, going by the last probe when it spawned; a probe older than 90s
+	// counts as unknown, so nothing is recorded.
 	RunnersWithoutProxies []SpawnNote `json:"runners_without_proxies"`
 }
 

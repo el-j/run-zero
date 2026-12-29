@@ -19,7 +19,7 @@ func (offlineProbe) Do(*http.Request) (*http.Response, error) {
 	return nil, errors.New("offline in tests")
 }
 
-func init() { cacheProbeClient = offlineProbe{} }
+func init() { cachehealth.SetDefaultClient(offlineProbe{}) }
 
 func TestCacheHealthEndpoint(t *testing.T) {
 	srv, _, st, _, _ := setupTestServer(t)
