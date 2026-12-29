@@ -49,23 +49,49 @@ function runnersHtml(notes: CacheHealth["runners_without_proxies"]): string {
 
 /**
  * Renders the proxy health panel: warning banner, one row per proxy, cache
- * folder sizes and the runners that were started while a proxy was down.
+ * folder sizes and the runners that were started while a proxy was down. The
+ * DOM is only replaced when the markup changed, so a poll that finds nothing
+ * new does not reset the reader's scroll or selection.
+ *
+ * @param stale - The last refresh failed; the reading shown is the previous one.
  */
-export function renderCacheHealth(h: CacheHealth): void {
+export function renderCacheHealth(h: CacheHealth, stale = false): void {
   const body = dom.cacheHealthBody;
   if (!body) return;
+  const staleNote = stale
+    ? `<div class="cache-health-note" data-stale>Could not refresh proxy health; showing the last reading.</div>`
+    : "";
+  const config = h.config_warning
+    ? `<div class="cache-health-note">${escapeHtml(h.config_warning)}</div>`
+    : "";
   const banner = h.warning
-    ? `<div class="cache-health-warn" role="alert">${escapeHtml(h.warning)}</div>`
+    ? `<div class="cache-health-warn" role="status">${escapeHtml(h.warning)}</div>`
     : "";
   const off = h.enabled
     ? ""
     : `<div class="cache-health-note">Proxies are disabled (PROXIES_ENABLED=false): runners use the public registries.</div>`;
-  body.innerHTML = `${banner}${off}
+  setBody(
+    body,
+    `${staleNote}${config}${banner}${off}
     <table class="cache-health-table">
-      <thead><tr><th>Proxy</th><th>Port</th><th>Latency</th><th>Hit rate</th></tr></thead>
+      <thead><tr><th scope="col">Proxy</th><th scope="col">Port</th><th scope="col">Latency</th><th scope="col">Hit rate</th></tr></thead>
       <tbody>${h.proxies.map(proxyRow).join("")}</tbody>
     </table>
     <div class="cache-health-sub">Cache folders</div>
     ${foldersHtml(h.folders)}
-    ${runnersHtml(h.runners_without_proxies)}`;
+    ${runnersHtml(h.runners_without_proxies)}`,
+  );
+}
+
+/** Shows that proxy health could not be loaded and there is no earlier reading. */
+export function renderCacheHealthError(): void {
+  const body = dom.cacheHealthBody;
+  if (!body) return;
+  setBody(body, `<div class="cache-health-note">Proxy health is unavailable (the request failed).</div>`);
+}
+
+function setBody(body: HTMLElement, html: string): void {
+  if (body.dataset.rendered === html) return;
+  body.dataset.rendered = html;
+  body.innerHTML = html;
 }

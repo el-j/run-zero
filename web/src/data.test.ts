@@ -182,7 +182,14 @@ describe("loadCacheHealth", () => {
     expect(dom.cacheHealthBody!.textContent).toContain("Verdaccio");
   });
 
-  it("keeps the previous rendering and warns when the request fails", async () => {
+  it("shows an error state when the first request fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubFetch(() => jsonResponse({}, { ok: false }));
+    await loadCacheHealth();
+    expect(dom.cacheHealthBody!.textContent).toContain("Proxy health is unavailable");
+  });
+
+  it("keeps the previous reading, marked stale, and warns when the request fails", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     stubFetch(() => jsonResponse(health));
     await loadCacheHealth();
@@ -190,5 +197,6 @@ describe("loadCacheHealth", () => {
     await loadCacheHealth();
     expect(warn).toHaveBeenCalledWith("Could not refresh cache health:", expect.any(Error));
     expect(dom.cacheHealthBody!.textContent).toContain("Verdaccio");
+    expect(dom.cacheHealthBody!.querySelector("[data-stale]")).not.toBeNull();
   });
 });

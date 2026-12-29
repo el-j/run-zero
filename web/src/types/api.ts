@@ -379,8 +379,10 @@ export interface components {
             /** @description PROXIES_ENABLED: when false runners are not pointed at the proxies */
             enabled: boolean;
             proxies: components["schemas"]["CacheProxyStatus"][];
-            /** @description Set when a proxy is unreachable: new runners fall back to public registries */
+            /** @description Set when a proxy runners use is unreachable: new runners may fall back to public registries or fail to fetch */
             warning?: string;
+            /** @description Set when CACHE_PROXY_HOST is invalid and was ignored */
+            config_warning?: string;
             folders: components["schemas"]["CacheFolderSizes"];
             runners_without_proxies: components["schemas"]["CacheSpawnNote"][];
         };

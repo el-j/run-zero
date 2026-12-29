@@ -397,7 +397,7 @@ func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.Queued
 	s.spawnLabels[info.Name] = spec.RegistrationLabels()
 	if len(proxiesDown) > 0 {
 		s.cacheProbe.NoteSpawn(info.Name, proxiesDown)
-		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ⚠️ Runner '%s' started while the %s proxy was unreachable; it falls back to the public registries", info.Name, strings.Join(proxiesDown, ", ")))
+		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ⚠️ Runner '%s' started while the %s proxy was unreachable; it may fall back to the public registries or fail to fetch", info.Name, strings.Join(proxiesDown, ", ")))
 	}
 	if s.reaper != nil {
 		s.reaper.NoteHosted(*info)

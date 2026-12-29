@@ -247,8 +247,10 @@ model CacheHealth {
   /** PROXIES_ENABLED: when false runners are not pointed at the proxies */
   enabled: boolean;
   proxies: CacheProxyStatus[];
-  /** Set when a proxy is unreachable: new runners fall back to public registries */
+  /** Set when a proxy runners use is unreachable: new runners may fall back to public registries or fail to fetch */
   warning?: string;
+  /** Set when CACHE_PROXY_HOST is invalid and was ignored */
+  config_warning?: string;
   folders: CacheFolderSizes;
   runners_without_proxies: CacheSpawnNote[];
 }

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { mountDashboard } from "../../test/helpers";
 import { dom, initDom } from "../dom";
 import type { CacheHealth } from "../api/client";
-import { renderCacheHealth } from "./cacheHealth";
+import { renderCacheHealth, renderCacheHealthError } from "./cacheHealth";
 
 const base = (over: Partial<CacheHealth> = {}): CacheHealth => ({
   enabled: true,
@@ -65,7 +65,7 @@ describe("renderCacheHealth", () => {
   it("shows the warning banner only when a proxy is down", () => {
     renderCacheHealth(base({ warning: "Proxy unreachable: go <b>" }));
     const warn = dom.cacheHealthBody!.querySelector(".cache-health-warn")!;
-    expect(warn.getAttribute("role")).toBe("alert");
+    expect(warn.getAttribute("role")).toBe("status");
     expect(warn.textContent).toBe("Proxy unreachable: go <b>");
     renderCacheHealth(base());
     expect(dom.cacheHealthBody!.querySelector(".cache-health-warn")).toBeNull();
@@ -150,5 +150,48 @@ describe("renderCacheHealth", () => {
       "ProxyPortLatencyHit rate npm Verdaccio :49501 7 ms n/a apt apt-cacher-ng :49503 12 ms 92.8% go Athens :49500 unreachable n/a Cache folders",
     );
     expect(dom.cacheHealthBody!.querySelectorAll(".cache-health-note")).toHaveLength(0);
+  });
+
+  it("marks column headers with a scope", () => {
+    renderCacheHealth(base());
+    const ths = dom.cacheHealthBody!.querySelectorAll("th");
+    expect(ths).toHaveLength(4);
+    ths.forEach((th) => expect(th.getAttribute("scope")).toBe("col"));
+  });
+
+  it("shows a config warning and a stale marker only when set", () => {
+    renderCacheHealth(base());
+    expect(text()).not.toContain("CACHE_PROXY_HOST");
+    expect(dom.cacheHealthBody!.querySelector("[data-stale]")).toBeNull();
+    renderCacheHealth(base({ config_warning: "CACHE_PROXY_HOST=x:1 is invalid" }), true);
+    expect(text()).toContain("CACHE_PROXY_HOST=x:1 is invalid");
+    expect(dom.cacheHealthBody!.querySelector("[data-stale]")!.textContent).toContain(
+      "showing the last reading",
+    );
+    renderCacheHealth(base());
+    expect(dom.cacheHealthBody!.querySelector("[data-stale]")).toBeNull();
+  });
+
+  it("only touches the DOM when the markup changed", () => {
+    renderCacheHealth(base());
+    const table = dom.cacheHealthBody!.querySelector("table");
+    renderCacheHealth(base());
+    expect(dom.cacheHealthBody!.querySelector("table")).toBe(table);
+    renderCacheHealth(base({ enabled: false }));
+    expect(dom.cacheHealthBody!.querySelector("table")).not.toBe(table);
+  });
+
+  it("renders an error state, once", () => {
+    renderCacheHealthError();
+    expect(text()).toContain("Proxy health is unavailable");
+    const note = dom.cacheHealthBody!.firstElementChild;
+    renderCacheHealthError();
+    expect(dom.cacheHealthBody!.firstElementChild).toBe(note);
+  });
+
+  it("the error state does nothing without the panel", () => {
+    document.getElementById("cache-health-body")!.remove();
+    initDom();
+    expect(() => renderCacheHealthError()).not.toThrow();
   });
 });

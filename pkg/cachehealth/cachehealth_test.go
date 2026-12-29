@@ -3,7 +3,9 @@ package cachehealth
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -233,7 +235,8 @@ func TestNotesAndReport(t *testing.T) {
 	pages := allUp()
 	delete(pages, "http://athens:3000/")
 	f := &fakeDoer{pages: pages}
-	m := newMon(f, &clock{t: time.Unix(1000, 0)})
+	clk := &clock{t: time.Unix(1000, 0)}
+	m := newMon(f, clk)
 	ctx := context.Background()
 	m.NoteSpawn("ok-runner", nil)
 	m.NoteSpawn("r2", []string{"go"})
@@ -245,8 +248,13 @@ func TestNotesAndReport(t *testing.T) {
 	if len(rep.RunnersWithoutProxies) != 1 || rep.RunnersWithoutProxies[0].Runner != "r2" {
 		t.Errorf("notes = %+v", rep.RunnersWithoutProxies)
 	}
+	if len(m.notes) != 2 {
+		t.Error("a note of a runner not yet published must survive the grace period")
+	}
+	clk.add(noteGrace + time.Second)
+	m.Report(ctx, true, "", []string{"r2", "ok-runner"})
 	if len(m.notes) != 1 {
-		t.Error("stale note not forgotten")
+		t.Error("stale note not forgotten after the grace period")
 	}
 	if rep.Folders.Available {
 		t.Error("no cache dir configured")
@@ -379,12 +387,12 @@ func TestBoundaries(t *testing.T) {
 		t.Errorf("budget = %+v", b)
 	}
 	frozen := func() time.Time { return time.Unix(0, 0) }
-	// Exactly MaxEntries files fit; one more does not.
-	if res := sizeFolders(treeFS(), Budget{MaxEntries: 4, MaxTime: time.Hour}, frozen); res.Partial {
-		t.Errorf("4 files within a budget of 4: %+v", res)
+	// Exactly MaxEntries entries (directories included) fit; one more does not.
+	if res := sizeFolders(treeFS(), Budget{MaxEntries: 9, MaxTime: time.Hour}, frozen); res.Partial {
+		t.Errorf("9 entries within a budget of 9: %+v", res)
 	}
-	if res := sizeFolders(treeFS(), Budget{MaxEntries: 3, MaxTime: time.Hour}, frozen); !res.Partial {
-		t.Error("4 files over a budget of 3")
+	if res := sizeFolders(treeFS(), Budget{MaxEntries: 8, MaxTime: time.Hour}, frozen); !res.Partial {
+		t.Error("9 entries over a budget of 8")
 	}
 	// Reaching the deadline exactly is still inside the budget.
 	if res := sizeFolders(treeFS(), Budget{MaxEntries: 100, MaxTime: 0}, frozen); res.Partial {
@@ -424,5 +432,224 @@ func TestStatus400IsDown(t *testing.T) {
 	m.Proxies = []Proxy{DefaultProxies()[1]}
 	if m.Statuses(context.Background())[0].Reachable {
 		t.Error("HTTP 400 must count as down")
+	}
+}
+
+// hangDoer blocks until the request context ends, like a proxy that accepts
+// the connection and never answers.
+func hangDoer(pages map[string]fakeResp, hang ...string) *fakeDoer {
+	for _, u := range hang {
+		pages[u] = fakeResp{status: 200, wait: time.Hour}
+	}
+	return &fakeDoer{pages: pages}
+}
+
+func TestCancelledRequestDoesNotPoisonProbe(t *testing.T) {
+	f := &fakeDoer{pages: allUp()}
+	m := newMon(f, &clock{t: time.Unix(1000, 0)})
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	m.Statuses(ctx) // a dashboard tab that went away mid-poll
+	for _, s := range m.Statuses(context.Background()) {
+		if !s.Reachable {
+			t.Fatalf("%s cached as down after a cancelled request", s.Name)
+		}
+	}
+}
+
+func TestHangingFirstCandidateDoesNotStarveTheRest(t *testing.T) {
+	pages := allUp()
+	delete(pages, "http://athens:3000/")
+	pages["http://localhost:49500/"] = fakeResp{status: 200}
+	f := hangDoer(pages, "http://athens:3000/")
+	c := &clock{t: time.Unix(1000, 0)}
+	m := newMon(f, c)
+	m.Proxies = []Proxy{DefaultProxies()[1]}
+	start := time.Now()
+	st := m.Statuses(context.Background())
+	if !st[0].Reachable {
+		t.Fatal("healthy localhost candidate not reached behind a hanging one")
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Errorf("took %v", time.Since(start))
+	}
+	// The working candidate is remembered and tried first next time.
+	c.add(time.Minute)
+	f.mu.Lock()
+	f.calls = nil
+	f.mu.Unlock()
+	m.Statuses(context.Background())
+	f.mu.Lock()
+	first := f.calls[0]
+	f.mu.Unlock()
+	if first != "http://localhost:49500/" {
+		t.Errorf("first candidate = %s", first)
+	}
+}
+
+func TestDownNeverBlocksOnAHangingProxy(t *testing.T) {
+	pages := allUp()
+	f := hangDoer(pages, "http://athens:3000/")
+	m := newMon(f, &clock{t: time.Unix(1000, 0)})
+	start := time.Now()
+	if d := m.Down(context.Background()); d != nil {
+		t.Errorf("nothing is known yet, got %v", d)
+	}
+	if time.Since(start) > 200*time.Millisecond {
+		t.Fatalf("Down blocked for %v", time.Since(start))
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if d := m.Down(context.Background()); len(d) == 1 && d[0] == "go" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("background refresh never reported the hanging proxy")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestDownIgnoresProxiesRunnersDoNotUse(t *testing.T) {
+	pages := allUp()
+	delete(pages, "http://docker-mirror:5000/v2/")
+	m := newMon(&fakeDoer{pages: pages}, &clock{t: time.Unix(1000, 0)})
+	m.Statuses(context.Background())
+	if d := m.Down(context.Background()); len(d) != 0 {
+		t.Errorf("registry mirror is not used by runners: %v", d)
+	}
+	rep := m.Report(context.Background(), true, "", nil)
+	if rep.Warning != "" {
+		t.Errorf("warning for a proxy runners do not use: %q", rep.Warning)
+	}
+	if rep.Proxies[3].Reachable {
+		t.Error("the mirror row must still show as down")
+	}
+}
+
+func TestNotesGraceAndCap(t *testing.T) {
+	c := &clock{t: time.Unix(1000, 0)}
+	m := newMon(&fakeDoer{pages: allUp()}, c)
+	m.NoteSpawn("new", []string{"go"})
+	// Polled between the spawn and the fleet publishing it: not live yet.
+	if got := m.notesFor(nil); len(got) != 0 || len(m.notes) != 1 {
+		t.Fatalf("note dropped before the runner was published: %v %d", got, len(m.notes))
+	}
+	if got := m.notesFor([]string{"new"}); len(got) != 1 {
+		t.Fatalf("note lost: %v", got)
+	}
+	c.add(maxNoteAge + time.Second)
+	m.NoteSpawn("later", []string{"go"})
+	if _, ok := m.notes["new"]; ok {
+		t.Error("NoteSpawn must drop notes older than the maximum age")
+	}
+	for i := 0; i < maxNotes+50; i++ {
+		c.add(time.Millisecond)
+		m.NoteSpawn(fmt.Sprintf("r%d", i), []string{"go"})
+		if len(m.notes) > maxNotes {
+			t.Fatalf("notes over the cap after %d spawns: %d", i+1, len(m.notes))
+		}
+	}
+	if _, ok := m.notes["r0"]; ok {
+		t.Error("the oldest note must be evicted first")
+	}
+	if _, ok := m.notes["r50"]; !ok {
+		t.Error("only the oldest notes may be evicted")
+	}
+	if len(m.notes) > maxNotes {
+		t.Errorf("notes not capped: %d", len(m.notes))
+	}
+	if _, ok := m.notes[fmt.Sprintf("r%d", maxNotes+49)]; !ok {
+		t.Error("the newest note must survive the cap")
+	}
+}
+
+func TestAptReportEdgeCases(t *testing.T) {
+	row := func(label, cells string) string {
+		return `<tr><td class="coltitle">` + label + `</td>` + cells + `</tr>`
+	}
+	page := func(f, s string) string { return row("Data fetched:", f) + row("Data served:", s) }
+	if r, err := AptHitRate(page("<td>150 MiB</td>", "<td>1,500 MiB</td>")); err != nil || r < 89.9 || r > 90.1 {
+		t.Errorf("thousands separator: %v %v", r, err)
+	}
+	bad := map[string]string{
+		"unreadable first cell":   page("<td>soon</td><td>1 MiB</td>", "<td>2 MiB</td>"),
+		"two sizes in one cell":   page("<td>1 MiB 2 MiB</td>", "<td>4 MiB</td>"),
+		"prefix junk":             page("<td>x1 MiB</td>", "<td>4 MiB</td>"),
+		"trailing junk":           page("<td>1 MiB!</td>", "<td>4 MiB</td>"),
+		"no cell after the label": `<td>Data fetched:</td>` + row("Data served:", "<td>4 MiB</td>"),
+	}
+	for name, p := range bad {
+		if _, err := AptHitRate(p); err == nil {
+			t.Errorf("%s: want n/a", name)
+		}
+	}
+}
+
+func TestProxyHostValidation(t *testing.T) {
+	for _, bad := range []string{"10.0.0.5:49500", "http://host", "host/path", "a b", "-x"} {
+		m := New(&fakeDoer{pages: allUp()}, func(string) string { return bad })
+		if m.ConfigWarning == "" || m.Host != "" {
+			t.Errorf("%q accepted: host=%q warning=%q", bad, m.Host, m.ConfigWarning)
+		}
+		rep := m.Report(context.Background(), true, "", nil)
+		if !strings.Contains(rep.ConfigWarning, "CACHE_PROXY_HOST") {
+			t.Errorf("%q: report has no config warning", bad)
+		}
+		if !rep.Proxies[0].Reachable {
+			t.Errorf("%q: an invalid host must fall back to the defaults, not show everything down", bad)
+		}
+	}
+	for _, good := range []string{"10.0.0.5", "host.docker.internal", "my-host"} {
+		m := New(&fakeDoer{}, func(string) string { return good })
+		if m.ConfigWarning != "" || m.Host != good {
+			t.Errorf("%q rejected", good)
+		}
+	}
+}
+
+func TestFolderBudgetCountsDirectories(t *testing.T) {
+	fsys := fstest.MapFS{}
+	for i := 0; i < 20; i++ {
+		fsys[fmt.Sprintf("npm/d%d/e/f", i)] = &fstest.MapFile{Mode: fs.ModeDir}
+	}
+	res := sizeFolders(fsys, Budget{MaxEntries: 10, MaxTime: time.Hour}, func() time.Time { return time.Unix(0, 0) })
+	if !res.Partial {
+		t.Error("a tree of empty directories must exhaust the entry budget")
+	}
+}
+
+func TestNoteExactlyMaxAgeIsKept(t *testing.T) {
+	c := &clock{t: time.Unix(1000, 0)}
+	m := newMon(&fakeDoer{}, c)
+	m.NoteSpawn("a", []string{"go"})
+	c.add(maxNoteAge)
+	m.NoteSpawn("b", []string{"go"})
+	if _, ok := m.notes["a"]; !ok {
+		t.Error("a note exactly at the maximum age is still kept")
+	}
+}
+
+func TestConcurrentCallersShareOneProbe(t *testing.T) {
+	f := &fakeDoer{pages: allUp()}
+	m := newMon(f, &clock{t: time.Unix(1000, 0)})
+	var wg sync.WaitGroup
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); m.Statuses(context.Background()) }()
+	}
+	wg.Wait()
+	if n := f.callCount(); n != len(DefaultProxies()) {
+		t.Errorf("%d requests for one refresh of %d proxies", n, len(DefaultProxies()))
+	}
+}
+
+func TestFirstCandidateIsTriedFirstWhenNothingIsRemembered(t *testing.T) {
+	f := &fakeDoer{pages: allUp()}
+	m := newMon(f, &clock{t: time.Unix(1000, 0)})
+	m.Proxies = []Proxy{DefaultProxies()[1]}
+	m.Statuses(context.Background())
+	if f.calls[0] != "http://athens:3000/" {
+		t.Errorf("first call = %s", f.calls[0])
 	}
 }

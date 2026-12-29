@@ -11,6 +11,8 @@ type Report struct {
 	// the proxies at all.
 	Enabled bool          `json:"enabled"`
 	Proxies []ProxyStatus `json:"proxies"`
+	// ConfigWarning is set when CACHE_PROXY_HOST is invalid.
+	ConfigWarning string `json:"config_warning,omitempty"`
 	// Warning is set when a proxy is unreachable.
 	Warning string      `json:"warning,omitempty"`
 	Folders FolderSizes `json:"folders"`
@@ -28,9 +30,10 @@ func (m *Monitor) Report(ctx context.Context, enabled bool, cacheDir string, liv
 		Folders:               m.Folders(cacheDir),
 		RunnersWithoutProxies: m.notesFor(live),
 	}
-	if down := m.Down(ctx); enabled && len(down) > 0 {
+	r.ConfigWarning = m.ConfigWarning
+	if down := downNames(r.Proxies); enabled && len(down) > 0 {
 		r.Warning = "Proxy unreachable: " + strings.Join(down, ", ") +
-			". Runners started now silently fall back to the public registries."
+			". Runners started now may fall back to the public registries or fail to fetch."
 	}
 	return r
 }

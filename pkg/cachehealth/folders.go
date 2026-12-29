@@ -54,13 +54,13 @@ func sizeFolders(fsys fs.FS, b Budget, now func() time.Time) FolderSizes {
 		}
 		f := Folder{Name: top.Name()}
 		_ = fs.WalkDir(fsys, top.Name(), func(_ string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
-				return nil
-			}
 			entries++
 			if entries > b.MaxEntries || now().After(deadline) {
 				f.Partial = true
 				return fs.SkipAll
+			}
+			if err != nil || d.IsDir() {
+				return nil
 			}
 			if info, ierr := d.Info(); ierr == nil {
 				f.Bytes += info.Size()

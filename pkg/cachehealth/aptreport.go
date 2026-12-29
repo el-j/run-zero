@@ -4,33 +4,33 @@ import (
 	"errors"
 	"regexp"
 	"strconv"
+	"strings"
 )
 
 var (
 	errAptReport = errors.New("unrecognised apt-cacher-ng report")
-	fetchedRow   = regexp.MustCompile(`(?s)Data fetched:(.*?)</tr>`)
-	servedRow    = regexp.MustCompile(`(?s)Data served:(.*?)</tr>`)
-	sizeCell     = regexp.MustCompile(`([0-9][0-9.]*)\s*([KMGT]?)(?:i?B|bytes?)\s*</td>`)
+	fetchedCell  = regexp.MustCompile(`(?s)Data fetched:\s*</td>\s*<td[^>]*>(.*?)</td>`)
+	servedCell   = regexp.MustCompile(`(?s)Data served:\s*</td>\s*<td[^>]*>(.*?)</td>`)
+	htmlTag      = regexp.MustCompile(`(?s)<[^>]*>`)
+	sizeText     = regexp.MustCompile(`^([0-9]{1,3}(?:,[0-9]{3})+|[0-9]+)(\.[0-9]+)?\s*(?:([KMGT])i?B|bytes?|B)$`)
 )
 
 var unitFactor = map[string]float64{"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
 
-// firstSize returns the first byte count in an apt-cacher-ng report row, which
-// is the "since startup" column.
-func firstSize(row *regexp.Regexp, page string) (float64, bool) {
-	rm := row.FindStringSubmatch(page)
-	if rm == nil {
+// firstSize returns the byte count in the first cell after the row label, the
+// "since startup" column. The cell must hold exactly one size and nothing else.
+func firstSize(cell *regexp.Regexp, page string) (float64, bool) {
+	cm := cell.FindStringSubmatch(page)
+	if cm == nil {
 		return 0, false
 	}
-	m := sizeCell.FindStringSubmatch(rm[1])
+	m := sizeText.FindStringSubmatch(strings.TrimSpace(htmlTag.ReplaceAllString(cm[1], "")))
 	if m == nil {
 		return 0, false
 	}
-	n, err := strconv.ParseFloat(m[1], 64)
-	if err != nil {
-		return 0, false
-	}
-	return n * unitFactor[m[2]], true
+	// The pattern admits only digits, group commas and one fraction.
+	n, _ := strconv.ParseFloat(strings.ReplaceAll(m[1], ",", "")+m[2], 64)
+	return n * unitFactor[m[3]], true
 }
 
 // AptHitRate derives the byte hit rate since startup from the plain
@@ -38,8 +38,8 @@ func firstSize(row *regexp.Regexp, page string) (float64, bool) {
 // does not trigger a log count. It fails when the page is not recognisable or
 // nothing was served yet.
 func AptHitRate(page string) (float64, error) {
-	fetched, okF := firstSize(fetchedRow, page)
-	served, okS := firstSize(servedRow, page)
+	fetched, okF := firstSize(fetchedCell, page)
+	served, okS := firstSize(servedCell, page)
 	if !okF || !okS || served <= 0 || fetched > served {
 		return 0, errAptReport
 	}
