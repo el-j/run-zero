@@ -67,6 +67,7 @@ func runBuildVMBase(args []string, stdout, stderr io.Writer) int {
 		ProvisionScriptPath: provisionScript,
 	}
 	gb := builder.NewGoldenBuilder(cfg, goldenExec)
+	gb.SetWarn(func(msg string) { _, _ = fmt.Fprintf(stderr, "Warning: %s\n", msg) })
 
 	ctx, cancel := daemon.SignalContext(context.Background())
 	defer cancel()

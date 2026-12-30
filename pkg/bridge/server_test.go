@@ -6,8 +6,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/el-j/run-zero/pkg/builder"
 	"github.com/el-j/run-zero/pkg/driver"
 	"github.com/el-j/run-zero/pkg/state"
 )
@@ -152,5 +158,20 @@ func TestBridgeServer_Endpoints(t *testing.T) {
 	srv.ServeHTTP(rec, req)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("expected 404, got %d", rec.Code)
+	}
+}
+
+// Killed any earlier, the bridge would leave its staging VM behind.
+func TestSupervisorGivesTheBridgeTimeToCleanUp(t *testing.T) {
+	script, err := os.ReadFile("../../scripts/bridge_supervisor.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^STOP_SECONDS=(\d+)$`).FindSubmatch(script)
+	if m == nil || !strings.Contains(string(script), "<key>ExitTimeOut</key>\n  <integer>${STOP_SECONDS}</integer>") {
+		t.Fatal("the launchd job has no ExitTimeOut")
+	}
+	if seconds, _ := strconv.Atoi(string(m[1])); time.Duration(seconds)*time.Second <= builder.StopTimeout {
+		t.Errorf("killed after %d s, but it may take %s", seconds, builder.StopTimeout)
 	}
 }

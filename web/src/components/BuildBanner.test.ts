@@ -25,8 +25,9 @@ const progress = (o: Any = {}): ImageBuildProgress =>
 
 describe("describeBuild", () => {
   it("is hidden without a build", () => {
-    expect(describeBuild(null).tone).toBe("hidden");
-    expect(describeBuild(progress({ status: "idle" })).tone).toBe("hidden");
+    const hidden = { tone: "hidden", text: "", jobsWaiting: false };
+    expect(describeBuild(null)).toEqual(hidden);
+    expect(describeBuild(progress({ status: "idle" }))).toEqual(hidden);
   });
 
   it("describes the running item with position, step and percent", () => {
@@ -82,6 +83,7 @@ describe("describeBuild", () => {
     const v = describeBuild(progress({ status: "ready", progress_pct: 100 }));
     expect(v.tone).toBe("ok");
     expect(v.text).toBe("✓ Runner images built");
+    expect(v.jobsWaiting).toBe(false);
   });
 
   it("falls back to the step text for builds without items", () => {
@@ -112,6 +114,7 @@ describe("retryRequest", () => {
   it("falls back to target/arch without items", () => {
     const r = retryRequest(progress({ items: undefined, target: "vm", arch: "arm64" }));
     expect(r).toEqual({ target: "vm", arch: "arm64", trigger: "manual" });
+    expect(retryRequest(progress({ items: [], target: "vm", arch: "arm64" }))).toEqual(r);
   });
 });
 
@@ -141,6 +144,25 @@ describe("BuildBanner", () => {
     expect($("build-banner").textContent).toContain("2 of 2");
   });
 
+  it("asks the images API and seeds from a failed build, offering a retry", async () => {
+    const f = stubFetch(() => jsonResponse({ active_build: progress({ status: "failed", error: "boom" }) }));
+    new BuildBanner(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+    expect(f.mock.calls.map((c) => c[0])).toEqual(["/api/images"]);
+    expect($("build-banner").textContent).toContain("boom");
+    expect($("build-banner-retry").hidden).toBe(false);
+  });
+
+  it("hides again, with both buttons, when the build becomes idle", async () => {
+    stubFetch(() => jsonResponse({}));
+    const b = new BuildBanner(() => {});
+    b.handleProgress(progress());
+    b.handleProgress(progress({ status: "idle" }));
+    expect($("build-banner").hidden).toBe(true);
+    expect($("build-banner-cancel").hidden).toBe(true);
+    expect($("build-banner-retry").hidden).toBe(true);
+  });
+
   it("does not flash a success banner on load", async () => {
     stubFetch(() =>
       jsonResponse({
@@ -166,6 +188,7 @@ describe("BuildBanner", () => {
     expect($("build-banner").hidden).toBe(false);
     expect($("build-banner").dataset.tone).toBe("progress");
     expect($("build-banner-retry").hidden).toBe(true);
+    expect($("build-banner-cancel").hidden).toBe(false);
     $("build-banner-details").click();
     expect(onDetails).toHaveBeenCalledOnce();
     $("build-banner-cancel").click();
@@ -184,8 +207,10 @@ describe("BuildBanner", () => {
     b.handleProgress(progress({ status: "failed", error: "boom" }));
     expect($("build-banner").dataset.tone).toBe("error");
     expect($("build-banner-cancel").hidden).toBe(true);
+    expect($("build-banner-retry").hidden).toBe(false);
     $("build-banner-retry").click();
     const call = f.mock.calls.find((c) => c[0] === "/api/actions/build-image")!;
+    expect(call[1]).toMatchObject({ method: "POST", headers: { "Content-Type": "application/json" } });
     expect(JSON.parse(String(call[1]!.body))).toEqual({
       items: [{ kind: "vm", arch: "amd64", reason: "missing" }],
       trigger: "manual",
@@ -214,7 +239,7 @@ describe("BuildBanner", () => {
   });
 
   it("stays hidden when the status request fails", async () => {
-    stubFetch(() => jsonResponse({}, { ok: false, status: 500 }));
+    stubFetch(() => jsonResponse({ active_build: progress() }, { ok: false, status: 500 }));
     new BuildBanner(() => {});
     await vi.advanceTimersByTimeAsync(0);
     expect($("build-banner").hidden).toBe(true);
@@ -236,6 +261,7 @@ describe("BuildBanner", () => {
   });
 
   it("does not retry before any build is known", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const f = stubFetch(() =>
       jsonResponse({ vm_images: [], container_images: [], all_ready: true }),
     );
@@ -243,6 +269,7 @@ describe("BuildBanner", () => {
     await vi.advanceTimersByTimeAsync(0);
     $("build-banner-retry").click();
     await vi.advanceTimersByTimeAsync(0);
+    expect(warn).not.toHaveBeenCalled();
     expect(f.mock.calls.some((c) => c[0] === "/api/actions/build-image")).toBe(false);
   });
 
@@ -271,6 +298,10 @@ describe("describeBuild edge cases", () => {
   it("reports a failure without items or error text", () => {
     const v = describeBuild(progress({ status: "failed", items: undefined, error: undefined }));
     expect(v).toEqual({ tone: "error", text: "⚠ Build failed: unknown error", jobsWaiting: false });
+  });
+
+  it("names the last item when the index runs past the end", () => {
+    expect(describeBuild(progress({ current_index: 9 })).text).toContain("2 of 2: golden VM amd64");
   });
 
   it("defaults a missing current_index to the first item", () => {

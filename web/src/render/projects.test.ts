@@ -41,8 +41,10 @@ describe("projectCardsHtml", () => {
     const sections = [...doc.querySelectorAll<HTMLElement>(".project-group")];
     expect(sections.map((s) => s.dataset.repo)).toEqual(["org/alpha", "org/zeta", ""]);
     expect(sections[1].querySelector(".project-group-header")!.textContent).toContain("org/zeta");
-    expect(sections[1].querySelector(".project-group-header")!.textContent).toContain("2 runners");
-    expect(sections[0].querySelector(".project-group-header")!.textContent).toContain("1 runner");
+    const counts = [...doc.querySelectorAll(".project-group-header > span")];
+    expect(counts.map((e) => e.textContent)).toEqual(["• 1 runner", "• 2 runners", "• 1 runner"]);
+    expect(html).toBe(sections.map((s) => `\n      ${s.outerHTML}`).join(""));
+    expect(projectCardsHtml(items.slice(0, 1), repoOf, ids, "job")).toContain('class="project-group-body "');
     expect(sections[2].querySelector(".project-group-header")!.textContent).toContain("No project");
     expect(sections[1].querySelector(".project-group-body.inner-grid")!.innerHTML).toBe("[1][4]");
   });
@@ -70,6 +72,7 @@ describe("projectTableHtml", () => {
     expect(html.indexOf("org/alpha")).toBeLessThan(html.indexOf("[3]"));
     expect(html.indexOf("[3]")).toBeLessThan(html.indexOf("org/zeta"));
     expect(html).toContain("2 jobs");
+    expect(html).toMatch(/\[3\]\s*<tr class="project-group-row" data-repo="org\/zeta">/);
     expect(html.indexOf("No project")).toBeLessThan(html.indexOf("[2]"));
   });
 });

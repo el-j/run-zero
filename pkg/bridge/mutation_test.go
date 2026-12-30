@@ -82,6 +82,9 @@ func TestStopGoldenTemplates_LogsOnlyWhatItStopped(t *testing.T) {
 	if out := run(`[{"name":"runzero-vm-base-amd64","state":"running"}]`, nil); !strings.Contains(out, "runzero-vm-base-amd64") {
 		t.Fatalf("expected the stopped template in the log, got %q", out)
 	}
+	if out := run(`[{"name":"runzero-vm-base-amd64-building","state":"running"}]`, nil); !strings.Contains(out, "Deleted VMs left behind") || strings.Contains(out, "Stopped") {
+		t.Fatalf("a leftover of a killed build is deleted, not stopped: %q", out)
+	}
 	if out := run(`[]`, nil); out != "" {
 		t.Fatalf("nothing stopped means no log, got %q", out)
 	}

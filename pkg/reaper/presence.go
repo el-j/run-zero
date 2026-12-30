@@ -11,7 +11,8 @@ import (
 type presence struct {
 	offlineSince time.Time // zero while online
 	checked      time.Time
-	elsewhere    bool // seen online without running locally: another host serves it
+	elsewhere    bool      // seen online without being listed locally
+	lastDelete   time.Time // last attempt to delete its registration while offline
 }
 
 // noteOnline records that GitHub sees runner name online.
@@ -31,6 +32,19 @@ func (r *Reaper) noteOffline(name string) bool {
 	return r.now().Sub(p.offlineSince) >= staleAfter
 }
 
+// deleteDue reports whether to try (again) to delete the registration of runner
+// name, noted offline before, and counts it as tried: GitHub refuses while the
+// runner is busy, so attempts are staleAfter apart.
+func (r *Reaper) deleteDue(name string) bool {
+	p := r.presences[name]
+	if r.now().Sub(p.lastDelete) < staleAfter {
+		return false
+	}
+	p.lastDelete = r.now()
+	r.presences[name] = p
+	return true
+}
+
 // online reports whether GitHub last saw runner name online.
 func (r *Reaper) online(name string) bool {
 	p, known := r.presences[name]
@@ -38,9 +52,13 @@ func (r *Reaper) online(name string) bool {
 }
 
 // isDead reports whether runner name of repo, which does not run locally, has
-// been offline for staleAfter. One seen online, served by another run-zero
-// host, is looked up again only after staleAfter.
+// been offline for staleAfter. Only one that ran on this host can be judged from
+// here: another run-zero host recovers the jobs of its own. One seen online is
+// looked up again only after staleAfter.
 func (r *Reaper) isDead(ctx context.Context, repo, name string, listings map[string]map[string]string) bool {
+	if _, ours := r.hosted[name]; !ours {
+		return false
+	}
 	if r.presences[name].elsewhere && r.now().Sub(r.presences[name].checked) < staleAfter {
 		return false
 	}

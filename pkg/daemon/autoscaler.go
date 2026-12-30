@@ -61,10 +61,12 @@ type Scaler struct {
 	cachedWorkflows    int
 	lastHistoryRefresh time.Time
 	historyRunning     atomic.Bool
+	fleetKnown         atomic.Bool // a cycle has published the fleet
 	// runnersFinished is set when a runner's job ended, so the finished job
 	// shows up in history without waiting for the 5-minute sweep.
 	runnersFinished  atomic.Bool
 	imageBuilder     ImageBuilder
+	cacheProbe       CacheProbe
 	providerMgr      *provider.Manager
 	spawnBackoff     map[string]spawnBackoff
 	firstSeen        map[string]time.Time
@@ -72,7 +74,7 @@ type Scaler struct {
 	visibility       map[string]bool      // repo -> private, once known
 	visibilityLogged map[string]time.Time // repo -> last logged lookup failure
 	spawnLabels      map[string][]string  // runner name -> labels it registers with
-	tokens           map[string]string    // repo -> token held for this cycle's evictions, "" when refused
+	tokens           map[string]string    // repo -> token held for this cycle, "" when refused
 	claimed          map[string]bool      // names of the runners queued jobs count on this cycle
 }
 
@@ -96,6 +98,18 @@ const (
 	maxSpawnBackoff = 10 * time.Minute
 )
 
+// CacheProbe tells the scaler which dependency proxies are down, and records
+// which runners were started while one was; satisfied by *cachehealth.Monitor.
+type CacheProbe interface {
+	Down(ctx context.Context) []string
+	Refresh()
+	NoteSpawn(runner string, down []string)
+}
+
+// SetCacheProbe makes the scaler record, per spawned runner, the proxies that
+// were unreachable at that moment (shown on the dashboard's cache panel).
+func (s *Scaler) SetCacheProbe(p CacheProbe) { s.cacheProbe = p }
+
 // SetImageBuilder lets the scaler rebuild a missing runner image on its own.
 func (s *Scaler) SetImageBuilder(b ImageBuilder) { s.imageBuilder = b }
 
@@ -105,7 +119,8 @@ func (s *Scaler) SetProviderManager(mgr *provider.Manager) { s.providerMgr = mgr
 // conf returns the settings in effect; the dashboard may change them any time.
 func (s *Scaler) conf() config.Config { return s.cfg.Snapshot() }
 
-// spawnBlocked reports whether spawns for key (backend/arch) are backing off
+// spawnBlocked reports whether spawns for key (backend/arch, or token/repo when
+// GitHub refused the repo's registration token) are backing off
 // after a failure. Checked before requesting a registration token, so a
 // broken backend does not burn GitHub API quota on every queued job.
 func (s *Scaler) spawnBlocked(key string) bool {
@@ -178,6 +193,7 @@ func NewScaler(
 		visibility:       make(map[string]bool),
 		visibilityLogged: make(map[string]time.Time),
 		spawnLabels:      make(map[string][]string),
+		tokens:           make(map[string]string),
 	}
 	if rp != nil {
 		rp.Now = s.clock

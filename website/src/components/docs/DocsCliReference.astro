@@ -3,20 +3,23 @@
 ---
 
 <h2 id="makefile-cli">Makefile Command Reference</h2>
-<pre class="code-block"><code>make start          # Start Autoscaler and Proxy registries (apt-cacher, Verdaccio, Athens)
-make stop           # Stop Autoscaler, Proxies, and cleanup active runners
-make status         # Show status of services and active runner instances
-make doctor         # Verify cache wiring from inside throwaway runners (no GitHub token needed)
+<pre class="code-block"><code>make start          # Start autoscaler, host VM bridge, caching proxies and dashboard
+make stop           # Stop them and the runner containers
+make status         # Show autoscaler, bridge, proxies and active runners
 make logs           # Stream live autoscaler logs
-make test           # Run 85 unit tests directly (0.04s)
-make test-suite     # Run Flake8 linter, Mypy type-checker, and Pytest coverage
-make install-hooks  # Install pre-commit quality guard into .git/hooks/pre-commit
-make pre-commit     # Run pre-commit quality guard manually with auto-fixes
-make lint           # Run Flake8 linter and Mypy static type checker
-make lint-fix       # Auto-fix Python formatting and strip trailing whitespace
-make build-vm-base  # Build golden OrbStack VM base image for instant cloning
-make website-dev    # Start Astro documentation website development server
-make website-build  # Build Astro static website and synchronize to docs/
-make verdaccio-ui   # Open Verdaccio NPM registry dashboard (http://localhost:49501)
-make apt-cacher-ui  # Open apt-cacher-ng statistics report (http://localhost:49503/acng-report.html)
-make clean-cache    # Clear shared package caches to reclaim disk space</code></pre>
+make dashboard      # Open the dashboard (http://localhost:49505)
+make doctor         # Verify cache wiring and engine diagnostics (no GitHub token needed)
+make build-vm-base  # Build the golden OrbStack VM base image for instant cloning
+make check          # Run every quality gate, the same set CI enforces
+make test           # Run the Go unit tests
+make lint           # Lint every package (go vet, oxlint, shellcheck)
+make fmt            # Format Go, dashboard and website sources
+make mutate         # Mutation-test every Go package (slow)
+make install-hooks  # Install the pre-commit and pre-push guards into .git/hooks/
+make pre-commit     # Run the pre-commit guard by hand
+make website-dev    # Start the documentation website in dev mode
+make website-build  # Build the website and copy it into docs/
+make cache-size     # Show disk usage of the package/tool cache
+make clean-cache    # Clear the package/tool cache on the host
+make clean-caches   # Clear every cache, proxy volumes included
+make help           # List all targets</code></pre>

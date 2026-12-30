@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/el-j/run-zero/pkg/state"
 )
@@ -48,5 +49,61 @@ func TestBridgeDriver_Methods(t *testing.T) {
 
 	if err := bd.CleanupAll(context.Background()); err != nil {
 		t.Fatalf("unexpected cleanup error: %v", err)
+	}
+}
+
+func TestBridgeDriver_TartServesMacOSWhenTheHostHasIt(t *testing.T) {
+	answer, asked := `{"available_vm_drivers":["orbstack","tart"]}`, 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/health" {
+			asked++
+			_, _ = w.Write([]byte(answer))
+			return
+		}
+		_, _ = w.Write([]byte(`{"runner_id":"m1"}`))
+	}))
+	defer srv.Close()
+
+	b := NewBridgeDriver(srv.URL, KindTart, "", nil)
+	if b.client.Timeout <= tartBootTimeout {
+		t.Error("a request must outlast the boot of a macOS guest")
+	}
+	for _, arch := range []string{"", "both", "arm64"} {
+		if !b.Supports("macos", arch) {
+			t.Errorf("macos/%s must be supported", arch)
+		}
+	}
+	if asked != 1 {
+		t.Errorf("the answer must be kept: asked %d times", asked)
+	}
+	if b.Supports("macos", "amd64") || b.Supports("linux", "arm64") || b.Supports("", "") {
+		t.Error("only macOS on arm64")
+	}
+	if p := b.SupportedPlatforms(); len(p) != 1 || p[0] != "macos" {
+		t.Errorf("platforms %v", p)
+	}
+	info, err := b.SpawnRunner(context.Background(), RunnerSpec{Name: "m"})
+	if err != nil || info.Platform != "macos" {
+		t.Fatalf("info %+v, err %v", info, err)
+	}
+
+	// Asked again once the answer is old.
+	answer = `{"available_vm_drivers":["orbstack"]}`
+	b.readyAt = time.Now().Add(-bridgeReadyTTL)
+	if b.Supports("macos", "arm64") {
+		t.Error("no Tart on the host")
+	}
+
+	linux := NewBridgeDriver(srv.URL, "orbstack", "", nil)
+	if !linux.Supports("linux", "arm64") || !linux.Supports("", "") || linux.Supports("macos", "arm64") {
+		t.Error("OrbStack serves Linux only")
+	}
+	if p := linux.SupportedPlatforms(); len(p) != 1 || p[0] != "linux" {
+		t.Errorf("platforms %v", p)
+	}
+	for _, url := range []string{"http://127.0.0.1:1", "http://bad host"} {
+		if NewBridgeDriver(url, KindTart, "", nil).Supports("macos", "") {
+			t.Errorf("%s cannot be ready", url)
+		}
 	}
 }

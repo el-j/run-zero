@@ -8,9 +8,11 @@ import (
 	"net/http"
 	"os/exec"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/el-j/run-zero/pkg/driver"
+	"github.com/el-j/run-zero/pkg/state"
 )
 
 // Seams for host-specific behavior so handlers can be exercised without a real Terminal.
@@ -21,14 +23,25 @@ var (
 	}
 )
 
+// availableVMDrivers lists the VM engines that can start a runner here. Tart counts only
+// when it is installed with its base image, so the autoscaler takes no macOS jobs without.
+func (s *Server) availableVMDrivers(ctx context.Context) []string {
+	out := []string{"orbstack"}
+	if d, ok := s.driverMap[driver.KindTart].(interface{ Ready(context.Context) bool }); ok && d.Ready(ctx) {
+		out = append(out, driver.KindTart)
+	}
+	return out
+}
+
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	available := s.availableVMDrivers(r.Context())
 	resp := HealthResponse{
 		Status:             "ok",
 		Service:            "runzero-vm-bridge",
 		Version:            s.version,
 		Platform:           runtime.GOOS,
-		AvailableVMDrivers: []string{"orbstack"},
-		AllDrivers:         []string{"orbstack", "docker"},
+		AvailableVMDrivers: available,
+		AllDrivers:         append(slices.Clone(available), "docker"),
 		GitSHA:             s.gitSHA,
 	}
 	s.writeJSON(w, http.StatusOK, resp)
@@ -37,7 +50,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	resp := StatusResponse{
 		Status:           "ok",
-		AvailableDrivers: []string{"orbstack", "docker"},
+		AvailableDrivers: append(s.availableVMDrivers(r.Context()), "docker"),
 		Platform:         runtime.GOOS,
 	}
 	s.writeJSON(w, http.StatusOK, resp)
@@ -104,7 +117,19 @@ func (s *Server) handlePostDriverSpawn(w http.ResponseWriter, r *http.Request, d
 		Status:   "success",
 		Driver:   driverName,
 		RunnerID: info.ID,
+		Name:     info.Name,
 	})
+}
+
+// handlePostDriverWorker looks inside a runner for a job being executed.
+func (s *Server) handlePostDriverWorker(w http.ResponseWriter, r *http.Request, driverName string) {
+	var runner state.RunnerInfo
+	_ = json.NewDecoder(r.Body).Decode(&runner)
+	var resp WorkerResponse
+	if p, ok := s.resolveDriver(driverName).(driver.WorkerProber); ok && isSafeRunnerName(runner.Name) && runner.Name != "" {
+		resp.Active, resp.Known = p.WorkerActive(r.Context(), runner)
+	}
+	s.writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handlePostDriverStop(w http.ResponseWriter, r *http.Request, driverName string) {

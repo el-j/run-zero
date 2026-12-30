@@ -393,6 +393,7 @@ describe("renderQueue by project", () => {
     const sections = [...dom.queueJobsView!.querySelectorAll<HTMLElement>(".project-group")];
     expect(sections.map((s) => s.dataset.repo)).toEqual(["o/alpha", "o/zeta"]);
     expect(sections[1].querySelectorAll(".job-queue-card")).toHaveLength(2);
+    expect(sections[1].querySelector(".project-group-header > span")!.textContent).toBe("• 2 jobs");
     const headers = dom.queueTableBody!.querySelectorAll(".project-group-row");
     expect(headers).toHaveLength(2);
     expect(headers[1].textContent).toContain("2 jobs");

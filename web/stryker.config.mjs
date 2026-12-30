@@ -19,7 +19,6 @@ export default {
   htmlReporter: { fileName: "reports/mutation/index.html" },
   incremental: true,
   incrementalFile: "reports/stryker-incremental.json",
-  // Every module the app uses scores 100%; the remaining survivors are in the
-  // unused components (see ../MUTATION_TESTING.md). Raise break as they go.
+  // The current score is well above break; see ../MUTATION_TESTING.md.
   thresholds: { high: 95, low: 85, break: 93 },
 };

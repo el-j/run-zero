@@ -33,6 +33,9 @@ type fakeGH struct {
 	hits   []string
 }
 
+// dropped as a code closes the connection without an answer, as after a timeout.
+const dropped = -1
+
 func (f *fakeGH) handler(w http.ResponseWriter, r *http.Request) {
 	key := r.URL.Path
 	if q := r.URL.Query().Get("status"); q != "" {
@@ -43,6 +46,9 @@ func (f *fakeGH) handler(w http.ResponseWriter, r *http.Request) {
 	body, ok := f.routes[key]
 	code := f.codes[key]
 	f.mu.Unlock()
+	if code == dropped {
+		panic(http.ErrAbortHandler)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("X-RateLimit-Remaining", "4990")
 	w.Header().Set("X-RateLimit-Limit", "5000")
@@ -340,7 +346,14 @@ func TestScaleCycle_ReaperRemovesOrphansAndRecollects(t *testing.T) {
 	}}
 	s, st := newTestScaler(t, baseCfg("o/r", "el-j/herbful"), gh, drv, nil, "o/r", "el-j/herbful")
 	s.reaper = reaper.NewReaper(drv, gh, reaper.DefaultTimeouts())
+	now := time.Now().Add(-181 * time.Second)
+	s.reaper.Now = func() time.Time { return now }
 
+	s.ScaleCycle(context.Background())
+	if len(drv.stopped) != 0 {
+		t.Fatalf("missing from one listing only, but stopped %v", drv.stopped)
+	}
+	now = time.Now()
 	s.ScaleCycle(context.Background())
 
 	if len(drv.stopped) != 1 || drv.stopped[0] != "orphan" {
@@ -542,6 +555,51 @@ func TestScaleCycle_TokenFailureSkipsSpawn(t *testing.T) {
 
 	if len(drv.spawned) != 0 || !hasLog(st, "Failed to get registration token for o/r") {
 		t.Fatalf("expected token failure to skip spawn; spawned=%d", len(drv.spawned))
+	}
+}
+
+func TestScaleCycle_TokenFailurePausesTheRepoOnly(t *testing.T) {
+	const jobs = `[{"id":%d,"run_id":101,"status":"queued"},{"id":%d,"run_id":101,"status":"queued"}]`
+	routes := queuedRoutes("o/r", fmt.Sprintf(jobs, 1, 2))
+	for path, body := range queuedRoutes("o/ok", fmt.Sprintf(jobs, 3, 4)) {
+		routes[path] = body
+	}
+	f, gh := newFakeGH(t, routes)
+	const token = "/repos/o/r/actions/runners/registration-token"
+	f.codes[token] = http.StatusForbidden
+	drv := &mockDriver{}
+	s, st := newTestScaler(t, baseCfg("o/r", "o/ok"), gh, drv, nil, "o/r", "o/ok")
+
+	s.ScaleCycle(context.Background())
+	if n := f.hit("POST " + token); n != 1 {
+		t.Fatalf("token requested %d times in one cycle, want 1", n)
+	}
+	if len(drv.spawned) != 2 || drv.spawned[0].Repo != "o/ok" || drv.spawned[1].Repo != "o/ok" {
+		t.Fatalf("the other repo must still be served: %+v", drv.spawned)
+	}
+	if s.spawnBackoff["token/o/r"].delay != minSpawnBackoff || !hasLog(st, "Pausing token/o/r spawns") {
+		t.Fatalf("no backoff: %+v", s.spawnBackoff)
+	}
+	s.ScaleCycle(context.Background())
+	if n := f.hit("POST " + token); n != 1 {
+		t.Fatalf("token requested again while backing off (%d times)", n)
+	}
+
+	expire := func() {
+		b := s.spawnBackoff["token/o/r"]
+		b.until = time.Now().Add(-time.Second)
+		s.spawnBackoff["token/o/r"] = b
+	}
+	expire()
+	s.ScaleCycle(context.Background())
+	if n := f.hit("POST " + token); n != 2 || s.spawnBackoff["token/o/r"].delay != 2*minSpawnBackoff {
+		t.Fatalf("%d requests, %+v", n, s.spawnBackoff)
+	}
+	expire()
+	delete(f.codes, token)
+	s.ScaleCycle(context.Background())
+	if _, paused := s.spawnBackoff["token/o/r"]; paused || len(drv.spawned) != 4 {
+		t.Fatalf("a token clears the backoff: %+v, %d spawned", s.spawnBackoff, len(drv.spawned))
 	}
 }
 
@@ -1018,7 +1076,7 @@ func TestRunnerStillNeeded_StopsWithNameFallbackWhenIDStopFails(t *testing.T) {
 		TargetRepo: "o/r",
 	}
 
-	stillNeeded := s.runnerStillNeeded(context.Background(), r, nil)
+	stillNeeded := s.runnerStillNeeded(context.Background(), r, nil, nil)
 	if stillNeeded {
 		t.Fatal("expected runner to be not needed")
 	}

@@ -42,11 +42,32 @@ describe("openSettingsModal", () => {
     stubFetch(() => jsonResponse(full));
     await openSettingsModal();
     expect(dom.inputMaxRunners!.value).toBe("7");
+    expect(dom.inputMinRunners!.value).toBe("2");
+    expect(dom.selectRunnerArch!.value).toBe("arm64");
+    expect(dom.selectNativeOverride!.value).toBe("on");
+    expect(dom.checkboxActionsCacheEnabled!.checked).toBe(true);
+    expect(dom.checkboxProxiesEnabled!.checked).toBe(true);
     expect(dom.inputRunnerMemory!.value).toBe("8G");
     expect(dom.selectRunnerBackend!.value).toBe("vm");
     expect(dom.checkboxAutoRouteVm!.checked).toBe(true);
     expect(dom.inputCacheDir!.value).toBe("/c");
     expect(dom.settingsModal!.open).toBe(true);
+  });
+
+  it.each([
+    ["orbstack-vm", "orbstack"],
+    ["hybrid", "auto"],
+    ["wsl", "wsl2"],
+    ["docker", "docker"],
+  ])("shows the saved backend %s as %s and leaves it alone on save", async (saved, shown) => {
+    stubFetch(() => jsonResponse({ ...full, runner_backend: saved }));
+    await openSettingsModal();
+    expect(dom.selectRunnerBackend!.value).toBe(shown);
+    const f = stubFetch(() => jsonResponse({ success: true }));
+    dom.inputMinRunners!.value = "1";
+    await saveSettings();
+    const post = f.mock.calls.find((c) => c[1]?.method === "POST")!;
+    expect(JSON.parse(post[1]!.body as string)).toEqual({ min_runners: 1 });
   });
 
   it("labels the local Actions cache as experimental and leaves it off by default", async () => {
@@ -370,6 +391,17 @@ describe("inline error region in the settings dialog", () => {
     expect(region()!.hidden).toBe(false);
     expect(region()!.textContent).toContain("bad runner_mode");
     expect(dom.settingsModal!.open).toBe(true);
+  });
+
+  it("scrolls to an error, not when it clears one", async () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    stubFetch(() => jsonResponse(routed));
+    await openSettingsModal();
+    expect(scroll).not.toHaveBeenCalled();
+    dom.inputMinutesThreshold!.value = "-1";
+    await saveSettings();
+    expect(scroll.mock.contexts).toEqual([region()]);
+    expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
   });
 
   it("shows a client-side validation message inside the dialog", async () => {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -81,15 +82,48 @@ func (t *TartDriver) validateSpec(spec RunnerSpec) (string, error) {
 	return arch, nil
 }
 
-// buildRunArgs builds the tart run command flags including mounts and headless mode.
-func buildTartRunArgs(name string, mounts map[string]string) []string {
-	var runArgs []string
-	for hostPath, guestPath := range mounts {
-		mountName := sanitizeMountName(guestPath)
-		runArgs = append(runArgs, fmt.Sprintf("--dir=%s:%s", mountName, hostPath))
+// Boot wait and least size of a macOS guest. Vars so tests need not wait.
+var (
+	tartBootTimeout = 3 * time.Minute
+	tartBootPoll    = 2 * time.Second
+)
+
+const (
+	tartMinCPUs     = 4
+	tartMinMemoryMB = 8192
+)
+
+// Ready reports whether Tart is installed and the base image is there.
+func (t *TartDriver) Ready(ctx context.Context) bool {
+	if t.hostArch != "arm64" {
+		return false
 	}
-	runArgs = append(runArgs, "--no-graphics", name)
-	return runArgs
+	_, err := t.executor.Run(ctx, "tart", "get", t.baseImage)
+	return err == nil
+}
+
+// waitForGuest waits until the guest agent of the booting VM answers.
+func (t *TartDriver) waitForGuest(ctx context.Context, name string) error {
+	ctx, cancel := context.WithTimeout(ctx, tartBootTimeout)
+	defer cancel()
+	for {
+		out, err := t.executor.Run(ctx, "tart", "exec", name, "true")
+		if err == nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("guest did not answer (%w): %s", err, strings.TrimSpace(string(out)))
+		case <-time.After(tartBootPoll):
+		}
+	}
+}
+
+// discard removes a VM whose spawn failed, also when the caller has given up.
+func (t *TartDriver) discard(ctx context.Context, name string) {
+	ctx = context.WithoutCancel(ctx)
+	_, _ = t.executor.Run(ctx, "tart", "stop", name)
+	_, _ = t.executor.Run(ctx, "tart", "delete", name)
 }
 
 // SpawnRunner creates, sizes, boots, and registers a fresh Tart macOS runner VM.
@@ -116,38 +150,35 @@ func (t *TartDriver) SpawnRunner(ctx context.Context, spec RunnerSpec) (*state.R
 	}
 
 	// 2. Configure CPUs and memory
-	cpus, mem := spec.CPUs, spec.MemoryMB
-	if cpus <= 0 {
-		cpus = 4
-	}
-	if mem <= 0 {
-		mem = 8192
-	}
+	// The configured size is meant for Linux containers; macOS needs more.
+	cpus, mem := max(spec.CPUs, tartMinCPUs), max(spec.MemoryMB, tartMinMemoryMB)
 	if out, err := t.executor.Run(ctx, "tart", "set", name, "--cpu", fmt.Sprintf("%d", cpus), "--memory", fmt.Sprintf("%d", mem)); err != nil {
-		_, _ = t.executor.Run(ctx, "tart", "delete", name)
+		t.discard(ctx, name)
 		return nil, fmt.Errorf("tart set failed (%w): %s", err, strings.TrimSpace(string(out)))
 	}
 
-	// 3. Detached headless launch
-	runArgs := buildTartRunArgs(name, spec.Mounts)
-	launchCmd := fmt.Sprintf("nohup tart run %s >/dev/null 2>&1 &", strings.Join(runArgs, " "))
+	// 3. Detached headless launch. The cache mounts hold Linux files the guest has no use for.
+	launchCmd := fmt.Sprintf("nohup tart run --no-graphics %s >/dev/null 2>&1 &", shellQuote(name))
 	if out, err := t.executor.Run(ctx, "sh", "-c", launchCmd); err != nil {
-		_, _ = t.executor.Run(ctx, "tart", "delete", name)
+		t.discard(ctx, name)
 		return nil, fmt.Errorf("tart run failed (%w): %s", err, strings.TrimSpace(string(out)))
 	}
 
-	// 4. Bootstrap runner via tart exec
+	// 4. Bootstrap runner via tart exec, once the guest is up
+	if err := t.waitForGuest(ctx, name); err != nil {
+		t.discard(ctx, name)
+		return nil, fmt.Errorf("tart VM %s did not boot: %w", name, err)
+	}
 	spec.Arch = arch
 	spec.Platform = scheduling.PlatformMacOS
 	g := macGuestScript{
 		Name:   name,
 		Home:   "/Users/admin",
 		Spec:   spec,
-		Finish: "sudo shutdown -h now || true",
+		Finish: "sudo /sbin/shutdown -h now || true",
 	}
 	if out, err := t.executor.Run(ctx, "tart", "exec", name, "bash", "-c", g.detached()); err != nil {
-		_, _ = t.executor.Run(ctx, "tart", "stop", name)
-		_, _ = t.executor.Run(ctx, "tart", "delete", name)
+		t.discard(ctx, name)
 		return nil, fmt.Errorf("runner bootstrap failed in Tart VM %s (%w): %s", name, err, strings.TrimSpace(string(out)))
 	}
 
@@ -187,7 +218,8 @@ func (t *TartDriver) ListRunners(ctx context.Context) ([]state.RunnerInfo, error
 	known := storeByName(t.store)
 	var runners []state.RunnerInfo
 	for _, vm := range listing {
-		if !strings.HasPrefix(vm.Name, "runzero-") {
+		// The base image has the prefix too; listed as a stopped runner it would be pruned.
+		if !strings.HasPrefix(vm.Name, "runzero-") || vm.Name == t.baseImage {
 			continue
 		}
 		status := "stopped"
@@ -237,6 +269,23 @@ func (t *TartDriver) CleanupAll(ctx context.Context) error {
 	return cleanupAll(ctx, t)
 }
 
+// macGuestPath is a login shell's PATH; `tart exec` starts with a shorter one.
+const macGuestPath = "/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+
+// macRunnerLabels returns every label a macOS runner registers: the job's own ones plus
+// "self-hosted", "local" and "macos". GitHub's default labels are off, because its "ARM64"
+// with "local" would hand Linux jobs (runs-on: [self-hosted, local, arm64]) to the VM.
+func macRunnerLabels(spec RunnerSpec) string {
+	var out []string
+	for _, l := range append([]string{"self-hosted", "local", scheduling.PlatformMacOS}, spec.RegistrationLabels()...) {
+		l = strings.TrimSpace(l)
+		if l != "" && !slices.ContainsFunc(out, func(o string) bool { return strings.EqualFold(o, l) }) {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, ",")
+}
+
 // macGuestScript formats the runner bootstrap commands for a macOS guest.
 type macGuestScript struct {
 	Name   string
@@ -248,7 +297,7 @@ type macGuestScript struct {
 func (g macGuestScript) script() string {
 	tarball := fmt.Sprintf("actions-runner-osx-arm64-%s.tar.gz", RunnerVersion)
 	var b strings.Builder
-	fmt.Fprintf(&b, "set -e\nexport HOME=%s\n", shellQuote(g.Home))
+	fmt.Fprintf(&b, "set -e\nexport HOME=%s PATH=%s\n", shellQuote(g.Home), macGuestPath)
 	keys := make([]string, 0, len(g.Spec.Env))
 	for k := range g.Spec.Env {
 		if envName.MatchString(k) {
@@ -264,8 +313,9 @@ if [ ! -f ./config.sh ]; then
   curl -fsSL -O %[2]s
   tar xzf %[3]s && rm %[3]s
 fi
-%[9]s./config.sh --unattended --ephemeral --replace --url %[4]s --token %[5]s --name %[6]s --labels %[7]s --work _work
-timeout 6h ./run.sh || true
+%[9]s./config.sh --unattended --ephemeral --replace --no-default-labels --url %[4]s --token %[5]s --name %[6]s --labels %[7]s --work _work
+# macOS has no timeout(1); the alarm outlives the exec.
+perl -e 'alarm shift; exec @ARGV' 21600 ./run.sh || true
 %[8]s
 `,
 		shellQuote(g.Home),
@@ -274,22 +324,16 @@ timeout 6h ./run.sh || true
 		shellQuote("https://github.com/"+g.Spec.Repo),
 		shellQuote(g.Spec.Token),
 		shellQuote(g.Name),
-		shellQuote(runnerLabels(g.Spec)),
+		shellQuote(macRunnerLabels(g.Spec)),
 		g.Finish,
 		actionsCacheSetup(g.Spec))
 	return b.String()
 }
 
+// detached starts the bootstrap in the background (macOS has no setsid). With `&&` instead of
+// `;` the shell would background both commands in a subshell that keeps the output of
+// `tart exec` open, which then returns only after the job.
 func (g macGuestScript) detached() string {
-	return fmt.Sprintf("mkdir -p %[1]s && setsid nohup bash -c %[2]s > %[1]s/runzero-setup.log 2>&1 < /dev/null &",
+	return fmt.Sprintf("mkdir -p %[1]s; nohup bash -c %[2]s > %[1]s/runzero-setup.log 2>&1 < /dev/null &",
 		shellQuote(g.Home), shellQuote(g.script()))
-}
-
-func sanitizeMountName(guestPath string) string {
-	p := strings.Trim(guestPath, "/")
-	p = strings.ReplaceAll(p, "/", "-")
-	if p == "" {
-		return "data"
-	}
-	return p
 }

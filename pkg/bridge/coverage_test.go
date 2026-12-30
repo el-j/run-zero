@@ -178,15 +178,22 @@ func TestBuildImageConflict(t *testing.T) {
 		return []byte("[]"), nil
 	}}
 	gb := builder.NewGoldenBuilder(builder.Config{StateDir: t.TempDir()}, mock)
-	s.buildMgr = builder.NewBuildManager(gb, mock, nil, nil)
+	over := make(chan struct{})
+	s.buildMgr = builder.NewBuildManager(gb, mock, nil, func(p builder.ImageBuildProgress) {
+		if p.Status == string(builder.StatusReady) {
+			close(over)
+		}
+	})
 	if rec := do(s, "POST", "/api/actions/build-image", `{"target":"vm","arch":"arm64"}`, ""); rec.Code != 202 {
 		t.Fatalf("first: %d", rec.Code)
 	}
 	if rec := do(s, "POST", "/api/actions/build-image", `{}`, ""); rec.Code != 409 {
 		t.Errorf("second: %d", rec.Code)
 	}
-	_ = s.buildMgr.CancelBuild()
+	// The build writes its stamp into the state directory, so it has to be over
+	// before that is removed. Cancelling does not wait for it.
 	close(release)
+	<-over
 }
 
 func TestOpenTerminal(t *testing.T) {
@@ -329,5 +336,66 @@ func TestRunReportsListenError(t *testing.T) {
 	s.port = l.Addr().(*net.TCPAddr).Port
 	if err := s.Run(context.Background()); err == nil {
 		t.Error("expected address-in-use error")
+	}
+}
+
+type readyDriver struct {
+	mockDriver
+	ready bool
+}
+
+func (r *readyDriver) Ready(context.Context) bool { return r.ready }
+
+func TestHealth_ListsTartOnlyWhenReady(t *testing.T) {
+	for _, ready := range []bool{true, false} {
+		s := newTestServer(t, "", map[string]driver.RunnerDriver{"tart": &readyDriver{ready: ready}})
+		for _, path := range []string{"/health", "/api/status"} {
+			body := do(s, http.MethodGet, path, "", "").Body.String()
+			if got := strings.Contains(body, `"tart"`); got != ready {
+				t.Errorf("%s with ready=%v: %s", path, ready, body)
+			}
+		}
+	}
+}
+
+// The daemon waits for the bridge's build before it builds containers.
+func TestImages_ShowTheActiveBuildAndShutdownEndsIt(t *testing.T) {
+	s := newTestServer(t, "", nil)
+	s.port = freePort(t)
+	provisioning, deleted := make(chan struct{}, 1), make(chan struct{}, 9)
+	ex := fakeExec{run: func(ctx context.Context, name string, args ...string) ([]byte, error) {
+		switch {
+		case name == "orb":
+			provisioning <- struct{}{}
+			<-ctx.Done()
+			return nil, ctx.Err()
+		case args[0] == "delete":
+			deleted <- struct{}{}
+			return nil, nil
+		case args[0] == "list" && len(provisioning) > 0 && len(deleted) == 0:
+			return []byte(`[{"id":"1","name":"runzero-vm-base-arm64-building","state":"running"}]`), nil
+		}
+		return []byte("[]"), nil
+	}}
+	s.gb = builder.NewGoldenBuilder(builder.Config{StateDir: t.TempDir()}, ex)
+	s.buildMgr = builder.NewBuildManager(s.gb, ex, nil, nil)
+	if _, err := s.buildMgr.TriggerBuild(context.Background(), builder.ImageBuildRequest{Target: "vm", Arch: "arm64"}); err != nil {
+		t.Fatal(err)
+	}
+	for len(provisioning) == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/images", nil))
+	if !strings.Contains(rec.Body.String(), `"active_build":{"build_id"`) {
+		t.Errorf("no active build in %s", rec.Body)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := s.Run(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if len(deleted) != 1 {
+		t.Error("the bridge ended before the staging VM was deleted")
 	}
 }

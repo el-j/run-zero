@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -107,16 +108,23 @@ func (c *Client) GetWorkflowJob(ctx context.Context, repo string, jobID int64) (
 	return &job, nil
 }
 
-// ListActiveJobs finds queued and in-progress workflow jobs in repo, calculating stage & step progress.
+// ErrJobsIncomplete is returned along with the jobs that could be listed when
+// others could not: a job missing from such a list may well be running.
+var ErrJobsIncomplete = errors.New("some jobs could not be listed")
+
+// ListActiveJobs finds queued and in-progress workflow jobs in repo, calculating
+// stage & step progress. The jobs are usable, but not all, if the error is
+// ErrJobsIncomplete.
 func (c *Client) ListActiveJobs(ctx context.Context, repo string) ([]state.QueuedJob, error) {
-	allRuns, err := c.listActiveRuns(ctx, repo)
+	allRuns, allComplete, err := c.listActiveRuns(ctx, repo)
 	if err != nil {
 		return nil, err
 	}
 
 	var activeJobs []state.QueuedJob
 	for _, run := range allRuns {
-		jobs, complete := c.listRunJobs(ctx, repo, run.ID)
+		jobs, complete := c.ListRunJobs(ctx, repo, run.ID)
+		allComplete = allComplete && complete
 		stagesTotal := len(jobs)
 		stagesDone := 0
 		for _, j := range jobs {
@@ -134,12 +142,15 @@ func (c *Client) ListActiveJobs(ctx context.Context, repo string) ([]state.Queue
 		}
 	}
 
+	if !allComplete {
+		return activeJobs, ErrJobsIncomplete
+	}
 	return activeJobs, nil
 }
 
-// listRunJobs returns the jobs of a run, reading page after page. complete is
+// ListRunJobs returns the jobs of a run, reading page after page. complete is
 // false when some could not be read.
-func (c *Client) listRunJobs(ctx context.Context, repo string, runID int64) (jobs []workflowJob, complete bool) {
+func (c *Client) ListRunJobs(ctx context.Context, repo string, runID int64) (jobs []workflowJob, complete bool) {
 	total := 0
 	for page := 1; ; page++ {
 		endpoint := fmt.Sprintf("/repos/%s/actions/runs/%d/jobs?per_page=100&page=%d", repo, runID, page)
@@ -155,31 +166,26 @@ func (c *Client) listRunJobs(ctx context.Context, repo string, runID int64) (job
 	}
 }
 
-// listActiveRuns returns the repo's queued runs, plus its in-progress runs when
-// that (opportunistic) lookup succeeds, without duplicates.
-func (c *Client) listActiveRuns(ctx context.Context, repo string) ([]workflowRun, error) {
-	endpoint := fmt.Sprintf("/repos/%s/actions/runs?status=queued&per_page=30", repo)
-	var runsResp workflowRunsResponse
-	if _, err := c.DoRequest(ctx, "GET", endpoint, nil, &runsResp); err != nil {
-		return nil, err
-	}
-	allRuns := runsResp.WorkflowRuns
-	seenRuns := make(map[int64]bool)
-	for _, r := range allRuns {
-		seenRuns[r.ID] = true
-	}
-
-	inProgEndpoint := fmt.Sprintf("/repos/%s/actions/runs?status=in_progress&per_page=30", repo)
-	var inProgResp workflowRunsResponse
-	if _, err := c.DoRequest(ctx, "GET", inProgEndpoint, nil, &inProgResp); err == nil {
-		for _, r := range inProgResp.WorkflowRuns {
-			if !seenRuns[r.ID] {
-				seenRuns[r.ID] = true
-				allRuns = append(allRuns, r)
+// listActiveRuns returns the repo's queued runs, plus its in-progress ones,
+// without duplicates. complete is false when there are more than one page holds.
+func (c *Client) listActiveRuns(ctx context.Context, repo string) (runs []workflowRun, complete bool, err error) {
+	seen := make(map[int64]bool)
+	complete = true
+	for _, status := range []string{"queued", "in_progress"} {
+		var resp workflowRunsResponse
+		endpoint := fmt.Sprintf("/repos/%s/actions/runs?status=%s&per_page=100", repo, status)
+		if _, err := c.DoRequest(ctx, "GET", endpoint, nil, &resp); err != nil {
+			return nil, false, err // half a list would make the running jobs look finished
+		}
+		complete = complete && len(resp.WorkflowRuns) >= resp.TotalCount
+		for _, r := range resp.WorkflowRuns {
+			if !seen[r.ID] {
+				seen[r.ID] = true
+				runs = append(runs, r)
 			}
 		}
 	}
-	return allRuns, nil
+	return runs, complete, nil
 }
 
 // activeJob builds the dashboard view of one queued or in-progress job.
@@ -265,10 +271,11 @@ func stepProgress(j workflowJob) (int, *string) {
 	return completed, current
 }
 
-// ListQueuedJobs finds pending workflow jobs waiting for runner allocation in repo.
+// ListQueuedJobs finds pending workflow jobs waiting for runner allocation in
+// repo. Jobs that could not be listed are left out.
 func (c *Client) ListQueuedJobs(ctx context.Context, repo string) ([]state.QueuedJob, error) {
 	all, err := c.ListActiveJobs(ctx, repo)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrJobsIncomplete) {
 		return nil, err
 	}
 	var queued []state.QueuedJob

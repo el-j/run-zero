@@ -2,12 +2,14 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/el-j/run-zero/pkg/cache"
 	"github.com/el-j/run-zero/pkg/driver"
+	"github.com/el-j/run-zero/pkg/github"
 	"github.com/el-j/run-zero/pkg/provider"
 	"github.com/el-j/run-zero/pkg/scheduling"
 	"github.com/el-j/run-zero/pkg/state"
@@ -15,6 +17,9 @@ import (
 
 // ScaleCycle runs one complete autoscaling cycle across tracked repositories.
 func (s *Scaler) ScaleCycle(ctx context.Context) {
+	if s.cacheProbe != nil {
+		s.cacheProbe.Refresh() // background; keeps a recent reading for spawn-time notes
+	}
 	s.DiscoverAndSync(ctx)
 	s.pruneFinishedRunners(ctx)
 
@@ -28,7 +33,10 @@ func (s *Scaler) ScaleCycle(ctx context.Context) {
 	resolveRunnerRepos(activeRunners, tracked)
 	s.stampFirstSeen(activeRunners)
 
-	allJobs, jobsByRepo := s.collectActiveJobs(ctx, tracked)
+	allJobs, jobsByRepo, incomplete := s.collectActiveJobs(ctx, tracked)
+	if s.reaper != nil {
+		s.reaper.ObserveJobs(jobsByRepo, incomplete)
+	}
 	activeRunners = s.reapCompletedRunners(ctx, activeRunners, allJobs)
 	activeRunners = s.reapStaleRunners(ctx, activeRunners, tracked)
 	s.recoverStaleJobs(ctx, activeRunners, allJobs)
@@ -122,22 +130,24 @@ func (s *Scaler) stampFirstSeen(runners []state.RunnerInfo) {
 
 // collectActiveJobs lists queued/in-progress jobs, whatever labels they ask
 // for, of every non-paused tracked repo, each stamped with its routing reason.
-func (s *Scaler) collectActiveJobs(ctx context.Context, tracked []string) ([]state.QueuedJob, map[string][]state.QueuedJob) {
-	var allJobs []state.QueuedJob
-	jobsByRepo := make(map[string][]state.QueuedJob)
+// incomplete are the repos of which only some jobs could be listed.
+func (s *Scaler) collectActiveJobs(ctx context.Context, tracked []string) (allJobs []state.QueuedJob, jobsByRepo map[string][]state.QueuedJob, incomplete map[string]bool) {
+	jobsByRepo = make(map[string][]state.QueuedJob)
+	incomplete = make(map[string]bool)
 	for _, repo := range tracked {
 		if s.priorityMgr != nil && s.priorityMgr.IsPaused(repo) {
 			continue
 		}
 		jobs, err := s.ghClient.ListActiveJobs(ctx, repo)
-		if err == nil {
+		incomplete[repo] = errors.Is(err, github.ErrJobsIncomplete)
+		if err == nil || incomplete[repo] {
 			s.routeRepoJobs(ctx, repo, jobs)
 			allJobs = append(allJobs, jobs...)
 			jobsByRepo[repo] = jobs
 		}
 	}
 	s.forgetOldRoutes()
-	return allJobs, jobsByRepo
+	return allJobs, jobsByRepo, incomplete
 }
 
 // jobMatchesRunner reports whether j is the job a runner is serving. Once GitHub
@@ -181,7 +191,7 @@ func (s *Scaler) reapCompletedRunners(ctx context.Context, active []state.Runner
 	}
 	var surviving []state.RunnerInfo
 	for _, r := range active {
-		if s.runnerStillNeeded(ctx, r, allJobs) {
+		if s.runnerStillNeeded(ctx, r, active, allJobs) {
 			surviving = append(surviving, r)
 		}
 	}
@@ -189,7 +199,7 @@ func (s *Scaler) reapCompletedRunners(ctx context.Context, active []state.Runner
 }
 
 // runnerStillNeeded reports whether r must be kept; a finished runner is stopped as a side effect.
-func (s *Scaler) runnerStillNeeded(ctx context.Context, r state.RunnerInfo, allJobs []state.QueuedJob) bool {
+func (s *Scaler) runnerStillNeeded(ctx context.Context, r state.RunnerInfo, active []state.RunnerInfo, allJobs []state.QueuedJob) bool {
 	if r.TargetRepo == "" || (r.JobID == nil && r.RunID == nil) {
 		return true
 	}
@@ -204,12 +214,16 @@ func (s *Scaler) runnerStillNeeded(ctx context.Context, r state.RunnerInfo, allJ
 	}
 	if !ranHere && s.reaper != nil {
 		// Its job is over, but r may be executing another one: only stop it when
-		// GitHub confirms it is idle. Otherwise IDLE_TTL takes care of it.
-		if !s.reaper.EvictIdle(ctx, r) {
+		// GitHub confirms it is idle and no waiting job can use it. Otherwise
+		// IDLE_TTL takes care of it.
+		if s.uncoveredJobFor(ctx, &r, active, allJobs) || !s.reaper.EvictIdle(ctx, r) {
 			return true
 		}
 		s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🧹 Stopped idle runner '%s' for %s: %s", r.Name, r.TargetRepo, reason))
 		return false
+	}
+	if r.JobID == nil && s.reaper != nil && s.reaper.MayBeWorking(ctx, r) != "" {
+		return true // only its run is known, and it may be on another job
 	}
 	s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🧹 Reaped finished runner '%s' for %s: %s", r.Name, r.TargetRepo, reason))
 	s.runnersFinished.Store(true)
@@ -348,17 +362,6 @@ func (s *Scaler) spawnForJob(ctx context.Context, repo string, job state.QueuedJ
 	return info
 }
 
-// registrationToken requests a runner registration token for repo; "" means
-// GitHub refused, which is logged.
-func (s *Scaler) registrationToken(ctx context.Context, repo string) string {
-	token, err := s.ghClient.CreateRegistrationToken(ctx, repo, s.conf().Org)
-	if err != nil {
-		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ❌ Failed to get registration token for %s: %v", repo, err))
-		return ""
-	}
-	return token
-}
-
 // spawnRunner provisions a runner for repo: job-scoped when job is non-nil,
 // otherwise an idle standby runner that takes the repo's next job. A non-empty
 // hostedLabel is registered in addition to the usual labels.
@@ -374,17 +377,18 @@ func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.Queued
 		return nil
 	}
 
-	token := s.tokens[repo]
-	if token == "" {
-		if token = s.registrationToken(ctx, repo); token == "" {
-			return nil
-		}
+	if !s.holdToken(ctx, repo) {
+		return nil
 	}
 
 	spec := s.runnerSpec(repo, targetArch, backend, job)
-	spec.Token = token
+	spec.Token = s.tokens[repo]
 	if hostedLabel != "" {
 		spec.ExtraLabels = []string{hostedLabel}
+	}
+	var proxiesDown []string
+	if s.cacheProbe != nil && spec.Proxies {
+		proxiesDown = s.cacheProbe.Down(ctx)
 	}
 	info, err := s.driver.SpawnRunner(ctx, spec)
 	if err != nil {
@@ -394,12 +398,19 @@ func (s *Scaler) spawnRunner(ctx context.Context, repo string, job *state.Queued
 	}
 	delete(s.spawnBackoff, spawnKey)
 	s.spawnLabels[info.Name] = spec.RegistrationLabels()
+	if len(proxiesDown) > 0 {
+		s.cacheProbe.NoteSpawn(info.Name, proxiesDown)
+		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ⚠️ Runner '%s' started while the %s proxy was unreachable; it may fall back to the public registries or fail to fetch", info.Name, strings.Join(proxiesDown, ", ")))
+	}
+	if s.reaper != nil {
+		s.reaper.NoteHosted(*info)
+	}
 
 	purpose := "standby"
 	if job != nil {
 		purpose = job.Name
 	}
-	s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🚀 Spawned %s runner '%s' for %s (%s, %s)", backend, spec.Name, repo, purpose, targetArch))
+	s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🚀 Spawned %s runner '%s' for %s (%s, %s)", backend, info.Name, repo, purpose, targetArch))
 	return info
 }
 
@@ -438,7 +449,11 @@ func (s *Scaler) runnerSpec(repo, targetArch, backend string, job *state.QueuedJ
 		spec.RunID = &job.RunID
 		spec.WorkflowName = job.WorkflowName
 		if spec.Platform != scheduling.PlatformLinux {
-			spec.Labels = []string{"self-hosted", "local", spec.Platform, targetArch}
+			spec.Labels = []string{"self-hosted", "local", spec.Platform}
+			// With the arch label unasked, a macOS runner would also match Linux jobs.
+			if spec.Platform != scheduling.PlatformMacOS {
+				spec.Labels = append(spec.Labels, targetArch)
+			}
 		}
 		for _, l := range job.Labels {
 			if p := scheduling.PlatformForLabel(l); p != "" && p != spec.Platform {
@@ -517,4 +532,11 @@ func (s *Scaler) publishFleet(ctx context.Context, active []state.RunnerInfo, al
 		s.state.SetPlatformDrivers(r.PlatformDrivers())
 	}
 	s.state.UpdateFleet(fleet, reconciled)
+	s.fleetKnown.Store(true)
+}
+
+// MayBeBusy reports whether a runner is executing a job, or whether that is not
+// known yet because no cycle has finished.
+func (s *Scaler) MayBeBusy() bool {
+	return !s.fleetKnown.Load() || s.state.GetSnapshot().BusyRunners > 0
 }

@@ -93,7 +93,7 @@ func TestOrbStackSpawn_SetsSizeOnlyWhenGiven(t *testing.T) {
 	}
 	exec = &recordingExec{}
 	_, _ = NewOrbStackDriver(exec, nil, "").SpawnRunner(context.Background(), RunnerSpec{Name: "runzero-x", CPUs: 2, MemoryMB: 4096})
-	if !exec.called("orbctl config set runzero-x cpu 2") || !exec.called("orbctl config set runzero-x memory 4096M") {
+	if !exec.called("orbctl config set machine.runzero-x.cpu 2") || !exec.called("orbctl config set machine.runzero-x.memory_mib 4096") {
 		t.Fatalf("calls %v", exec.calls)
 	}
 }

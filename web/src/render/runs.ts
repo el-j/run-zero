@@ -29,11 +29,11 @@ export function isGitHubHostedJob(job: {
     return true;
   }
   if (!job.runner_name && job.route_reason && job.queue_position) return false;
-  const labels = job.labels ?? [];
-  return labels.some(
-    (l) =>
-      /^(ubuntu|macos|windows)-(latest|\d+)/i.test(l) ||
-      l.toLowerCase() === "github-hosted",
+  return Boolean(
+    job.labels?.some(
+      (l) =>
+        /^(ubuntu|macos|windows)-(latest|\d)/i.test(l) || l.toLowerCase() === "github-hosted",
+    ),
   );
 }
 
@@ -75,7 +75,7 @@ export function groupJobsByRun<
       map.set(key, group);
       groups.push(group);
     } else {
-      if ((!group.workflowName || group.workflowName === "Workflow") && job.workflow_name) {
+      if (group.workflowName === "Workflow" && job.workflow_name) {
         group.workflowName = job.workflow_name;
       }
       if (!group.headBranch && job.head_branch) group.headBranch = job.head_branch;
@@ -275,8 +275,8 @@ export function renderGroupedQueueTable(runs: GroupedRun<QueuedJob>[]): string {
 export function renderGroupedCompletedCards(runs: GroupedRun<CompletedJob>[]): string {
   return runs
     .map((run) => {
-      const allSuccess = run.jobs.every((j) => (j.conclusion || "").toLowerCase() === "success");
-      const anyFailure = run.jobs.some((j) => (j.conclusion || "").toLowerCase() === "failure");
+      const allSuccess = run.jobs.every((j) => j.conclusion?.toLowerCase() === "success");
+      const anyFailure = run.jobs.some((j) => j.conclusion?.toLowerCase() === "failure");
       const statusText = allSuccess ? "SUCCESS" : anyFailure ? "FAILURE" : "COMPLETED";
       const headerKind = allSuccess ? "badge-live" : "badge-danger";
       const completedTime = run.jobs[0]?.completed_at
@@ -285,7 +285,7 @@ export function renderGroupedCompletedCards(runs: GroupedRun<CompletedJob>[]): s
 
       const stackedJobsHtml = run.jobs
         .map((j) => {
-          const isSuccess = (j.conclusion || "").toLowerCase() === "success";
+          const isSuccess = j.conclusion?.toLowerCase() === "success";
           const jobKind = isSuccess ? "badge-live" : "badge-danger";
           const conclusionText = (j.conclusion || "unknown").toUpperCase();
           const reason = j.failure_reason || j.failed_step;
@@ -353,7 +353,7 @@ export function renderGroupedCompletedCards(runs: GroupedRun<CompletedJob>[]): s
 export function renderGroupedCompletedTable(runs: GroupedRun<CompletedJob>[]): string {
   return runs
     .map((run) => {
-      const allSuccess = run.jobs.every((j) => (j.conclusion || "").toLowerCase() === "success");
+      const allSuccess = run.jobs.every((j) => j.conclusion?.toLowerCase() === "success");
       const statusClass = allSuccess ? "jobs-status-success" : "jobs-status-failed";
       const statusText = allSuccess ? "SUCCESS" : "FAILED";
       const completedTime = run.jobs[0]?.completed_at
@@ -362,7 +362,7 @@ export function renderGroupedCompletedTable(runs: GroupedRun<CompletedJob>[]): s
 
       const stackedJobRows = run.jobs
         .map((j) => {
-          const isSuccess = (j.conclusion || "").toLowerCase() === "success";
+          const isSuccess = j.conclusion?.toLowerCase() === "success";
           const pillClass = isSuccess ? "jobs-status-success" : "jobs-status-failed";
           return `
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px;">

@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"github.com/el-j/run-zero/pkg/builder"
+	"github.com/el-j/run-zero/pkg/cachehealth"
 	"github.com/el-j/run-zero/pkg/config"
 	"github.com/el-j/run-zero/pkg/driver"
 	"github.com/el-j/run-zero/pkg/github"
@@ -23,7 +25,12 @@ type Server struct {
 	routes     []string
 	buildMgr   *builder.BuildManager
 	inspector  *builder.ImageInspector
+	cacheMon   *cachehealth.Monitor
 }
+
+// CacheHealth returns the monitor behind /api/cache/health, so the daemon can
+// record proxy state at spawn time on the same instance.
+func (s *Server) CacheHealth() *cachehealth.Monitor { return s.cacheMon }
 
 // BuildManager returns the image build manager behind the dashboard's build
 // endpoints, so the daemon can share it with the scaler and startup check.
@@ -87,6 +94,8 @@ func NewServerWithDeps(
 	mux.HandleFunc("/api/settings", handleSettings(cfg, st))
 	mux.HandleFunc("/api/cache", handleCache(cfg, st))
 	mux.HandleFunc("/api/cache/purge", handleCachePurge(cfg, st))
+	cacheMon := cachehealth.New(cachehealth.DefaultClient(), os.Getenv)
+	mux.HandleFunc("/api/cache/health", handleCacheHealth(cfg, st, cacheMon))
 	mux.HandleFunc("/api/actions/clean-cache", handleCleanCacheLegacy)
 
 	// Actions
@@ -140,6 +149,7 @@ func NewServerWithDeps(
 		routes:     mux.patterns,
 		buildMgr:   buildMgr,
 		inspector:  inspector,
+		cacheMon:   cacheMon,
 	}
 }
 

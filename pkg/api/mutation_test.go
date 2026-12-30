@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/el-j/run-zero/pkg/cache"
 	"github.com/el-j/run-zero/pkg/config"
@@ -159,6 +160,7 @@ func TestValidateAndApplySettings_AcceptsLimitValues(t *testing.T) {
 	one, zero, four, max := 1, 0, 4, 3600
 	for _, p := range []SettingsPayload{
 		{MaxRunners: &one}, {MinRunners: &zero}, {MinRunners: &four}, {PollInterval: &one}, {PollInterval: &max},
+		{MaxRunnersMacOS: &zero}, {MaxRunnersWindows: &zero},
 	} {
 		if _, err := prepareSettingsUpdate(&config.Config{MaxRunners: 4}, &p); err != nil {
 			t.Errorf("%+v rejected: %v", p, err)
@@ -231,6 +233,47 @@ func TestStopRunnerWithFallback_NeverStopsAnotherRunner(t *testing.T) {
 	for _, s := range stopped {
 		if s == "other-name" {
 			t.Fatalf("stopped an unrelated runner: %v", stopped)
+		}
+	}
+}
+
+// The default MAX_RUNNERS (4) would allow it; the one in effect does not.
+func TestPrepareSettings_ChecksMinRunnersAgainstTheCurrentMax(t *testing.T) {
+	three := 3
+	if _, err := prepareSettingsUpdate(&config.Config{MaxRunners: 2}, &SettingsPayload{MinRunners: &three}); err == nil {
+		t.Error("min_runners 3 accepted with MAX_RUNNERS=2")
+	}
+}
+
+func TestApplySettings_PublishesPlatformLimitsWhenOneIsSent(t *testing.T) {
+	one := 1
+	for _, c := range []struct {
+		p        SettingsPayload
+		mac, win int
+	}{
+		{SettingsPayload{MaxRunnersMacOS: &one}, 1, 2},
+		{SettingsPayload{MaxRunnersWindows: &one}, 2, 1},
+	} {
+		st := state.NewState(4, "t", nil)
+		applySettingsInMemory(&config.Config{MaxRunnersMacOS: 2, MaxRunnersWindows: 2}, st, &c.p)
+		if snap := st.GetSnapshot(); snap.MaxRunnersMacOS != c.mac || snap.MaxRunnersWindows != c.win {
+			t.Errorf("limits %d/%d, want %d/%d", snap.MaxRunnersMacOS, snap.MaxRunnersWindows, c.mac, c.win)
+		}
+	}
+}
+
+func TestRoutingStatus_BillingIsStaleAfterThreeRefreshIntervals(t *testing.T) {
+	for _, c := range []struct {
+		interval int
+		age      time.Duration
+		ok       bool
+	}{
+		{100, 200 * time.Second, true}, {100, 400 * time.Second, false}, {0, time.Hour, true},
+	} {
+		st := state.NewState(4, "t", nil)
+		st.SetActionsBilling(&state.ActionsBilling{MinutesKnown: true, AsOf: time.Now().Add(-c.age)})
+		if got := routingStatus(&config.Config{ActionsBillingRefreshInterval: c.interval}, st).BillingOK; got != c.ok {
+			t.Errorf("refreshed every %d s, %s old: billing_ok = %v", c.interval, c.age, got)
 		}
 	}
 }

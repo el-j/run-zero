@@ -6,9 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/el-j/run-zero/pkg/scheduling"
 	"github.com/el-j/run-zero/pkg/state"
 )
 
@@ -19,6 +22,10 @@ type BridgeDriver struct {
 	token   string
 	client  *http.Client
 	store   *InstanceStore
+
+	readyMu sync.Mutex
+	readyAt time.Time
+	ready   bool
 }
 
 // NewBridgeDriver creates a client that calls the Host VM Bridge server.
@@ -29,8 +36,12 @@ func NewBridgeDriver(baseURL, backend, token string, client *http.Client, store 
 	if backend == "" {
 		backend = "orbstack"
 	}
+	backend = strings.ToLower(strings.TrimSpace(backend))
 	if client == nil {
 		client = &http.Client{Timeout: bridgeRequestTimeout}
+		if backend == KindTart {
+			client.Timeout = tartBootTimeout + bridgeRequestTimeout
+		}
 	}
 	var instStore *InstanceStore
 	if len(store) > 0 {
@@ -38,7 +49,7 @@ func NewBridgeDriver(baseURL, backend, token string, client *http.Client, store 
 	}
 	return &BridgeDriver{
 		baseURL: strings.TrimSuffix(baseURL, "/"),
-		backend: strings.ToLower(strings.TrimSpace(backend)),
+		backend: backend,
 		token:   token,
 		client:  client,
 		store:   instStore,
@@ -53,13 +64,59 @@ func (b *BridgeDriver) Backend() string {
 // Supports reports whether the bridge backend can serve the target platform and arch.
 func (b *BridgeDriver) Supports(platform, arch string) bool {
 	p := strings.ToLower(strings.TrimSpace(platform))
-	return p == "" || p == "linux"
+	if b.backend == KindTart {
+		a := strings.TrimSpace(arch)
+		return p == scheduling.PlatformMacOS && (a == "" || a == "both" || normalizeArch(a) == "arm64") && b.hostReady()
+	}
+	return p == "" || p == scheduling.PlatformLinux
+}
+
+// hostReady reports whether the bridge offers this backend. The answer is kept for a while.
+func (b *BridgeDriver) hostReady() bool {
+	b.readyMu.Lock()
+	defer b.readyMu.Unlock()
+	if !b.readyAt.IsZero() && time.Since(b.readyAt) < bridgeReadyTTL {
+		return b.ready
+	}
+	b.ready, b.readyAt = b.askReady(), time.Now()
+	return b.ready
+}
+
+func (b *BridgeDriver) askReady() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), bridgeReadyTimeout)
+	defer cancel()
+	req, err := b.newRequest(ctx, http.MethodGet, b.baseURL+"/health", nil)
+	if err != nil {
+		return false
+	}
+	resp, err := b.client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var health struct {
+		Available []string `json:"available_vm_drivers"`
+	}
+	return json.NewDecoder(resp.Body).Decode(&health) == nil && slices.Contains(health.Available, b.backend)
 }
 
 // SupportedPlatforms returns the platforms supported by the bridge driver.
 func (b *BridgeDriver) SupportedPlatforms() []string {
-	return []string{"linux"}
+	return []string{b.platform()}
 }
+
+// platform is the guest platform of the backend.
+func (b *BridgeDriver) platform() string {
+	if b.backend == KindTart {
+		return scheduling.PlatformMacOS
+	}
+	return scheduling.PlatformLinux
+}
+
+const (
+	bridgeReadyTTL     = 30 * time.Second
+	bridgeReadyTimeout = 5 * time.Second
+)
 
 // bridgeRequestTimeout bounds requests to the host bridge (a spawn waits for the
 // VM to boot).
@@ -125,6 +182,7 @@ func (b *BridgeDriver) SpawnRunner(ctx context.Context, spec RunnerSpec) (*state
 
 	var res struct {
 		RunnerID string `json:"runner_id"`
+		Name     string `json:"name"`
 		Error    string `json:"error"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
@@ -134,15 +192,20 @@ func (b *BridgeDriver) SpawnRunner(ctx context.Context, spec RunnerSpec) (*state
 		return nil, fmt.Errorf("bridge spawn error: %s", res.Error)
 	}
 
+	name := res.Name
+	if name == "" { // a bridge that does not say; every VM engine names its machines so
+		name = orbstackMachineName(spec.Name)
+	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	info := &state.RunnerInfo{
 		ID:         res.RunnerID,
-		Name:       spec.Name,
+		Name:       name,
 		Status:     "running",
 		State:      "running",
 		TargetRepo: spec.Repo,
 		TargetArch: spec.Arch,
 		Backend:    b.backend,
+		Platform:   b.platform(),
 		CreatedAt:  &now,
 	}
 	if b.store != nil {

@@ -1,4 +1,5 @@
 import type {
+  CacheHealth,
   CacheStats,
   CompletedJob,
   QueuedJob,
@@ -46,6 +47,7 @@ export interface DashboardState {
   /** Last routing block seen; kept when a snapshot comes without one. */
   latestRouting: RoutingStatus | null;
   latestCacheStats: CacheStats | null;
+  latestCacheHealth: CacheHealth | null;
   terminalHeightPx: number;
   currentRunnersOrigin: string;
   currentRunnersProvider: string;
@@ -88,6 +90,7 @@ export function createState(): DashboardState {
     latestSettings: null,
     latestRouting: null,
     latestCacheStats: null,
+    latestCacheHealth: null,
     terminalHeightPx: Number(localStorage.getItem("runzero_terminal_height_px") || "180"),
     currentRunnersOrigin: "all",
     currentRunnersProvider: "all",

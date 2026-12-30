@@ -3,6 +3,21 @@ import type {
   ImageBuildProgress,
   InfrastructureImageStatus,
 } from "../api/client";
+import { escapeHtml } from "../format";
+
+/**
+ * Markup for the last build failure of an image.
+ *
+ * @param img - Image status.
+ * @returns The error with the time of the next automatic try, or "" without one.
+ */
+function buildErrorHtml(img: InfrastructureImageStatus): string {
+  if (!img.last_error) return "";
+  const retry = img.retry_at
+    ? `; retried at startup after ${new Date(img.retry_at).toLocaleString()}`
+    : "";
+  return `<pre class="image-build-error font-mono">${escapeHtml(`Last build failed${retry}:\n${img.last_error}`)}</pre>`;
+}
 
 /** Infrastructure image status dialog with build, cancel and live progress tracking. */
 export class BuildImagesModal {
@@ -219,7 +234,7 @@ export class BuildImagesModal {
           <span class="tech-chip ${statusBadgeClass} font-mono" style="font-size: 11px; text-transform: uppercase;">
             ${img.status}
           </span>
-        </div>
+        </div>${buildErrorHtml(img)}
       </div>
     `;
   }

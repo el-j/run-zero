@@ -68,11 +68,14 @@ func NewServer(port int, host, token, version, gitSHA string, drivers map[string
 	}
 }
 
-// stopGoldenTemplates stops golden base VM templates left running (e.g. by an
-// interrupted build) and logs which ones it stopped.
+// stopGoldenTemplates deletes the staging VMs interrupted builds left behind,
+// stops golden base VM templates left running, and logs what it did.
 func (s *Server) stopGoldenTemplates(ctx context.Context) {
 	if s.gb == nil {
 		return
+	}
+	if cleaned := s.gb.CleanInterrupted(ctx); len(cleaned) > 0 {
+		log.Printf("[bridge] Deleted VMs left behind by interrupted builds: %v", cleaned)
 	}
 	if stopped, err := s.gb.EnsureBaseImagesStopped(ctx); err == nil && len(stopped) > 0 {
 		log.Printf("[bridge] Stopped running golden base VM templates on startup: %v", stopped)
@@ -115,7 +118,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/api/status":
 		s.handleStatus(w, r)
 	case path == "/api/images" && get:
-		s.writeJSON(w, http.StatusOK, s.imgInspector.Inspect(r.Context()))
+		st := s.imgInspector.Inspect(r.Context())
+		st.ActiveBuild = s.buildMgr.GetActiveBuild()
+		s.writeJSON(w, http.StatusOK, st)
 	case path == "/api/actions/build-image" && post:
 		s.handleTriggerBuild(w, r)
 	case path == "/api/actions/build-image/cancel" && post:
@@ -190,6 +195,8 @@ func (s *Server) routeDriverAction(w http.ResponseWriter, r *http.Request, rest 
 		s.handlePostDriverSpawn(w, r, driverName)
 	case action == "stop" || action == "destroy":
 		s.handlePostDriverStop(w, r, driverName)
+	case action == "worker":
+		s.handlePostDriverWorker(w, r, driverName)
 	case action == "prune":
 		s.handlePostDriverPrune(w, r, driverName)
 	case action == "cleanup":
@@ -223,6 +230,10 @@ func (s *Server) Run(ctx context.Context) error {
 
 	select {
 	case <-ctx.Done():
+		// A build must not leave its staging VM behind.
+		stopCtx, cancel := context.WithTimeout(context.Background(), builder.StopTimeout)
+		defer cancel()
+		s.buildMgr.Shutdown(stopCtx)
 		return s.httpSrv.Shutdown(context.Background())
 	case err := <-errCh:
 		return err

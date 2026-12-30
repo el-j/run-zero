@@ -53,6 +53,13 @@ func zombieGitHub(t *testing.T, cancelCode, runsCode int) (*github.Client, *[]st
 	return github.NewClient("t", srv.URL, srv.Client()), &calls
 }
 
+// hostZombies lets the runners these tests call dead have run on this host.
+func hostZombies(r *Reaper) {
+	for _, name := range []string{"runzero-zombie", "runzero-z9", "runzero-z10", "runzero-dead", "runzero-dead2"} {
+		r.NoteHosted(state.RunnerInfo{Name: name})
+	}
+}
+
 func reconcileZombie(t *testing.T, gh *github.Client) []string {
 	t.Helper()
 	var logs []string
@@ -70,6 +77,7 @@ func reconcileZombie(t *testing.T, gh *github.Client) []string {
 // later. Another runner of the repo is alive locally; the zombie is not.
 func reconcileOverStaleAfter(r *Reaper, between func()) {
 	r.SetExecutor(&mockCmdExecutor{})
+	hostZombies(r)
 	now := time.Now()
 	r.Now = func() time.Time { return now }
 	local := []state.RunnerInfo{{ID: "x", Name: "runzero-alive", TargetRepo: "o/z"}}
@@ -131,12 +139,13 @@ func TestReconcile_ZombieJobsAreListedSparingly(t *testing.T) {
 	gh, calls := zombieGitHub(t, http.StatusInternalServerError, 0)
 	r := NewReaper(&mockDriver{}, gh, Timeouts{})
 	r.SetExecutor(&mockCmdExecutor{})
+	hostZombies(r)
 	now := time.Now()
 	r.Now = func() time.Time { return now }
 	local := []state.RunnerInfo{{ID: "x", Name: "runzero-alive", TargetRepo: "o/z"}}
 	listed := func() (n int) {
 		for _, c := range *calls {
-			if c == "GET /repos/o/z/actions/runs/55/jobs" {
+			if c == "GET /repos/o/z/actions/runs/56/jobs" { // run 55 is also looked at before a cancel
 				n++
 			}
 		}
@@ -155,6 +164,43 @@ func TestReconcile_ZombieJobsAreListedSparingly(t *testing.T) {
 	for _, c := range *calls {
 		if c == "DELETE /repos/o/z/actions/runners/10" {
 			t.Fatal("deleted a runner that is not run-zero's")
+		}
+	}
+}
+
+// GitHub refuses to delete a busy runner, and a zombie may stay busy for hours
+// while its run waits for other jobs: the delete is retried with pauses.
+func TestReconcile_RefusedRunnerDeletionBacksOff(t *testing.T) {
+	deletes := map[string]int{}
+	status := "offline"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			deletes[r.URL.Path]++
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `{"runners":[{"id":9,"name":"runzero-z9","status":%q,"busy":true},{"id":10,"name":"runzero-z10","status":"offline"}]}`, status)
+	}))
+	defer srv.Close()
+	r := NewReaper(&mockDriver{}, github.NewClient("t", srv.URL, srv.Client()), Timeouts{})
+	r.SetExecutor(&mockCmdExecutor{})
+	hostZombies(r)
+	now := time.Now()
+	r.Now = func() time.Time { return now }
+	local := []state.RunnerInfo{{ID: "x", Name: "runzero-alive", TargetRepo: "o/z"}}
+	for i, step := range []struct {
+		after       time.Duration
+		status      string
+		want, other int // deletes of runner 9 and of runner 10
+	}{
+		{0, "offline", 0, 0}, {staleAfter, "offline", 1, 1}, {1, "offline", 1, 1}, {staleAfter - 2, "offline", 1, 1}, {1, "offline", 2, 2},
+		{1, "online", 2, 2}, {1, "offline", 2, 2}, {staleAfter, "offline", 3, 3},
+	} {
+		now, status = now.Add(step.after), step.status
+		r.Reconcile(context.Background(), local, 0)
+		got, other := deletes["/repos/o/z/actions/runners/9"], deletes["/repos/o/z/actions/runners/10"]
+		if got != step.want || other != step.other {
+			t.Fatalf("step %d: deleted %d and %d times, want %d and %d", i, got, other, step.want, step.other)
 		}
 	}
 }

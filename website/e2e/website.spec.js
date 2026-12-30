@@ -37,6 +37,22 @@ test.describe("RunZero Website End-to-End Tests", () => {
     }
   });
 
+  test("docs sidebar links lead to sections that exist", async ({ page }) => {
+    await page.goto(`${BASE_URL}/docs/`);
+
+    const links = page.locator("#docs-sidebar a.sidebar-link");
+    expect(await links.count()).toBeGreaterThan(0);
+    const broken = await links.evaluateAll((all) =>
+      all
+        .map((a) => a.getAttribute("href"))
+        .filter(
+          (href) =>
+            !href.startsWith("#") || !document.getElementById(href.slice(1)),
+        ),
+    );
+    expect(broken).toEqual([]);
+  });
+
   test("versions page renders version switcher and release history", async ({
     page,
   }) => {

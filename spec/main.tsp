@@ -206,6 +206,55 @@ model CacheStats {
   categories: CacheCategoryUsage[];
 }
 
+/** One local caching proxy (npm, Go, apt, Docker, pip/uv, cargo) */
+model CacheProxyStatus {
+  name: string;
+  software: string;
+  port: int32;
+  reachable: boolean;
+  /** Absent when the proxy is unreachable */
+  latency_ms?: int64;
+  /** Absent (shown as n/a) unless the proxy exposes one without side effects; only apt-cacher-ng does */
+  hit_rate_pct?: float64;
+  hit_rate_basis?: string;
+}
+
+/** Size of one top-level folder under HOST_CACHE_DIR */
+model CacheFolder {
+  name: string;
+  bytes: int64;
+  human: string;
+  /** The size budget ran out; bytes is a lower bound */
+  partial?: boolean;
+}
+
+/** Cache folder sizes, computed lazily under a time and entry budget */
+model CacheFolderSizes {
+  /** False when HOST_CACHE_DIR is unset or not visible to the daemon */
+  available: boolean;
+  folders: CacheFolder[];
+  partial?: boolean;
+}
+
+/** A live runner that was started while a proxy was unreachable */
+model CacheSpawnNote {
+  runner: string;
+  proxies_down: string[];
+}
+
+/** Health of the local dependency proxies and cache folders */
+model CacheHealth {
+  /** PROXIES_ENABLED: when false runners are not pointed at the proxies */
+  enabled: boolean;
+  proxies: CacheProxyStatus[];
+  /** Set when a proxy runners use is unreachable: new runners may fall back to public registries or fail to fetch */
+  warning?: string;
+  /** Set when CACHE_PROXY_HOST is invalid and was ignored */
+  config_warning?: string;
+  folders: CacheFolderSizes;
+  runners_without_proxies: CacheSpawnNote[];
+}
+
 /** Cache purge request */
 model CachePurgeRequest {
   /** One of the known cache directories, e.g. npm; anything else is rejected with 400 */
@@ -265,6 +314,10 @@ model InfrastructureImageStatus {
   created_at?: string;
   /** "unavailable": this image kind cannot exist on this host (golden VMs without OrbStack) */
   status: "ready" | "missing" | "stale" | "building" | "failed" | "unavailable" | string;
+  /** Why the last build failed; only while the image is not ready */
+  last_error?: string;
+  /** RFC 3339 time when the startup check tries a failed build again */
+  retry_at?: string;
 }
 
 /** Real-time progress of an in-flight image build */
@@ -388,6 +441,11 @@ namespace Api {
   @get
   @route("/cache")
   op getCacheStats(): CacheStats | ErrorResponse;
+
+  /** Reachability, latency and hit rate of the local dependency proxies, plus cache folder sizes */
+  @get
+  @route("/cache/health")
+  op getCacheHealth(): CacheHealth | ErrorResponse;
 
   /** Evict specific cache categories or purge entire host cache */
   @post

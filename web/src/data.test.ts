@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { jsonResponse, mountDashboard, stubFetch } from "../test/helpers";
 import { fleet } from "../test/factories";
-import { loadCacheStats, loadSettings, refreshState } from "./data";
+import { loadCacheHealth, loadCacheStats, loadSettings, refreshState } from "./data";
 import { dom, initDom } from "./dom";
 import { state } from "./state";
 
@@ -164,5 +164,39 @@ describe("refreshState", () => {
     expect(dom.connectionText!.textContent).toBe("RECONNECTING...");
     expect(dom.connectionBadge!.classList.contains("error")).toBe(true);
     expect(warn).toHaveBeenCalledWith("Poll state warning:", expect.anything());
+  });
+});
+
+describe("loadCacheHealth", () => {
+  const health = {
+    enabled: true,
+    proxies: [{ name: "npm", software: "Verdaccio", port: 49501, reachable: true, latency_ms: 4 }],
+    folders: { available: false, folders: [] },
+    runners_without_proxies: [],
+  };
+
+  it("stores and renders the health report", async () => {
+    stubFetch(() => jsonResponse(health));
+    await loadCacheHealth();
+    expect(state.latestCacheHealth).toEqual(health);
+    expect(dom.cacheHealthBody!.textContent).toContain("Verdaccio");
+  });
+
+  it("shows an error state when the first request fails", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubFetch(() => jsonResponse({}, { ok: false }));
+    await loadCacheHealth();
+    expect(dom.cacheHealthBody!.textContent).toContain("Proxy health is unavailable");
+  });
+
+  it("keeps the previous reading, marked stale, and warns when the request fails", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    stubFetch(() => jsonResponse(health));
+    await loadCacheHealth();
+    stubFetch(() => jsonResponse({}, { ok: false }));
+    await loadCacheHealth();
+    expect(warn).toHaveBeenCalledWith("Could not refresh cache health:", expect.any(Error));
+    expect(dom.cacheHealthBody!.textContent).toContain("Verdaccio");
+    expect(dom.cacheHealthBody!.querySelector("[data-stale]")).not.toBeNull();
   });
 });

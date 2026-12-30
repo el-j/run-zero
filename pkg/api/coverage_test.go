@@ -326,6 +326,9 @@ func TestRunnerAction_Start(t *testing.T) {
 	if len(prio) < 1 || prio[0] != "o/r" {
 		t.Errorf("expected o/r to be boosted to top, got %+v", prio)
 	}
+	if shown := st.GetSnapshot().RepoPriority; len(shown) < 1 || shown[0] != "o/r" {
+		t.Errorf("the dashboard does not show the boost: %+v", shown)
+	}
 
 	// nil config and "auto" backend fall back to docker with default sizing.
 	h = handleRunnerActionWithDeps(st, nil, gh, d)
@@ -334,7 +337,7 @@ func TestRunnerAction_Start(t *testing.T) {
 		t.Errorf("unexpected spec %+v", s)
 	}
 	auto := buildManualSpec(&config.Config{RunnerBackend: "auto"}, RunnerActionPayload{}, "o/r", "amd64", "t")
-	if auto.Backend != "docker" || auto.CPUs != 3 {
+	if auto.Backend != "docker" || auto.CPUs != 3 || auto.MemoryMB != 4096 {
 		t.Errorf("auto spec %+v", auto)
 	}
 

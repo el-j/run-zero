@@ -75,6 +75,8 @@ services:
       - ACTIONS_CACHE_ENABLED=${ACTIONS_CACHE_ENABLED:-false}
       - ACTIONS_CACHE_SERVER_URL=${ACTIONS_CACHE_SERVER_URL:-}
       - PROXIES_ENABLED=${PROXIES_ENABLED:-true}
+      # Host the dashboard probes the proxies on (bare host, no port); empty tries the compose service names, host.docker.internal, then localhost.
+      - CACHE_PROXY_HOST=${CACHE_PROXY_HOST:-}
       - RUNNER_BACKEND=${RUNNER_BACKEND:-auto}
       - AUTO_ROUTE_VM=${AUTO_ROUTE_VM:-true}
       - VM_BACKEND=${VM_BACKEND:-auto}

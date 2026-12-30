@@ -6,12 +6,14 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/el-j/run-zero/pkg/config"
 	"github.com/el-j/run-zero/pkg/driver"
+	"github.com/el-j/run-zero/pkg/state"
 )
 
 func TestNewDaemon_RegistersProvidersFromTokens(t *testing.T) {
@@ -213,12 +215,14 @@ func TestInitDriver_TartOnlyOnAppleSilicon(t *testing.T) {
 	}
 }
 
-func TestDaemonRestoresPendingRecoveries(t *testing.T) {
+func TestDaemonRestoresTheReapersState(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("RUNZERO_STATE_DIR", dir)
 	for content, warned := range map[string]bool{`{}`: false, `{`: true} {
-		if err := os.WriteFile(filepath.Join(dir, "recoveries.json"), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
+		for _, name := range []string{"recoveries.json", "hosted.json"} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		cfg, err := config.LoadConfig(config.MapEnv{})
 		if err != nil {
@@ -228,5 +232,47 @@ func TestDaemonRestoresPendingRecoveries(t *testing.T) {
 		if got := strings.Contains(fmt.Sprint(d.State().GetLogs()), "pending re-runs"); got != warned {
 			t.Errorf("%s: warned = %v, want %v", content, got, warned)
 		}
+		if got := strings.Contains(fmt.Sprint(d.State().GetLogs()), "which runners ran here"); got != warned {
+			t.Errorf("hosted %s: warned = %v, want %v", content, got, warned)
+		}
+	}
+}
+
+// The autoscaler usually runs in a Linux container: macOS jobs then go through the bridge.
+func TestInitDriver_TartThroughTheBridge(t *testing.T) {
+	old := hostSupportsTart
+	t.Cleanup(func() { hostSupportsTart = old })
+	hostSupportsTart = func() bool { return false }
+	cfg, _ := config.LoadConfig(config.MapEnv{})
+	for url, want := range map[string]bool{"http://127.0.0.1:1": true, "none": false} {
+		t.Setenv("HOST_VM_BRIDGE_URL", url)
+		router := initDriver(cfg, driver.NewInstanceStore("")).(*driver.Router)
+		b, ok := router.MacOSDriver().(*driver.BridgeDriver)
+		if ok != want || (ok && b.Backend() != driver.KindTart) {
+			t.Errorf("%s: bridged=%v", url, ok)
+		}
+	}
+}
+
+func TestRunnerSpec_MacOSRunnerDoesNotMatchLinuxJobs(t *testing.T) {
+	s := &Scaler{cfg: &config.Config{}}
+	labels := func(l ...string) []string {
+		return s.runnerSpec("o/r", "arm64", "auto", &state.QueuedJob{Labels: l}).Labels
+	}
+	if got := labels("self-hosted", "local", "macos"); slices.Contains(got, "arm64") {
+		t.Errorf("arm64 was not asked for: %v", got)
+	}
+	if got := labels("self-hosted", "local", "macos", "arm64"); !slices.Contains(got, "arm64") {
+		t.Errorf("arm64 was asked for: %v", got)
+	}
+	if got := labels("self-hosted", "local", "windows"); !slices.Contains(got, "arm64") {
+		t.Errorf("Windows runners keep the arch label: %v", got)
+	}
+}
+
+func TestRunnerLabels_MacOSRunnerHasNoArchLabel(t *testing.T) {
+	s := &Scaler{spawnLabels: map[string][]string{"m": {"self-hosted", "local", "macos"}}}
+	if got := s.runnerLabels(&state.RunnerInfo{Name: "m", Platform: "macos", TargetArch: "arm64"}); slices.Contains(got, "arm64") {
+		t.Errorf("must not cover Linux jobs: %v", got)
 	}
 }

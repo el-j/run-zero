@@ -314,7 +314,7 @@ func TestStandbyCoversOnlyJobsItsLabelsMatch(t *testing.T) {
 		}
 	}
 	s := &Scaler{}
-	if got := s.runnerLabels(&state.RunnerInfo{TargetArch: "amd64", Platform: "macos"}); !slices.Contains(got, "x64") || !slices.Contains(got, "macos") || slices.Contains(got, "linux") {
+	if got := s.runnerLabels(&state.RunnerInfo{TargetArch: "amd64", Platform: "windows"}); !slices.Contains(got, "x64") || !slices.Contains(got, "windows") || slices.Contains(got, "linux") {
 		t.Errorf("implicit labels: %v", got)
 	}
 }
@@ -533,6 +533,7 @@ func TestStandbyIsNotEvictedWhenNoReplacementCanBeSpawned(t *testing.T) {
 			t.Fatal("evicted a standby although no token could be had")
 		}
 		delete(r.gh.codes, token)
+		clear(r.spawnBackoff) // the failure paused the repo
 		before := r.gh.hit("POST " + token)
 		r.cycle()
 		if len(r.drv.stopped) != 1 || r.spawnedFor(1) == nil || r.gh.hit("POST "+token) != before+1 {

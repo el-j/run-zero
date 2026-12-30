@@ -383,6 +383,29 @@ function router(routes: Record<string, () => Response>) {
 }
 
 describe("BuildImagesModal output", () => {
+  it("shows why an image could not be built and when it is tried again", async () => {
+    const retry_at = "2026-12-25T18:00:00Z";
+    stubFetch(() =>
+      jsonResponse(
+        status({
+          vm_images: [
+            img({ kind: "orbstack-vm", name: "vm", status: "stale", last_error: "E: <b>dpkg</b>", retry_at }),
+            img({ kind: "orbstack-vm", name: "vm2", status: "stale", last_error: "boom" }),
+          ],
+        }),
+      ),
+    );
+    make();
+    await tick();
+    const errors = $("images-status-grid").querySelectorAll(".image-build-error");
+    expect(errors).toHaveLength(2);
+    expect(errors[0].querySelector("b")).toBeNull();
+    expect(errors[0].textContent).toBe(
+      `Last build failed; retried at startup after ${new Date(retry_at).toLocaleString()}:\nE: <b>dpkg</b>`,
+    );
+    expect(errors[1].textContent).toBe("Last build failed:\nboom");
+  });
+
   it("renders every kind of image card", async () => {
     stubFetch(() =>
       jsonResponse(

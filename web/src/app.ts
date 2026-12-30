@@ -1,7 +1,7 @@
 import { renderDashboardShell } from "./layout/renderDashboardShell";
 import { BuildImagesModal } from "./components/BuildImagesModal";
 import { BuildBanner } from "./components/BuildBanner";
-import { loadCacheStats, loadSettings, refreshState } from "./data";
+import { loadCacheHealth, loadCacheStats, loadSettings, refreshState } from "./data";
 import { initDom } from "./dom";
 import { initHandlers } from "./handlers";
 import { hooks } from "./hooks";
@@ -35,6 +35,7 @@ export async function startApp(): Promise<void> {
   await refreshState();
   loadSettings();
   loadCacheStats();
+  loadCacheHealth();
 
   await loadInitialLogs();
 

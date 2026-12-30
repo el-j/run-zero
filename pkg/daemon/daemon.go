@@ -3,12 +3,14 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/el-j/run-zero/pkg/api"
 	"github.com/el-j/run-zero/pkg/builder"
+	"github.com/el-j/run-zero/pkg/cachehealth"
 	"github.com/el-j/run-zero/pkg/config"
 	"github.com/el-j/run-zero/pkg/driver"
 	"github.com/el-j/run-zero/pkg/github"
@@ -40,6 +42,25 @@ var startupReconcile = func(ctx context.Context, m *builder.BuildManager, ins *b
 	_, _ = m.ReconcileOnStartup(ctx, ins, runnerArch)
 }
 
+// wireScaler lets the scaler rebuild images and note proxy outages, and keeps
+// image builds from starting while the scaler may be busy.
+func wireScaler(scaler *Scaler, buildMgr *builder.BuildManager, srv *api.Server) {
+	scaler.SetImageBuilder(buildMgr)
+	probe := cacheProbeFor(srv)
+	probe.Refresh() // so a reading exists by the first spawn
+	scaler.SetCacheProbe(probe)
+	buildMgr.SetBusyCheck(scaler.MayBeBusy)
+}
+
+// cacheProbeFor returns the dashboard's proxy monitor, so the spawn-time notes
+// show up on its panel, or a private one when the dashboard is off.
+func cacheProbeFor(srv *api.Server) CacheProbe {
+	if srv != nil {
+		return srv.CacheHealth()
+	}
+	return cachehealth.New(cachehealth.DefaultClient(), os.Getenv)
+}
+
 // NewDaemon initializes a new daemon instance.
 func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *Daemon {
 	st := state.NewState(cfg.MaxRunners, version, nil)
@@ -64,6 +85,9 @@ func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *D
 	if err := reaperInst.LoadRecoveries(filepath.Join(stateDir(), "recoveries.json")); err != nil {
 		st.AppendLog(fmt.Sprintf("[Reaper] ⚠️ Could not read the pending re-runs of the last session: %v", err))
 	}
+	if err := reaperInst.LoadHosted(filepath.Join(stateDir(), "hosted.json")); err != nil {
+		st.AppendLog(fmt.Sprintf("[Reaper] ⚠️ Could not read which runners ran here in the last session: %v", err))
+	}
 	scaler := NewScaler(cfg, st, runnerDriver, ghClient, pm, rec, poller, reaperInst)
 	// One build manager per process: builds started by the scaler, the startup
 	// check or the dashboard all show up in the dashboard and never overlap.
@@ -75,7 +99,7 @@ func NewDaemon(cfg *config.Config, version string, distDir, staticDir string) *D
 		buildMgr = builder.NewBuildManager(nil, nil, st.AppendLog, nil)
 		inspector = builder.NewImageInspector(nil, nil)
 	}
-	scaler.SetImageBuilder(buildMgr)
+	wireScaler(scaler, buildMgr, srv)
 
 	providerMgr := provider.NewManager()
 	if cfg.ProvidersConfigFile != "" {
@@ -193,6 +217,11 @@ func (d *Daemon) Stop() error {
 	d.state.AppendLog("[Go Engine] 🛑 Stopping RunZero daemon...")
 	d.state.SetAutoscalerStatus("stopped")
 
+	if d.buildMgr != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), builder.StopTimeout)
+		defer cancel()
+		d.buildMgr.Shutdown(ctx) // or its staging VM would outlive us
+	}
 	if d.cfg.CleanupOnShutdown && d.driver != nil {
 		_ = d.driver.CleanupAll(context.Background())
 	}

@@ -122,9 +122,10 @@ func (d *DockerDriver) StopRunner(ctx context.Context, runnerID string) error {
 		auxOut, auxErr := d.executor.Run(ctx, "docker", "ps", "-aq", "--filter", "name="+runIDToken)
 		if auxErr == nil {
 			for _, auxID := range strings.Fields(string(auxOut)) {
-				insp, _ := d.executor.Run(ctx, "docker", "inspect", auxID, "--format", "{{.Name}} {{index .Config.Labels \"runzero\"}}")
+				insp, inspErr := d.executor.Run(ctx, "docker", "inspect", auxID, "--format", "{{.Name}} {{index .Config.Labels \"runzero\"}}")
 				inspStr := string(insp)
-				if !strings.Contains(inspStr, "runzero") && !strings.Contains(inspStr, "local-runner-") {
+				// One that cannot be inspected may be another runner of the run.
+				if inspErr == nil && !strings.Contains(inspStr, "runzero") && !strings.Contains(inspStr, "local-runner-") {
 					_, _ = d.executor.Run(ctx, "docker", "stop", "-t", "3", auxID)
 					_, _ = d.executor.Run(ctx, "docker", "rm", "-f", auxID)
 				}

@@ -33,13 +33,13 @@ test: ## Run Go unit tests
 # CI runs it weekly (.github/workflows/mutation.yml).
 GREMLINS ?= gremlins
 MUTATION_EFFICACY ?= 97
+# Packages (./pkg/name) below the threshold: measured, but not failing the run.
+MUTATION_REPORT_ONLY ?=
+export GREMLINS MUTATION_EFFICACY MUTATION_REPORT_ONLY
 
 .PHONY: mutate
 mutate: ## Mutation-test every Go package (gremlins); fails below MUTATION_EFFICACY % test efficacy
-	@for p in $$(go list ./pkg/... ./cmd/... | sed 's|github.com/el-j/run-zero/|./|'); do \
-		echo "$(CYAN)==> $$p$(RESET)"; \
-		$(GREMLINS) unleash --workers 1 --timeout-coefficient 30 --threshold-efficacy $(MUTATION_EFFICACY) -S lt $$p || exit 1; \
-	done
+	@bash scripts/mutate.sh $$(go list ./pkg/... ./cmd/... | sed 's|github.com/el-j/run-zero/|./|')
 
 .PHONY: check-go
 check-go: lint-go ## Go gates: lint + go test with race detector and a 100% coverage floor

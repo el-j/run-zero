@@ -20,10 +20,12 @@ website-install: ## Install website dependencies (npm)
 website-dev: ## Run the Astro website in dev mode
 	@cd $(WEBSITE_DIR) && npm run dev
 
+# docs/ also holds hand-written files (docs/superpowers, docs/*.md), so the build is
+# copied over it and nothing is deleted. Remove the output of a dropped page by hand.
 .PHONY: website-build
-website-build: ## Build the Astro website and sync it into docs/
+website-build: ## Build the Astro website and copy it into docs/
 	@echo "$(CYAN)Building Astro static documentation website...$(RESET)"
-	@cd $(WEBSITE_DIR) && npm run build && rm -rf ../docs/* && cp -r dist/* ../docs/ && touch ../docs/.nojekyll
+	@cd $(WEBSITE_DIR) && INLINE_CSS=1 npm run build && cp -R dist/. ../docs/ && touch ../docs/.nojekyll
 	@echo "$(GREEN)Astro website built and synced to docs/ successfully!$(RESET)"
 
 .PHONY: website-lint

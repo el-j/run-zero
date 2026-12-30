@@ -197,10 +197,12 @@ describe("triggerQueueAction", () => {
     await triggerQueueAction(prioBtn);
     expect(spy).toHaveBeenCalledWith("start", { repo: "o/prio" });
     expect(toast()).toBe("Dedicated runner requested for o/prio");
+    expect(hooks.refreshState).toHaveBeenCalledOnce();
 
     spy.mockRejectedValue(new Error("ctl err"));
     await triggerQueueAction(prioBtn);
     expect(toast()).toContain("Prioritize failed: ctl err");
+    expect(document.getElementById("toast-container")!.lastElementChild!).toHaveProperty("style.borderColor", "var(--crimson)");
   });
 });
 
@@ -316,7 +318,7 @@ describe("launchRunner", () => {
     dom.manualArchSelect!.value = "arm64";
     dom.manualCpusInput!.value = "6";
     dom.manualMemoryInput!.value = "8192";
-    dom.manualBackendSelect!.value = "tart";
+    dom.manualBackendSelect!.value = "multipass";
     const ctl = vi.spyOn(client, "controlRunner").mockResolvedValue({} as never);
     await launchRunner(modal());
     expect(ctl).toHaveBeenCalledWith("start", {
@@ -324,7 +326,7 @@ describe("launchRunner", () => {
       arch: "arm64",
       cpus: 6,
       memory_mb: 8192,
-      backend: "tart",
+      backend: "multipass",
     });
 
     dom.manualBackendSelect!.value = "auto";

@@ -192,11 +192,11 @@
   <div class="doc-sub-card">
     <div class="card-sub-header">
       <span class="sub-icon">🌉</span>
-      <h3>2. Host VM Bridge (Port 49504)</h3>
+      <h3 id="host-vm-bridge">2. Host VM Bridge (Port 49504)</h3>
     </div>
     <p>
       When running RunZero's autoscaler inside a Docker container (
-      <code>make start-container</code>), native virtualization CLI tools like{" "}
+      <code>make start</code>), native virtualization CLI tools like{" "}
       <code>orbctl</code>, <code>wsl.exe</code>, or <code>multipass</code> are
       not directly executable within the container. The{" "}
       <strong>Host VM Bridge</strong> bridges this gap by exposing a

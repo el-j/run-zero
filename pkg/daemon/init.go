@@ -57,9 +57,12 @@ func initPoller(cfg *config.Config, pm *github.PriorityManager, st *state.State)
 	return github.NewPoller(ghClient, rec, st, splitList(cfg.ReposConfig), time.Duration(cfg.PollInterval)*time.Second)
 }
 
-// hostSupportsTart reports whether macOS VMs (Tart) can run here: Apple-silicon
-// Macs only. A var so tests cover both outcomes on any CI host.
-var hostSupportsTart = func() bool { return runtime.GOOS == "darwin" && runtime.GOARCH == "arm64" }
+// hostSupportsTart reports whether macOS VMs (Tart) can run here. A var so
+// tests cover both outcomes on any CI host.
+var hostSupportsTart = func() bool { return runsTart(runtime.GOOS, runtime.GOARCH) }
+
+// runsTart reports whether Tart runs on such a host: Apple-silicon Macs only.
+func runsTart(goos, goarch string) bool { return goos == "darwin" && goarch == "arm64" }
 
 func initDriver(cfg *config.Config, store *driver.InstanceStore) driver.RunnerDriver {
 	dockerDriver := driver.NewDockerDriver(nil, store, "", "")
@@ -67,9 +70,20 @@ func initDriver(cfg *config.Config, store *driver.InstanceStore) driver.RunnerDr
 	var macDriver driver.RunnerDriver
 	if hostSupportsTart() {
 		macDriver = driver.NewTartDriver(nil, store, "")
+	} else if bridgeURL := hostBridgeURL(); bridgeURL != "" {
+		// In a container on a Mac: the bridge runs Tart on the host.
+		macDriver = driver.NewBridgeDriver(bridgeURL, driver.KindTart, os.Getenv("RUNZERO_BRIDGE_TOKEN"), nil, store)
 	}
 	winDriver := initWindowsDriver(cfg, store)
 	return driver.NewPlatformRouter(dockerDriver, vmDriver, macDriver, winDriver, cfg.RunnerBackend, cfg.AutoRouteVM, store)
+}
+
+// hostBridgeURL is HOST_VM_BRIDGE_URL, or "" when unset or "none".
+func hostBridgeURL() string {
+	if u := os.Getenv("HOST_VM_BRIDGE_URL"); u != "none" {
+		return u
+	}
+	return ""
 }
 
 func initWindowsDriver(cfg *config.Config, store *driver.InstanceStore) driver.RunnerDriver {
@@ -95,7 +109,7 @@ func vmKind(cfg *config.Config) string {
 // engine's CLI directly.
 func initVMDriver(cfg *config.Config, store *driver.InstanceStore) driver.RunnerDriver {
 	kind := vmKind(cfg)
-	if bridgeURL := os.Getenv("HOST_VM_BRIDGE_URL"); bridgeURL != "" && bridgeURL != "none" {
+	if bridgeURL := hostBridgeURL(); bridgeURL != "" {
 		return driver.NewBridgeDriver(bridgeURL, kind, os.Getenv("RUNZERO_BRIDGE_TOKEN"), nil, store)
 	}
 	switch kind {
@@ -121,8 +135,13 @@ func wslRunnerDir(cfg *config.Config) string {
 	return filepath.Join(stateDir(), "wsl")
 }
 
+// hostExec runs the reaper's commands on the host. A var so tests never do.
+var hostExec driver.CmdExecutor = &driver.OSExecutor{}
+
 func initReaper(cfg *config.Config, d driver.RunnerDriver, gh *github.Client) *reaper.Reaper {
-	return reaper.NewReaper(d, gh, reaperTimeouts(cfg))
+	r := reaper.NewReaper(d, gh, reaperTimeouts(cfg))
+	r.SetExecutor(hostExec)
+	return r
 }
 
 // reaperTimeouts applies RUNNER_BUSY_TIMEOUT_SECONDS and IDLE_TTL to the default reaper timeouts.

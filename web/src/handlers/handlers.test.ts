@@ -123,13 +123,18 @@ describe("initViewControls", () => {
     dom.selectViewModeSetting!.dispatchEvent(new Event("change"));
     expect(state.currentViewMode).toBe("table");
 
-    rr.renderRunners.mockClear();
-    dom.groupingModeRuns!.click();
-    expect(state.currentGroupingMode).toBe("runs");
-    // #138: the Runners view regroups too.
-    expect(rr.renderRunners).toHaveBeenCalledWith(state.currentRunners);
-    dom.groupingModeJobs!.click();
-    expect(state.currentGroupingMode).toBe("jobs");
+    // Every view regroups, the Runners view too (#138).
+    for (const [btn, mode] of [
+      [dom.groupingModeRuns, "runs"],
+      [dom.groupingModeJobs, "jobs"],
+    ] as const) {
+      Object.values(rr).forEach((fn) => fn.mockClear());
+      btn!.click();
+      expect(state.currentGroupingMode).toBe(mode);
+      expect(rr.renderRunners).toHaveBeenCalledWith(state.currentRunners);
+      expect(rr.renderQueue).toHaveBeenCalledWith(state.currentQueuedJobs, state.currentConcurrency);
+      expect(rr.renderCompletedJobs).toHaveBeenCalledWith(state.currentCompletedJobs);
+    }
 
     rr.renderRunners.mockClear();
     rr.renderQueue.mockClear();
@@ -141,8 +146,10 @@ describe("initViewControls", () => {
     expect(rr.renderQueue).toHaveBeenCalled();
     expect(rr.renderCompletedJobs).toHaveBeenCalled();
 
+    rr.renderQueue.mockClear();
     dom.btnToggleGithubHosted!.click();
     expect(state.showGitHubHosted).toBe(true);
+    expect(rr.renderQueue).toHaveBeenCalledWith(state.currentQueuedJobs, state.currentConcurrency);
   });
 
   it("tolerates missing elements", () => {

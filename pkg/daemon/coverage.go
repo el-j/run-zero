@@ -84,24 +84,41 @@ func runnerServesAny(r *state.RunnerInfo, jobs []state.QueuedJob) bool {
 func runnerKey(r *state.RunnerInfo) string { return r.ID + "/" + r.Name }
 
 // spareRunnerFor returns an idle runner GitHub can hand job of repo to, or nil:
-// one without a job, or whose own job went elsewhere, that carries every label
-// the job asks for and that no other queued job counts on. A container is not
-// enough for a job that needs a VM, although GitHub may still hand it over.
+// one no other queued job counts on because it was spawned without a job, its
+// own job went elsewhere, or GitHub calls it idle. Runners whose own job is
+// queued are claimed before this is asked.
 func (s *Scaler) spareRunnerFor(ctx context.Context, active []state.RunnerInfo, repo string, job state.QueuedJob, jobs []state.QueuedJob, running map[string]int64) *state.RunnerInfo {
 	for i := range active {
 		r := &active[i]
-		if _, busy := running[r.Name]; busy || s.claimed[runnerKey(r)] || r.TargetRepo != repo {
+		if _, busy := running[r.Name]; busy || s.claimed[runnerKey(r)] {
 			continue
 		}
-		if (!jobless(r) && !lostItsJob(r, jobs)) || s.steadilyBusy(r.Name) {
+		if (!jobless(r) && !lostItsJob(r, jobs) && !s.onlineIdle(r.Name)) || s.steadilyBusy(r.Name) {
 			continue
 		}
-		if routing.Serves(s.runnerLabels(r), job.Labels) &&
-			(driver.BackendKind(r.Backend) != driver.KindDocker || !driver.IsVMBackend(s.resolveJobBackend(ctx, repo, job))) {
+		if s.canServe(ctx, r, repo, job) {
 			return r
 		}
 	}
 	return nil
+}
+
+// canServe reports whether GitHub can hand job of repo to r: r is registered
+// for repo and carries every label the job asks for. A container is not enough
+// for a job that needs a VM, although GitHub may still hand it over.
+func (s *Scaler) canServe(ctx context.Context, r *state.RunnerInfo, repo string, job state.QueuedJob) bool {
+	return r.TargetRepo == repo && routing.Serves(s.runnerLabels(r), job.Labels) &&
+		(driver.BackendKind(r.Backend) != driver.KindDocker || !driver.IsVMBackend(s.resolveJobBackend(ctx, repo, job)))
+}
+
+// uncoveredJobFor reports whether a queued job run-zero takes, and no active
+// runner is assigned to, can be served by r.
+func (s *Scaler) uncoveredJobFor(ctx context.Context, r *state.RunnerInfo, active []state.RunnerInfo, allJobs []state.QueuedJob) bool {
+	running := runningJobs(map[string][]state.QueuedJob{"": allJobs})
+	return slices.ContainsFunc(allJobs, func(j state.QueuedJob) bool {
+		return len(s.takenJobs(j.Repo, []state.QueuedJob{j})) == 1 &&
+			s.runnerServingJob(active, j, running) == nil && s.canServe(ctx, r, j.Repo, j)
+	})
 }
 
 // jobless reports whether r was spawned without a job.
@@ -126,6 +143,12 @@ func (s *Scaler) registration(name string) (reaper.Registration, bool) {
 	return s.reaper.Registration(name)
 }
 
+// onlineIdle reports whether GitHub last called a runner online without a job.
+func (s *Scaler) onlineIdle(name string) bool {
+	reg, ok := s.registration(name)
+	return ok && !reg.Busy && reg.Status != "offline"
+}
+
 // runnerLabels returns the labels GitHub matches jobs for r against: the
 // registered ones, else those it was spawned with (a standby runner's when
 // that is unknown) plus the OS and architecture labels GitHub adds itself.
@@ -140,6 +163,10 @@ func (s *Scaler) runnerLabels(r *state.RunnerInfo) []string {
 	platform := r.Platform
 	if platform == "" {
 		platform = scheduling.PlatformLinux
+	}
+	if platform == scheduling.PlatformMacOS {
+		// Registered without GitHub's default labels.
+		return append(slices.Clone(labels), platform)
 	}
 	arch := r.TargetArch
 	if arch == "amd64" {
@@ -212,7 +239,8 @@ func (s *Scaler) serveJob(ctx context.Context, active []state.RunnerInfo, repo s
 
 // makeRoom stops idle runners no queued job counts on until platform has a free
 // slot for a job of repo, so that a standby pool filling MAX_RUNNERS never
-// starves a waiting job. Runners the user started stay.
+// starves a waiting job. Runners the user started stay. An idle runner that could
+// serve the job itself never gets here: spareRunnerFor counts on it.
 func (s *Scaler) makeRoom(ctx context.Context, active []state.RunnerInfo, repo, jobName, platform string, jobsByRepo map[string][]state.QueuedJob, running map[string]int64) []state.RunnerInfo {
 	kept := slices.Clone(active)
 	for i := 0; i < len(kept) && s.isPlatformAtCapacity(kept, platform); {
@@ -240,8 +268,7 @@ func samePlatform(runner, platform string) bool {
 // evictIdle stops a runner GitHub confirms is idle and logs why. Its successor
 // is for successorRepo and needs a registration token: without one, r stays.
 func (s *Scaler) evictIdle(ctx context.Context, r state.RunnerInfo, successorRepo, why string) bool {
-	reg, ok := s.registration(r.Name)
-	if !ok || reg.Busy || reg.Status == "offline" || !s.holdToken(ctx, successorRepo) || !s.reaper.EvictIdle(ctx, r) {
+	if !s.onlineIdle(r.Name) || !s.holdToken(ctx, successorRepo) || !s.reaper.EvictIdle(ctx, r) {
 		return false
 	}
 	s.state.AppendLog(fmt.Sprintf("[Autoscaler] 🔁 Stopped idle runner '%s' for %s %s", r.Name, r.TargetRepo, why))
@@ -249,12 +276,25 @@ func (s *Scaler) evictIdle(ctx context.Context, r state.RunnerInfo, successorRep
 }
 
 // holdToken makes sure a registration token for repo is at hand for the rest of
-// this cycle (GitHub accepts one for several runners). It asks only once.
+// this cycle (GitHub accepts one for several runners). It asks at most once per
+// cycle; a failure is logged and pauses spawns for this repo only.
 func (s *Scaler) holdToken(ctx context.Context, repo string) bool {
-	if _, asked := s.tokens[repo]; !asked {
-		s.tokens[repo] = s.registrationToken(ctx, repo)
+	if token, asked := s.tokens[repo]; asked {
+		return token != ""
 	}
-	return s.tokens[repo] != ""
+	key := "token/" + repo
+	if s.spawnBlocked(key) {
+		return false
+	}
+	token, err := s.ghClient.CreateRegistrationToken(ctx, repo, s.conf().Org)
+	s.tokens[repo] = token
+	if err != nil {
+		s.state.AppendLog(fmt.Sprintf("[Autoscaler] ❌ Failed to get registration token for %s: %v", repo, err))
+		s.noteSpawnFailure(ctx, key, "", err)
+		return false
+	}
+	delete(s.spawnBackoff, key)
+	return true
 }
 
 // recoverStaleJobs flags in-progress jobs whose runner is gone and has the
@@ -275,8 +315,7 @@ func (s *Scaler) markIdle(active []state.RunnerInfo, allJobs []state.QueuedJob) 
 	marked := slices.Clone(active)
 	for i := range marked {
 		r := &marked[i]
-		reg, ok := s.registration(r.Name)
-		if !ok || reg.Busy || reg.Status == "offline" || runnerServesAny(r, allJobs) {
+		if !s.onlineIdle(r.Name) || runnerServesAny(r, allJobs) {
 			continue
 		}
 		r.Idle = true

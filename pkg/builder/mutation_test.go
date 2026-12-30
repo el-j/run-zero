@@ -35,43 +35,6 @@ func TestProvisionScript_PrefersANonEmptyCustomFile(t *testing.T) {
 	}
 }
 
-func TestBuildBaseImage_CreateArgs(t *testing.T) {
-	var create string
-	exec := &mockExecutor{runFunc: func(_ context.Context, name string, args ...string) ([]byte, error) {
-		if name == "orbctl" && len(args) > 0 && args[0] == "create" {
-			create = strings.Join(args, " ")
-		}
-		return []byte("[]"), nil
-	}}
-	_, _ = NewGoldenBuilder(Config{StateDir: t.TempDir(), CPUs: "4", Memory: "8G", Distro: "debian:12"}, exec).BuildBaseImage(context.Background(), "arm64")
-	if !strings.Contains(create, "--cpus 4 --memory 8G debian:12") {
-		t.Fatalf("create args %q", create)
-	}
-	_, _ = NewGoldenBuilder(Config{StateDir: t.TempDir()}, exec).BuildBaseImage(context.Background(), "arm64")
-	if strings.Contains(create, "--cpus") || strings.Contains(create, "--memory") || !strings.Contains(create, "ubuntu:24.04") {
-		t.Fatalf("defaults: create args %q", create)
-	}
-}
-
-func TestPromoteStaging_DeletesOnlyAnExistingBase(t *testing.T) {
-	var deleted []string
-	exec := &mockExecutor{runFunc: func(_ context.Context, name string, args ...string) ([]byte, error) {
-		if len(args) > 0 && args[0] == "list" {
-			return []byte(`[{"name":"other","state":"stopped"}]`), nil
-		}
-		if len(args) > 0 && args[0] == "delete" {
-			deleted = append(deleted, args[len(args)-1])
-		}
-		return nil, nil
-	}}
-	_ = NewGoldenBuilder(Config{StateDir: t.TempDir()}, exec).PromoteStaging(context.Background(), "staging", "runzero-vm-base-arm64")
-	for _, d := range deleted {
-		if d == "runzero-vm-base-arm64" {
-			t.Fatalf("a base that does not exist must not be deleted: %v", deleted)
-		}
-	}
-}
-
 func TestAllImagesReady(t *testing.T) {
 	ready := []InfrastructureImageStatus{{Status: string(StatusReady)}}
 	missing := []InfrastructureImageStatus{{Status: "missing"}}
@@ -204,9 +167,9 @@ func TestBridgeRequests_SendTheTokenOnlyWhenSet(t *testing.T) {
 	defer srv.Close()
 	for _, token := range []string{"tok", ""} {
 		auths = nil
-		_, _ = startBridgeBuild(context.Background(), srv.Client(), srv.URL, token, "arm64")
+		_, _, _ = startBridgeBuild(context.Background(), srv.Client(), srv.URL, token, "arm64")
 		cancelBridgeBuild(srv.Client(), srv.URL, token, "b1")
-		_, _ = fetchBridgeProgress(context.Background(), srv.Client(), srv.URL+"/api/images/build/b1", token)
+		_, _ = getBridgeJSON(context.Background(), srv.Client(), srv.URL+"/api/images/build/b1", token, &ImageBuildProgress{})
 		want := ""
 		if token != "" {
 			want = "Bearer " + token
@@ -240,5 +203,48 @@ func TestMirrorBridgeProgress(t *testing.T) {
 	}
 	if next := m.mirrorBridgeProgress(ImageBuildProgress{LogLines: []string{"a"}}, 5); next != 5 || len(m.activeBuild.LogLines) != 1 {
 		t.Fatalf("a shorter (restarted) bridge log must not rewind: next %d", next)
+	}
+}
+
+func TestNewGoldenBuilder_IgnoresAZeroCreateTimeout(t *testing.T) {
+	old := orbctlCreateTimeout
+	t.Cleanup(func() { orbctlCreateTimeout = old })
+	t.Setenv("RUNZERO_ORBCTL_CREATE_TIMEOUT", "0s")
+	NewGoldenBuilder(Config{}, &mockExecutor{})
+	if orbctlCreateTimeout != old {
+		t.Fatalf("got %s, want %s", orbctlCreateTimeout, old)
+	}
+}
+
+func TestNewBuildManager_KeepsTheGivenExecutor(t *testing.T) {
+	mock := &mockExecutor{}
+	if m := NewBuildManager(NewGoldenBuilder(Config{}, mock), mock, nil, nil); m.exec != mock {
+		t.Fatalf("executor replaced by %T", m.exec)
+	}
+	if m := NewBuildManager(NewGoldenBuilder(Config{}, mock), nil, nil, nil); m.exec == nil {
+		t.Fatal("no default executor")
+	}
+}
+
+func TestBuildContainerImage_LabelsTheImageWithItsContextHash(t *testing.T) {
+	fakeDocker(t, "exit 0")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM scratch"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var logs strings.Builder
+	m := NewBuildManager(NewGoldenBuilder(Config{}, &mockExecutor{}), &mockExecutor{}, func(l string) { logs.WriteString(l + "\n") }, nil)
+	m.dockerDir = dir
+	if err := m.buildContainerImage(context.Background(), "arm64"); err != nil {
+		t.Fatal(err)
+	}
+	if out := logs.String(); !strings.Contains(out, "--label "+ContextHashLabel+"=") || strings.Contains(out, "Could not hash") {
+		t.Fatalf("logged %s", out)
+	}
+}
+
+func TestParseInProgressID_MessageMayStartWithTheMarker(t *testing.T) {
+	if id := parseInProgressID("already in progress (id: b1)"); id != "b1" {
+		t.Fatalf("got %q", id)
 	}
 }

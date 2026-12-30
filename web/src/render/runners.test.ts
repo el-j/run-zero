@@ -3,7 +3,7 @@ import { removeAllElements, runner } from "../../test/factories";
 import { mountDashboard, pinClockAndLocale } from "../../test/helpers";
 import { dom, initDom } from "../dom";
 import { state } from "../state";
-import { renderRunners } from "./runners";
+import { groupRunnersByRun, renderRunners } from "./runners";
 
 const actions = vi.hoisted(() => ({ stopRunner: vi.fn(), openRunnerTerminal: vi.fn() }));
 vi.mock("../actions", () => actions);
@@ -432,6 +432,48 @@ describe("renderRunners grouped by workflow run", () => {
     expect(headers[2].textContent).toContain("Standby / Idle");
   });
 
+  it("heads each group with its workflow, repo, run link and count, in cards and table", () => {
+    state.currentGroupingMode = "runs";
+    renderRunners(fleetOfOneRun());
+    for (const [root, group] of [
+      [dom.runnersGrid!, ".runner-run-group"],
+      [dom.runnersTableBody!, ".runner-run-group-row"],
+    ] as const) {
+      const headers = [...root.querySelectorAll(".runner-run-group-header")];
+      expect(headers.map((h) => h.textContent)).toEqual([
+        "CI • o/app • Run #46257048362 ↗ • 2 runners",
+        "Release • o/lib • Run #77 ↗ • 1 runner",
+        "Standby / Idle • 1 runner",
+      ]);
+      expect(headers[1].querySelector("a")!.getAttribute("href")).toBe(
+        "https://github.com/o/lib/actions/runs/77",
+      );
+      const ids = [...root.querySelectorAll<HTMLElement>(group)].map((g) => g.dataset.runId);
+      expect(ids).toEqual(["46257048362", "77", ""]);
+    }
+    // Nothing but the runners' own markup between the cards.
+    const cards = [...dom.runnersGrid!.querySelectorAll(".runner-run-group-cards")];
+    for (const c of [dom.runnersGrid!, ...cards]) {
+      expect([...c.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE && n.textContent!.trim())).toEqual([]);
+    }
+  });
+
+  it("does not mix equal run ids of different repos", () => {
+    expect(
+      groupRunnersByRun([
+        runner({ id: "a", run_id: 5, target_repo: "o/a" }),
+        runner({ id: "b", run_id: 5, target_repo: "o/b" }),
+        runner({ id: "c", run_id: 5, target_repo: undefined }),
+        runner({ id: "d", target_repo: "o/a" }),
+      ]),
+    ).toMatchObject([
+      { repo: "o/a", runUrl: "https://github.com/o/a/actions/runs/5" },
+      { repo: "o/b", runUrl: "https://github.com/o/b/actions/runs/5" },
+      { repo: "", runUrl: "" },
+      { repo: "", runUrl: "", workflowName: "Standby / Idle" },
+    ]);
+  });
+
   it("keeps the flat list in jobs mode", () => {
     state.currentGroupingMode = "jobs";
     renderRunners(fleetOfOneRun());
@@ -481,6 +523,12 @@ describe("renderRunners by project", () => {
     expect(sections.map((s) => s.dataset.repo)).toEqual(["o/alpha", "o/zeta", ""]);
     expect(sections[1].querySelectorAll(".runner-card")).toHaveLength(2);
     expect(sections[1].querySelectorAll(".runner-run-group")).toHaveLength(0);
+    // The section body lays the cards out in the same grid as a run group.
+    expect(sections[1].querySelector(".project-group-body")!.className).toContain("runner-run-group-cards");
+    for (const root of [dom.runnersGrid!, dom.runnersTableBody!]) {
+      const counts = [...root.querySelectorAll(".project-group-header > span")];
+      expect(counts.map((e) => e.textContent)).toEqual(["• 1 runner", "• 2 runners", "• 1 runner"]);
+    }
   });
 
   it("keeps run groups inside each project in runs mode", () => {
