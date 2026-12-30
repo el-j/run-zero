@@ -1,11 +1,71 @@
 [
   {
+    "version": "v0.0.10-beta.419",
+    "name": "v0.0.10-beta.419 (Latest Release)",
+    "url": "/run-zero/v0.0.10-beta.419/",
+    "docsUrl": "/run-zero/v0.0.10-beta.419/docs/",
+    "releaseDate": "2026-12-30",
+    "status": "latest",
+    "notes": "Pinned documentation snapshot for RunZero v0.0.10-beta.419.",
+    "changelogUrl": "https://github.com/el-j/run-zero/releases/tag/v0.0.10-beta.419"
+  },
+  {
+    "version": "v0.0.10-beta.413",
+    "name": "v0.0.10-beta.413",
+    "url": "/run-zero/v0.0.10-beta.413/",
+    "docsUrl": "/run-zero/v0.0.10-beta.413/docs/",
+    "releaseDate": "2026-12-26",
+    "status": "archived",
+    "notes": "Pinned documentation snapshot for RunZero v0.0.10-beta.413.",
+    "changelogUrl": "https://github.com/el-j/run-zero/releases/tag/v0.0.10-beta.413"
+  },
+  {
+    "version": "v0.0.10-beta.411",
+    "name": "v0.0.10-beta.411",
+    "url": "/run-zero/v0.0.10-beta.411/",
+    "docsUrl": "/run-zero/v0.0.10-beta.411/docs/",
+    "releaseDate": "2026-12-26",
+    "status": "archived",
+    "notes": "Pinned documentation snapshot for RunZero v0.0.10-beta.411.",
+    "changelogUrl": "https://github.com/el-j/run-zero/releases/tag/v0.0.10-beta.411"
+  },
+  {
+    "version": "v0.0.10-beta.386",
+    "name": "v0.0.10-beta.386",
+    "url": "/run-zero/v0.0.10-beta.386/",
+    "docsUrl": "/run-zero/v0.0.10-beta.386/docs/",
+    "releaseDate": "2026-12-25",
+    "status": "archived",
+    "notes": "Pinned documentation snapshot for RunZero v0.0.10-beta.386.",
+    "changelogUrl": "https://github.com/el-j/run-zero/releases/tag/v0.0.10-beta.386"
+  },
+  {
+    "version": "v0.0.10-beta.379",
+    "name": "v0.0.10-beta.379",
+    "url": "/run-zero/v0.0.10-beta.379/",
+    "docsUrl": "/run-zero/v0.0.10-beta.379/docs/",
+    "releaseDate": "2026-12-25",
+    "status": "archived",
+    "notes": "Pinned documentation snapshot for RunZero v0.0.10-beta.379.",
+    "changelogUrl": "https://github.com/el-j/run-zero/releases/tag/v0.0.10-beta.379"
+  },
+  {
+    "version": "v0.0.10",
+    "name": "v0.0.10",
+    "url": "/run-zero/v0.0.10/",
+    "docsUrl": "/run-zero/v0.0.10/docs/",
+    "releaseDate": "2026-12-22",
+    "status": "archived",
+    "notes": "Pinned documentation snapshot for RunZero v0.0.10.",
+    "changelogUrl": "https://github.com/el-j/run-zero/releases/tag/v0.0.10"
+  },
+  {
     "version": "v0.0.9-beta.356",
-    "name": "v0.0.9-beta.356 (Latest Release)",
+    "name": "v0.0.9-beta.356",
     "url": "/run-zero/v0.0.9-beta.356/",
     "docsUrl": "/run-zero/v0.0.9-beta.356/docs/",
     "releaseDate": "2026-12-22",
-    "status": "latest",
+    "status": "archived",
     "notes": "Pinned documentation snapshot for RunZero v0.0.9-beta.356.",
     "changelogUrl": "https://github.com/el-j/run-zero/releases/tag/v0.0.9-beta.356"
   },
