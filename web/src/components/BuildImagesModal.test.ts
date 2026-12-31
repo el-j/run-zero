@@ -389,7 +389,13 @@ describe("BuildImagesModal output", () => {
       jsonResponse(
         status({
           vm_images: [
-            img({ kind: "orbstack-vm", name: "vm", status: "stale", last_error: "E: <b>dpkg</b>", retry_at }),
+            img({
+              kind: "orbstack-vm",
+              name: "vm",
+              status: "stale",
+              last_error: "E: <b>dpkg</b>",
+              retry_at,
+            }),
             img({ kind: "orbstack-vm", name: "vm2", status: "stale", last_error: "boom" }),
           ],
         }),
@@ -427,6 +433,98 @@ describe("BuildImagesModal output", () => {
     expect($("badge-images-status").className).toBe("badge badge-warning font-mono");
     expect($("badge-images-status").style.color).toBe("var(--solar, #f59e0b)");
     expect($("badge-images-icon").textContent).toBe("⚡");
+  });
+
+  describe("missing images covered by the running build", () => {
+    const building = (items: Any[]) => progress({ status: "building", items });
+    const cards = () => [...$("images-status-grid").querySelectorAll(".image-card")];
+    const chipOf = (card: Element) =>
+      card.querySelector(".image-card-chips .tag-amber, .image-card-chips .tag-crimson");
+
+    it("shows building instead of missing for the images being built", async () => {
+      stubFetch(() =>
+        jsonResponse(
+          status({
+            vm_images: [
+              img({ kind: "orbstack-vm", name: "vm-arm", arch: "arm64", status: "missing" }),
+              img({ kind: "orbstack-vm", name: "vm-amd", arch: "amd64", status: "missing" }),
+            ],
+            container_images: [img({ name: "c-arm", arch: "arm64", status: "missing" })],
+            all_ready: false,
+            active_build: building([{ kind: "vm", arch: "amd64", reason: "requested" }]),
+          }),
+        ),
+      );
+      make();
+      await tick();
+      const [vmArm, vmAmd, container] = cards();
+      expect(vmArm.classList.contains("image-card-missing")).toBe(true);
+      expect(chipOf(vmArm)?.textContent).toBe("missing");
+      expect(vmAmd.classList.contains("image-card-building")).toBe(true);
+      expect(chipOf(vmAmd)?.className).toContain("tag-amber");
+      expect(chipOf(vmAmd)?.textContent).toBe("building");
+      // same arch but another kind: not covered
+      expect(chipOf(container)?.textContent).toBe("missing");
+    });
+
+    it("matches containers by kind and arch", async () => {
+      stubFetch(() =>
+        jsonResponse(
+          status({
+            container_images: [img({ name: "c-arm", arch: "arm64", status: "missing" })],
+            all_ready: false,
+            active_build: building([{ kind: "container", arch: "arm64", reason: "missing" }]),
+          }),
+        ),
+      );
+      make();
+      await tick();
+      expect(chipOf(cards()[1])?.textContent).toBe("building");
+    });
+
+    it("keeps missing when the build is over or lists no items", async () => {
+      for (const active_build of [
+        progress({
+          status: "failed",
+          items: [{ kind: "container", arch: "arm64", reason: "missing" }],
+        }),
+        progress({ status: "building" }),
+        null,
+      ]) {
+        stubFetch(() =>
+          jsonResponse(
+            status({
+              container_images: [img({ name: "c", arch: "arm64", status: "missing" })],
+              all_ready: false,
+              active_build,
+            }),
+          ),
+        );
+        make();
+        await tick();
+        expect(chipOf(cards()[1])?.textContent).toBe("missing");
+      }
+    });
+  });
+
+  it("renders unavailable images without chips and escapes their names", async () => {
+    stubFetch(() =>
+      jsonResponse(
+        status({
+          vm_images: [img({ kind: "orbstack-vm", name: "<vm>", status: "unavailable" })],
+          container_images: [img({ name: "c", status: "unavailable" })],
+        }),
+      ),
+    );
+    make();
+    await tick();
+    const [vm, container] = [...$("images-status-grid").querySelectorAll(".image-card")];
+    expect(vm.classList.contains("image-card-unavailable")).toBe(true);
+    expect(vm.querySelector(".image-card-name")?.getAttribute("title")).toBe("<vm>");
+    expect(vm.querySelector("vm")).toBeNull();
+    expect(vm.querySelector(".image-card-chips")).toBeNull();
+    expect(vm.textContent).toContain("OrbStack or the host bridge is not reachable");
+    expect(container.textContent).toContain("Docker is not reachable");
   });
 
   it("shows a ready fleet of images", async () => {
