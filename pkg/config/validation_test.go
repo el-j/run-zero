@@ -27,6 +27,7 @@ func TestLoadConfig_ValidationErrors(t *testing.T) {
 		{"bad billing interval", MapEnv{"ACTIONS_BILLING_REFRESH_INTERVAL": "5"}},
 		{"bad busy timeout", MapEnv{"RUNNER_BUSY_TIMEOUT_SECONDS": "10"}},
 		{"bad cleanup on shutdown", MapEnv{"CLEANUP_RUNNERS_ON_SHUTDOWN": "nope"}},
+		{"bad image auto heal", MapEnv{"IMAGE_AUTO_HEAL": "nope"}},
 		{"bad dashboard enabled", MapEnv{"DASHBOARD_ENABLED": "not-bool"}},
 		{"bad max runners macos", MapEnv{"MAX_RUNNERS_MACOS": "3"}},
 		{"bad max runners windows", MapEnv{"MAX_RUNNERS_WINDOWS": "-1"}},
@@ -98,6 +99,15 @@ func TestValidateRouting(t *testing.T) {
 		err := ValidateRouting(c.mode, c.thr, c.unk, c.inc)
 		if err == nil || err.Error() != c.want {
 			t.Errorf("%s: got %v want %q", c.name, err, c.want)
+		}
+	}
+}
+
+func TestLoadConfig_ImageAutoHeal(t *testing.T) {
+	for env, want := range map[string]bool{"": true, "true": true, "false": false} {
+		cfg, err := LoadConfig(MapEnv{"IMAGE_AUTO_HEAL": env})
+		if err != nil || cfg.ImageAutoHeal != want {
+			t.Errorf("%q: %v %v", env, cfg.ImageAutoHeal, err)
 		}
 	}
 }

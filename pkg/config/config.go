@@ -154,6 +154,9 @@ func loadDashboardSettings(env EnvLookup, cfg *Config) error {
 	if cfg.DashboardEnabled, err = parseBool(env, "DASHBOARD_ENABLED", true); err != nil {
 		return err
 	}
+	if cfg.ImageAutoHeal, err = parseBool(env, "IMAGE_AUTO_HEAL", true); err != nil {
+		return err
+	}
 	dashPortMax := 65535
 	if cfg.DashboardPort, err = parseInt(env, "DASHBOARD_PORT", 49505, 0, &dashPortMax); err != nil {
 		return err

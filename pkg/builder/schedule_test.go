@@ -81,6 +81,8 @@ func TestStartupBuilds_DoNotWaitForever(t *testing.T) {
 		t.Fatal(built())
 	}
 	setVar(t, &idleWaitMax, time.Hour)
+	m.held = map[string]time.Time{} // the image is still missing: forget that it was backed off
+	_ = os.Remove(m.gb.failuresPath())
 	ctx, cancel := context.WithTimeout(bg, 20*time.Millisecond)
 	defer cancel()
 	if _, err := m.ReconcileOnStartup(ctx, ins, "arm64"); !errors.Is(err, context.DeadlineExceeded) {

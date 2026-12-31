@@ -48,6 +48,13 @@ type BuildManager struct {
 	done chan struct{}
 	// stopping is set by Shutdown.
 	stopping bool
+	// cancelled holds the "kind/arch" images of builds the operator cancelled: the
+	// periodic check leaves them alone until a manual or successful build or a restart.
+	cancelled map[string]bool
+	// held is when the periodic check may try an image again that was still
+	// missing after its own successful build; kept in memory as the failure
+	// file may be unwritable.
+	held map[string]time.Time
 	// runItem builds one item; nil means the real container/VM builders.
 	runItem func(ctx context.Context, it ImageBuildItem) error
 }
@@ -79,6 +86,8 @@ func NewBuildManager(gb *GoldenBuilder, exec driver.CmdExecutor, logHook LogHook
 
 	m := &BuildManager{
 		history:      make(map[string]*ImageBuildProgress),
+		cancelled:    make(map[string]bool),
+		held:         make(map[string]time.Time),
 		gb:           gb,
 		exec:         exec,
 		logHook:      logHook,
@@ -217,6 +226,11 @@ func (m *BuildManager) TriggerBuild(ctx context.Context, req ImageBuildRequest) 
 		Trigger:     trigger,
 	}
 
+	if trigger == "manual" { // what the operator asks for again is theirs to cancel anew
+		for _, it := range items {
+			delete(m.cancelled, imageKey(it))
+		}
+	}
 	m.activeBuild = progress
 	m.history[buildID] = progress
 
@@ -252,6 +266,9 @@ func (m *BuildManager) CancelBuild() error {
 		m.cancelFunc = nil
 	}
 
+	for _, it := range m.activeBuild.Items {
+		m.cancelled[imageKey(it)] = true
+	}
 	m.activeBuild.Status = string(StatusFailed)
 	m.activeBuild.Error = errCancelledByOperator
 	m.activeBuild.CompletedAt = time.Now().UTC().Format(time.RFC3339)
@@ -263,10 +280,26 @@ func (m *BuildManager) CancelBuild() error {
 	return nil
 }
 
+// startLinePrefix starts the log line that announces a build.
+const startLinePrefix = "[BUILD] Starting build job "
+
+// imageKey identifies an image by "kind/arch".
+func imageKey(it ImageBuildItem) string { return it.Kind + "/" + it.Arch }
+
+// triggerKey carries the trigger of a build down to the bridge request.
+type triggerKey struct{}
+
+// triggerOf returns the trigger of the build ctx belongs to ("" outside one).
+func triggerOf(ctx context.Context) string {
+	t, _ := ctx.Value(triggerKey{}).(string)
+	return t
+}
+
 func (m *BuildManager) runBuild(ctx context.Context, progress *ImageBuildProgress, _ ImageBuildRequest) {
 	defer m.finishBuild(progress)
+	ctx = context.WithValue(ctx, triggerKey{}, progress.Trigger)
 
-	m.appendLog(fmt.Sprintf("[BUILD] Starting build job %s (target: %s, arch: %s, trigger: %s)", progress.BuildID, progress.Target, progress.Arch, progress.Trigger))
+	m.appendLog(fmt.Sprintf(startLinePrefix+"%s (target: %s, arch: %s, trigger: %s)", progress.BuildID, progress.Target, progress.Arch, progress.Trigger))
 
 	items := progress.Items
 	if len(items) == 0 {
@@ -277,7 +310,7 @@ func (m *BuildManager) runBuild(ctx context.Context, progress *ImageBuildProgres
 	}
 	total := len(items)
 	for i, it := range items {
-		if i > 0 && progress.Trigger == "startup" && m.isBusy() {
+		if i > 0 && waitsForIdle(progress.Trigger) && m.isBusy() {
 			// ReconcileOnStartup waits, and not this build: it would block others.
 			m.mu.Lock()
 			progress.Items, progress.deferred = items[:i], true
@@ -302,6 +335,12 @@ func (m *BuildManager) runBuild(ctx context.Context, progress *ImageBuildProgres
 			if noteErr := m.gb.noteOutcome(it, content, err); noteErr != nil {
 				m.appendLog(fmt.Sprintf("[BUILD] ⚠ Could not record the outcome: %v", noteErr))
 			}
+		}
+		if err == nil && ctx.Err() == nil {
+			m.mu.Lock()
+			delete(m.cancelled, imageKey(it))
+			delete(m.held, imageKey(it))
+			m.mu.Unlock()
 		}
 		if err != nil {
 			var provErr *ProvisionError
@@ -461,11 +500,11 @@ func (m *BuildManager) buildVMImageViaBridge(ctx context.Context, bridgeURL, arc
 	client := &http.Client{Timeout: bridgeBuildTimeout}
 
 	for {
-		buildID, adopted, err := startBridgeBuild(ctx, client, base, token, arch)
+		buildID, adopted, err := startBridgeBuild(ctx, client, base, token, arch, triggerOf(ctx))
 		if err != nil {
 			return err
 		}
-		prog, err := m.followBridgeBuild(ctx, client, base, token, buildID)
+		prog, err := m.followBridgeBuild(ctx, client, base, token, buildID, !adopted)
 		if err != nil {
 			return err
 		}
@@ -492,7 +531,7 @@ func coversVM(prog ImageBuildProgress, arch string) bool {
 }
 
 // followBridgeBuild mirrors a bridge build until it has ended.
-func (m *BuildManager) followBridgeBuild(ctx context.Context, client *http.Client, base, token, buildID string) (ImageBuildProgress, error) {
+func (m *BuildManager) followBridgeBuild(ctx context.Context, client *http.Client, base, token, buildID string, ownStart bool) (ImageBuildProgress, error) {
 	pollURL := fmt.Sprintf("%s/api/images/build/%s", base, buildID)
 	lastLogIndex := 0
 	lastSeen := time.Now()
@@ -520,7 +559,7 @@ func (m *BuildManager) followBridgeBuild(ctx context.Context, client *http.Clien
 				continue
 			}
 			lastSeen = time.Now()
-			lastLogIndex = m.mirrorBridgeProgress(prog, lastLogIndex)
+			lastLogIndex = m.mirrorBridgeProgress(prog, lastLogIndex, ownStart)
 			if prog.Status == string(StatusReady) || prog.Status == string(StatusFailed) {
 				return prog, nil
 			}
@@ -573,11 +612,12 @@ func parseInProgressID(msg string) string {
 // startBridgeBuild asks the host bridge to build the VM image for arch and
 // returns the bridge's build ID. If the bridge is already building, adopted is
 // true and the ID that of the running build, which may be for something else.
-func startBridgeBuild(ctx context.Context, client *http.Client, base, token, arch string) (id string, adopted bool, err error) {
+func startBridgeBuild(ctx context.Context, client *http.Client, base, token, arch, trigger string) (id string, adopted bool, err error) {
 	// Marshaling a struct of plain strings cannot fail.
 	payload, _ := json.Marshal(ImageBuildRequest{
-		Target: "vm",
-		Arch:   arch,
+		Target:  "vm",
+		Arch:    arch,
+		Trigger: trigger,
 	})
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/actions/build-image", bytes.NewReader(payload))
 	if err != nil {
@@ -652,8 +692,11 @@ func getBridgeJSON(ctx context.Context, client *http.Client, url, token string, 
 
 // mirrorBridgeProgress copies new bridge log lines and the current step into the
 // local build, returning the new log offset.
-func (m *BuildManager) mirrorBridgeProgress(prog ImageBuildProgress, lastLogIndex int) int {
+func (m *BuildManager) mirrorBridgeProgress(prog ImageBuildProgress, lastLogIndex int, ownStart bool) int {
 	for _, line := range prog.LogLines[min(lastLogIndex, len(prog.LogLines)):] {
+		if ownStart && strings.HasPrefix(line, startLinePrefix) {
+			continue // this manager logged the start of that very build itself
+		}
 		m.appendLog(line)
 	}
 	lastLogIndex = max(lastLogIndex, len(prog.LogLines))
