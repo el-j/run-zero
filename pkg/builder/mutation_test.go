@@ -167,7 +167,7 @@ func TestBridgeRequests_SendTheTokenOnlyWhenSet(t *testing.T) {
 	defer srv.Close()
 	for _, token := range []string{"tok", ""} {
 		auths = nil
-		_, _, _ = startBridgeBuild(context.Background(), srv.Client(), srv.URL, token, "arm64")
+		_, _, _ = startBridgeBuild(context.Background(), srv.Client(), srv.URL, token, "arm64", "")
 		cancelBridgeBuild(srv.Client(), srv.URL, token, "b1")
 		_, _ = getBridgeJSON(context.Background(), srv.Client(), srv.URL+"/api/images/build/b1", token, &ImageBuildProgress{})
 		want := ""

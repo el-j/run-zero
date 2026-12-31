@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,6 +41,34 @@ type Daemon struct {
 // daemon is up (a package var so tests can observe it).
 var startupReconcile = func(ctx context.Context, m *builder.BuildManager, ins *builder.ImageInspector, runnerArch string) {
 	_, _ = m.ReconcileOnStartup(ctx, ins, runnerArch)
+}
+
+// healInterval is how often the periodic check looks for missing runner images
+// (a golden VM may be deleted outside RunZero); healMissing is that check, a
+// package var so tests can observe it.
+var (
+	healInterval = 10 * time.Minute
+	healMissing  = func(ctx context.Context, m *builder.BuildManager, ins *builder.ImageInspector, runnerArch string) error {
+		_, err := m.ReconcileMissing(ctx, ins, runnerArch)
+		return err
+	}
+)
+
+// healLoop rebuilds missing images every healInterval until ctx ends or the
+// build manager shuts down. It runs after the startup check, so never beside it.
+func healLoop(ctx context.Context, m *builder.BuildManager, ins *builder.ImageInspector, runnerArch string) {
+	tick := time.NewTicker(healInterval)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if err := healMissing(ctx, m, ins, runnerArch); errors.Is(err, builder.ErrShuttingDown) {
+				return
+			}
+		}
+	}
 }
 
 // wireScaler lets the scaler rebuild images and note proxy outages, and keeps
@@ -201,7 +230,11 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return err
 	}
 	if d.buildMgr != nil && d.inspector != nil {
-		go startupReconcile(ctx, d.buildMgr, d.inspector, d.cfg.Snapshot().RunnerArch)
+		arch := d.cfg.Snapshot().RunnerArch
+		go func() {
+			startupReconcile(ctx, d.buildMgr, d.inspector, arch)
+			healLoop(ctx, d.buildMgr, d.inspector, arch)
+		}()
 	}
 	if d.scaler != nil {
 		go d.scaler.Start(ctx)

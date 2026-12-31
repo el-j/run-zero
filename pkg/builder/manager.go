@@ -263,10 +263,23 @@ func (m *BuildManager) CancelBuild() error {
 	return nil
 }
 
+// startLinePrefix starts the log line that announces a build.
+const startLinePrefix = "[BUILD] Starting build job "
+
+// triggerKey carries the trigger of a build down to the bridge request.
+type triggerKey struct{}
+
+// triggerOf returns the trigger of the build ctx belongs to ("" outside one).
+func triggerOf(ctx context.Context) string {
+	t, _ := ctx.Value(triggerKey{}).(string)
+	return t
+}
+
 func (m *BuildManager) runBuild(ctx context.Context, progress *ImageBuildProgress, _ ImageBuildRequest) {
 	defer m.finishBuild(progress)
+	ctx = context.WithValue(ctx, triggerKey{}, progress.Trigger)
 
-	m.appendLog(fmt.Sprintf("[BUILD] Starting build job %s (target: %s, arch: %s, trigger: %s)", progress.BuildID, progress.Target, progress.Arch, progress.Trigger))
+	m.appendLog(fmt.Sprintf(startLinePrefix+"%s (target: %s, arch: %s, trigger: %s)", progress.BuildID, progress.Target, progress.Arch, progress.Trigger))
 
 	items := progress.Items
 	if len(items) == 0 {
@@ -461,7 +474,7 @@ func (m *BuildManager) buildVMImageViaBridge(ctx context.Context, bridgeURL, arc
 	client := &http.Client{Timeout: bridgeBuildTimeout}
 
 	for {
-		buildID, adopted, err := startBridgeBuild(ctx, client, base, token, arch)
+		buildID, adopted, err := startBridgeBuild(ctx, client, base, token, arch, triggerOf(ctx))
 		if err != nil {
 			return err
 		}
@@ -573,11 +586,12 @@ func parseInProgressID(msg string) string {
 // startBridgeBuild asks the host bridge to build the VM image for arch and
 // returns the bridge's build ID. If the bridge is already building, adopted is
 // true and the ID that of the running build, which may be for something else.
-func startBridgeBuild(ctx context.Context, client *http.Client, base, token, arch string) (id string, adopted bool, err error) {
+func startBridgeBuild(ctx context.Context, client *http.Client, base, token, arch, trigger string) (id string, adopted bool, err error) {
 	// Marshaling a struct of plain strings cannot fail.
 	payload, _ := json.Marshal(ImageBuildRequest{
-		Target: "vm",
-		Arch:   arch,
+		Target:  "vm",
+		Arch:    arch,
+		Trigger: trigger,
 	})
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/actions/build-image", bytes.NewReader(payload))
 	if err != nil {
@@ -654,6 +668,9 @@ func getBridgeJSON(ctx context.Context, client *http.Client, url, token string, 
 // local build, returning the new log offset.
 func (m *BuildManager) mirrorBridgeProgress(prog ImageBuildProgress, lastLogIndex int) int {
 	for _, line := range prog.LogLines[min(lastLogIndex, len(prog.LogLines)):] {
+		if strings.HasPrefix(line, startLinePrefix) {
+			continue // this manager logged the start of the same build itself
+		}
 		m.appendLog(line)
 	}
 	lastLogIndex = max(lastLogIndex, len(prog.LogLines))

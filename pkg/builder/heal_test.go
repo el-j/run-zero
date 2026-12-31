@@ -2,7 +2,10 @@ package builder
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -140,5 +143,51 @@ func TestWaitsForIdle(t *testing.T) {
 		if waitsForIdle(trigger) != want {
 			t.Errorf("%q", trigger)
 		}
+	}
+}
+
+// The bridge logs the build under the trigger it was given, not as "manual",
+// and its own start line is not mirrored next to the one logged here.
+func TestBridgeBuild_CarriesTheTriggerAndMirrorsNoStartLine(t *testing.T) {
+	fastPoll(t)
+	var got ImageBuildRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			_ = json.NewDecoder(r.Body).Decode(&got)
+			w.WriteHeader(http.StatusAccepted)
+			_, _ = w.Write([]byte(`{"build_id":"b1"}`))
+			return
+		}
+		_ = json.NewEncoder(w).Encode(ImageBuildProgress{Status: "ready", LogLines: []string{startLinePrefix + "b1 (trigger: self-heal)", "real line"}})
+	}))
+	defer srv.Close()
+	m, _ := newTestManager(t, nil)
+	m.activeBuild = &ImageBuildProgress{}
+	var lines []string
+	m.logHook = func(l string) { lines = append(lines, l) }
+	ctx := context.WithValue(bg, triggerKey{}, "self-heal")
+	if err := m.buildVMImageViaBridge(ctx, srv.URL, "arm64"); err != nil {
+		t.Fatal(err)
+	}
+	if got.Trigger != "self-heal" {
+		t.Errorf("trigger %q", got.Trigger)
+	}
+	if all := strings.Join(lines, "\n"); strings.Contains(all, startLinePrefix) || !strings.Contains(all, "real line") {
+		t.Errorf("log: %s", all)
+	}
+	if triggerOf(bg) != "" {
+		t.Error("trigger outside a build")
+	}
+}
+
+func TestRunBuild_PutsTheTriggerInTheContext(t *testing.T) {
+	m, _ := newTestManager(t, nil)
+	got := make(chan string, 1)
+	m.runItem = func(ctx context.Context, _ ImageBuildItem) error { got <- triggerOf(ctx); return nil }
+	if _, err := m.TriggerBuild(bg, ImageBuildRequest{Target: "vm", Arch: "arm64", Trigger: "self-heal"}); err != nil {
+		t.Fatal(err)
+	}
+	if tr := <-got; tr != "self-heal" {
+		t.Errorf("%q", tr)
 	}
 }
