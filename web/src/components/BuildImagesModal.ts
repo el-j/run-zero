@@ -6,15 +6,20 @@ import type {
 import { escapeHtml } from "../format";
 
 /**
- * Markup for the last build failure of an image.
+ * Markup for what happens next with an image that is not ready.
  *
  * @param img - Image status.
- * @returns The error with the time of the next automatic try, or "" without one.
+ * @returns The last build failure with the time of the next automatic try, a note that a
+ * missing image is rebuilt by the periodic check, or "" when there is nothing to say.
  */
 function buildErrorHtml(img: InfrastructureImageStatus): string {
-  if (!img.last_error) return "";
+  if (!img.last_error) {
+    return img.status === "missing"
+      ? `<div class="image-build-note text-muted">Missing: rebuilt by the periodic check (every 10 minutes) unless IMAGE_AUTO_HEAL is off.</div>`
+      : "";
+  }
   const retry = img.retry_at
-    ? `; retried at startup after ${new Date(img.retry_at).toLocaleString()}`
+    ? `; rebuilt automatically after ${new Date(img.retry_at).toLocaleString()}`
     : "";
   return `<pre class="image-build-error font-mono">${escapeHtml(`Last build failed${retry}:\n${img.last_error}`)}</pre>`;
 }

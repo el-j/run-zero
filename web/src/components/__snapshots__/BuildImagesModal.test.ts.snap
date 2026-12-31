@@ -26,7 +26,7 @@ exports[`BuildImagesModal output > renders every kind of image card 1`] = `
           <span class="tech-chip cyan font-mono">ARM64</span>
           <span class="tech-chip tag-crimson font-mono">missing</span>
         </div>
-        <div class="image-card-sub font-mono text-muted">Docker Runner • Size: 1 GB</div>
+        <div class="image-card-sub font-mono text-muted">Docker Runner • Size: 1 GB</div><div class="image-build-note text-muted">Missing: rebuilt by the periodic check (every 10 minutes) unless IMAGE_AUTO_HEAL is off.</div>
       </div>
     "
 `;

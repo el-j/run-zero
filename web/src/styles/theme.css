@@ -3785,6 +3785,11 @@ body {
   margin: 0;
   width: 100%;
 }
+.image-card .image-build-note {
+  margin: 0;
+  width: 100%;
+  font-size: 11px;
+}
 .tech-chip.purple {
   background: var(--purple-dim);
   border-color: rgba(176, 87, 255, 0.35);

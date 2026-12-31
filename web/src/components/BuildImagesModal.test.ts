@@ -407,9 +407,27 @@ describe("BuildImagesModal output", () => {
     expect(errors).toHaveLength(2);
     expect(errors[0].querySelector("b")).toBeNull();
     expect(errors[0].textContent).toBe(
-      `Last build failed; retried at startup after ${new Date(retry_at).toLocaleString()}:\nE: <b>dpkg</b>`,
+      `Last build failed; rebuilt automatically after ${new Date(retry_at).toLocaleString()}:\nE: <b>dpkg</b>`,
     );
     expect(errors[1].textContent).toBe("Last build failed:\nboom");
+  });
+
+  it("says a missing image is rebuilt by the periodic check", async () => {
+    stubFetch(() =>
+      jsonResponse(
+        status({
+          vm_images: [
+            img({ kind: "orbstack-vm", name: "gone", status: "missing" }),
+            img({ kind: "orbstack-vm", name: "old", status: "stale" }),
+          ],
+        }),
+      ),
+    );
+    make();
+    await tick();
+    const notes = $("images-status-grid").querySelectorAll(".image-build-note");
+    expect(notes).toHaveLength(1);
+    expect(notes[0].textContent).toContain("rebuilt by the periodic check");
   });
 
   it("renders every kind of image card", async () => {
