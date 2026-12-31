@@ -277,7 +277,7 @@ func (m *BuildManager) runBuild(ctx context.Context, progress *ImageBuildProgres
 	}
 	total := len(items)
 	for i, it := range items {
-		if i > 0 && progress.Trigger == "startup" && m.isBusy() {
+		if i > 0 && waitsForIdle(progress.Trigger) && m.isBusy() {
 			// ReconcileOnStartup waits, and not this build: it would block others.
 			m.mu.Lock()
 			progress.Items, progress.deferred = items[:i], true
