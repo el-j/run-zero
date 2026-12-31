@@ -198,10 +198,10 @@ func TestAppendLog_KeepsTheLast1000Lines(t *testing.T) {
 
 func TestMirrorBridgeProgress(t *testing.T) {
 	m := &BuildManager{activeBuild: &ImageBuildProgress{}}
-	if next := m.mirrorBridgeProgress(ImageBuildProgress{LogLines: []string{"a", "b"}}, 1); next != 2 || len(m.activeBuild.LogLines) != 1 || m.activeBuild.LogLines[0] != "b" {
+	if next := m.mirrorBridgeProgress(ImageBuildProgress{LogLines: []string{"a", "b"}}, 1, true); next != 2 || len(m.activeBuild.LogLines) != 1 || m.activeBuild.LogLines[0] != "b" {
 		t.Fatalf("next %d, lines %v", next, m.activeBuild.LogLines)
 	}
-	if next := m.mirrorBridgeProgress(ImageBuildProgress{LogLines: []string{"a"}}, 5); next != 5 || len(m.activeBuild.LogLines) != 1 {
+	if next := m.mirrorBridgeProgress(ImageBuildProgress{LogLines: []string{"a"}}, 5, true); next != 5 || len(m.activeBuild.LogLines) != 1 {
 		t.Fatalf("a shorter (restarted) bridge log must not rewind: next %d", next)
 	}
 }

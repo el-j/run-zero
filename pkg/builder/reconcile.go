@@ -172,20 +172,27 @@ func (m *BuildManager) planStartup(ctx context.Context, ins *ImageInspector, run
 		st, known = ins.InspectWithVMKnown(ctx)
 	}
 
-	planned := slices.DeleteFunc(PlanStartupBuilds(st, runnerArch, runtime.GOARCH), func(it ImageBuildItem) bool {
-		return slices.ContainsFunc(tried, func(t ImageBuildItem) bool { return t.Kind == it.Kind && t.Arch == it.Arch })
-	})
+	all := PlanStartupBuilds(st, runnerArch, runtime.GOARCH)
+	wasTried := func(it ImageBuildItem) bool {
+		return slices.ContainsFunc(tried, func(t ImageBuildItem) bool { return imageKey(t) == imageKey(it) })
+	}
+	for _, it := range all {
+		if wasTried(it) && it.Reason == "missing" {
+			m.noteStillMissing(it) // built, yet not there: do not build it again and again
+		}
+	}
+	planned := slices.DeleteFunc(slices.Clone(all), wasTried)
 	if mode.missingOnly {
-		planned = slices.DeleteFunc(planned, func(it ImageBuildItem) bool { return it.Reason != "missing" })
+		m.mu.RLock()
+		planned = slices.DeleteFunc(planned, func(it ImageBuildItem) bool { return it.Reason != "missing" || m.cancelled[imageKey(it)] })
+		m.mu.RUnlock()
 	}
 	items := m.dueItems(planned, mode)
-	if len(items) == 0 && len(planned) > 0 {
+	if len(items) == 0 && len(all) > 0 {
 		return nil, nil
 	}
 	if len(items) == 0 {
-		if !mode.missingOnly {
-			m.appendLog("[BUILD] Startup check: all runner images up to date")
-		}
+		m.appendLog("[BUILD] Startup check: all runner images up to date")
 		return nil, nil
 	}
 	names := make([]string, len(items))
@@ -200,10 +207,31 @@ func (m *BuildManager) planStartup(ctx context.Context, ins *ImageInspector, run
 	return items, nil
 }
 
+// noteStillMissing backs off an image that is still missing after a build that
+// succeeded: in the failure file (30 min up to 24 h) and in memory, should the
+// file be unwritable.
+func (m *BuildManager) noteStillMissing(it ImageBuildItem) {
+	content := m.gb.contentOf(it.Kind, m.dockerDir)
+	err := m.gb.noteOutcome(it, content, errors.New("the image is still missing after a successful build"))
+	hold := time.Now().Add(minFailureBackoff)
+	if f, ok := m.gb.failureOf(it.Kind, it.Arch, content); err == nil && ok {
+		hold = f.RetryAt
+	}
+	m.mu.Lock()
+	m.held[imageKey(it)] = hold
+	m.mu.Unlock()
+}
+
 // dueItems drops the images whose last build failed and is not to be repeated yet.
 func (m *BuildManager) dueItems(items []ImageBuildItem, mode reconcileMode) []ImageBuildItem {
 	return slices.DeleteFunc(slices.Clone(items), func(it ImageBuildItem) bool {
 		f, failed := m.gb.failureOf(it.Kind, it.Arch, m.gb.contentOf(it.Kind, m.dockerDir))
+		m.mu.RLock()
+		until := m.held[imageKey(it)]
+		m.mu.RUnlock()
+		if time.Now().Before(until) && (!failed || until.After(f.RetryAt)) {
+			f.RetryAt, failed = until, true
+		}
 		if !failed || !time.Now().Before(f.RetryAt) {
 			return false
 		}

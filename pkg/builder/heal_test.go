@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -189,5 +191,89 @@ func TestRunBuild_PutsTheTriggerInTheContext(t *testing.T) {
 	}
 	if tr := <-got; tr != "self-heal" {
 		t.Errorf("%q", tr)
+	}
+}
+
+// The operator's cancel sticks for the periodic check, also for the images the
+// cancelled build had not reached; a manual build of one lifts it.
+func TestReconcileMissing_LeavesCancelledImagesAlone(t *testing.T) {
+	var m *BuildManager
+	m, ins, o, built := healRig(t, func(*fakeOrb, ImageBuildItem) error { _ = m.CancelBuild(); return context.Canceled })
+	o.remove(armBase)
+	for range 3 {
+		if _, err := m.ReconcileMissing(bg, ins, "both"); err != nil {
+			t.Fatal(err)
+		}
+		<-m.done
+	}
+	if len(built()) != 1 {
+		t.Fatalf("rebuilt after a cancel: %v", built())
+	}
+	// Not-yet-reached items of a cancelled build count as well.
+	m.cancelled = map[string]bool{}
+	m.runItem = func(context.Context, ImageBuildItem) error { _ = m.CancelBuild(); return context.Canceled }
+	if _, err := m.TriggerBuild(bg, ImageBuildRequest{Items: []ImageBuildItem{{Kind: "vm", Arch: "arm64"}, {Kind: "vm", Arch: "amd64"}}}); err != nil {
+		t.Fatal(err)
+	}
+	<-m.done
+	if len(m.cancelled) != 2 {
+		t.Fatalf("%v", m.cancelled)
+	}
+	m.runItem = func(context.Context, ImageBuildItem) error { return nil }
+	if _, err := m.TriggerBuild(bg, ImageBuildRequest{Target: "vm", Arch: "arm64", Trigger: "manual"}); err != nil {
+		t.Fatal(err)
+	}
+	<-m.done
+	if m.cancelled["vm/arm64"] || !m.cancelled["vm/amd64"] {
+		t.Errorf("%v", m.cancelled)
+	}
+}
+
+// A build that succeeds although the image stays missing is not repeated every
+// pass, with the failure file writable or not.
+func TestReconcileMissing_BacksOffAfterASuccessThatChangedNothing(t *testing.T) {
+	for _, writable := range []bool{true, false} {
+		m, ins, o, built := healRig(t, func(*fakeOrb, ImageBuildItem) error { return nil })
+		o.remove(armBase)
+		if !writable {
+			file := filepath.Join(t.TempDir(), "f")
+			_ = os.WriteFile(file, nil, 0o600)
+			m.gb.cfg.StateDir = file
+		}
+		for range 4 {
+			if _, err := m.ReconcileMissing(bg, ins, "both"); err != nil {
+				t.Fatal(err)
+			}
+			<-m.done
+		}
+		if len(built()) != 1 {
+			t.Fatalf("writable %v: built %v", writable, built())
+		}
+		if _, ok := m.gb.failureOf("vm", "arm64", m.gb.contentOf("vm", "")); ok != writable {
+			t.Errorf("writable %v: failure recorded %v", writable, ok)
+		}
+	}
+}
+
+// "Up to date" is said only when nothing was left out of the plan.
+func TestReconcileOnStartup_DoesNotClaimUpToDateAfterBuildingTheStale(t *testing.T) {
+	m, ins, _, built := healRig(t, func(*fakeOrb, ImageBuildItem) error { return nil })
+	var logs []string
+	m.logHook = func(l string) { logs = append(logs, l) }
+	if _, err := m.ReconcileOnStartup(bg, ins, "both"); err != nil || len(built()) != 1 {
+		t.Fatal(err, built())
+	}
+	if strings.Contains(strings.Join(logs, "\n"), "up to date") {
+		t.Errorf("%v", logs)
+	}
+}
+
+// A bridge build that was adopted may be another one: its start line is kept.
+func TestMirrorBridgeProgress_KeepsTheStartLineOfAnAdoptedBuild(t *testing.T) {
+	m, _ := newTestManager(t, nil)
+	m.activeBuild = &ImageBuildProgress{}
+	m.mirrorBridgeProgress(ImageBuildProgress{LogLines: []string{startLinePrefix + "b9"}}, 0, false)
+	if len(m.activeBuild.LogLines) != 1 {
+		t.Errorf("%v", m.activeBuild.LogLines)
 	}
 }

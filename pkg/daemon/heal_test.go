@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"github.com/el-j/run-zero/pkg/config"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -52,5 +54,33 @@ func TestHealMissing_UsesTheBuildManager(t *testing.T) {
 	m := builder.NewBuildManager(nil, nil, nil, nil)
 	if err := healMissing(context.Background(), m, builder.NewImageInspector(nil, nil), "both"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// IMAGE_AUTO_HEAL=false keeps the periodic check off; the startup check still runs.
+func TestDaemonRun_AutoHealSwitch(t *testing.T) {
+	for _, on := range []bool{true, false} {
+		cfg, _ := config.LoadConfig(config.MapEnv{"DASHBOARD_PORT": "0", "DASHBOARD_HOST": "127.0.0.1", "IMAGE_AUTO_HEAL": strconv.FormatBool(on)})
+		d := NewDaemon(cfg, "v1", "", "")
+		d.driver = &mockDriver{}
+		var heals, startups atomic.Int32
+		stubHeal(t, time.Millisecond, func(context.Context) error { heals.Add(1); return nil })
+		old := startupReconcile
+		startupReconcile = func(context.Context, *builder.BuildManager, *builder.ImageInspector, string) { startups.Add(1) }
+		t.Cleanup(func() { startupReconcile = old })
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan error, 1)
+		go func() { done <- d.Run(ctx) }()
+		for deadline := time.Now().Add(2 * time.Second); startups.Load() == 0 && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
+		time.Sleep(50 * time.Millisecond)
+		cancel()
+		if err := <-done; err != nil {
+			t.Error(err)
+		}
+		if (heals.Load() > 0) != on || startups.Load() != 1 {
+			t.Errorf("auto heal %v: %d heals, %d startups", on, heals.Load(), startups.Load())
+		}
 	}
 }

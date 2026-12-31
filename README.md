@@ -625,6 +625,7 @@ The Makefile is split per sub-package under [`mk/`](mk/) (`go`, `spec`, `web`, `
 | `HOST_CACHE_DIR` | Host directory for persistent per-runner package caches (caching is off when empty) | *None* |
 | `CLEANUP_RUNNERS_ON_SHUTDOWN` | Stop and remove all runners when the daemon exits | `false` |
 | `RUNNER_BUSY_TIMEOUT_SECONDS` | Stop a runner GitHub has reported busy for longer than this if its job reached no new step in that time and it verifiably has no worker process. A job that still runs is never stopped by this | `7200` |
+| `IMAGE_AUTO_HEAL` | Every 10 minutes rebuild a runner image that went missing (for example a golden VM deleted by hand); `false` leaves that to you. Stale images are only rebuilt at startup | `true` |
 | `DASHBOARD_ENABLED` | Serve the dashboard and control-plane API | `true` |
 | `DASHBOARD_HOST` | Dashboard listen address | `127.0.0.1` |
 | `DASHBOARD_PORT` | Dashboard listen port | `49505` |

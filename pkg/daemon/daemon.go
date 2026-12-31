@@ -230,10 +230,12 @@ func (d *Daemon) Run(ctx context.Context) error {
 		return err
 	}
 	if d.buildMgr != nil && d.inspector != nil {
-		arch := d.cfg.Snapshot().RunnerArch
+		snap := d.cfg.Snapshot()
 		go func() {
-			startupReconcile(ctx, d.buildMgr, d.inspector, arch)
-			healLoop(ctx, d.buildMgr, d.inspector, arch)
+			startupReconcile(ctx, d.buildMgr, d.inspector, snap.RunnerArch)
+			if snap.ImageAutoHeal {
+				healLoop(ctx, d.buildMgr, d.inspector, snap.RunnerArch)
+			}
 		}()
 	}
 	if d.scaler != nil {
