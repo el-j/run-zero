@@ -1,11 +1,51 @@
 [
   {
+    "version": "v0.0.11-beta.430",
+    "name": "v0.0.11-beta.430 (Latest Release)",
+    "url": "/run-zero/v0.0.11-beta.430/",
+    "docsUrl": "/run-zero/v0.0.11-beta.430/docs/",
+    "releaseDate": "2027-01-02",
+    "status": "latest",
+    "notes": "Pinned documentation snapshot for RunZero v0.0.11-beta.430.",
+    "changelogUrl": "https://github.com/el-j/run-zero/releases/tag/v0.0.11-beta.430"
+  },
+  {
+    "version": "v0.0.11-beta.428",
+    "name": "v0.0.11-beta.428",
+    "url": "/run-zero/v0.0.11-beta.428/",
+    "docsUrl": "/run-zero/v0.0.11-beta.428/docs/",
+    "releaseDate": "2026-12-31",
+    "status": "archived",
+    "notes": "Pinned documentation snapshot for RunZero v0.0.11-beta.428.",
+    "changelogUrl": "https://github.com/el-j/run-zero/releases/tag/v0.0.11-beta.428"
+  },
+  {
+    "version": "v0.0.11-beta.423",
+    "name": "v0.0.11-beta.423",
+    "url": "/run-zero/v0.0.11-beta.423/",
+    "docsUrl": "/run-zero/v0.0.11-beta.423/docs/",
+    "releaseDate": "2026-12-31",
+    "status": "archived",
+    "notes": "Pinned documentation snapshot for RunZero v0.0.11-beta.423.",
+    "changelogUrl": "https://github.com/el-j/run-zero/releases/tag/v0.0.11-beta.423"
+  },
+  {
+    "version": "v0.0.11",
+    "name": "v0.0.11",
+    "url": "/run-zero/v0.0.11/",
+    "docsUrl": "/run-zero/v0.0.11/docs/",
+    "releaseDate": "2026-12-30",
+    "status": "archived",
+    "notes": "Pinned documentation snapshot for RunZero v0.0.11.",
+    "changelogUrl": "https://github.com/el-j/run-zero/releases/tag/v0.0.11"
+  },
+  {
     "version": "v0.0.10-beta.419",
-    "name": "v0.0.10-beta.419 (Latest Release)",
+    "name": "v0.0.10-beta.419",
     "url": "/run-zero/v0.0.10-beta.419/",
     "docsUrl": "/run-zero/v0.0.10-beta.419/docs/",
     "releaseDate": "2026-12-30",
-    "status": "latest",
+    "status": "archived",
     "notes": "Pinned documentation snapshot for RunZero v0.0.10-beta.419.",
     "changelogUrl": "https://github.com/el-j/run-zero/releases/tag/v0.0.10-beta.419"
   },
