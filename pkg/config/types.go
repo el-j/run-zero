@@ -46,16 +46,18 @@ type Config struct {
 	CleanupOnShutdown      bool
 	NativeArchOverride     string
 	DashboardEnabled       bool
-	DashboardPort          int
-	DashboardHost          string
-	RepoPriority           string
-	RunnerCPUs             int
-	RunnerMemory           string
-	GitLabURL              string
-	GitLabToken            string
-	GitLabGroup            string
-	GitLabProjects         string
-	ProvidersConfigFile    string
+	// ImageAutoHeal rebuilds missing runner images periodically (stale ones are only checked at startup).
+	ImageAutoHeal       bool
+	DashboardPort       int
+	DashboardHost       string
+	RepoPriority        string
+	RunnerCPUs          int
+	RunnerMemory        string
+	GitLabURL           string
+	GitLabToken         string
+	GitLabGroup         string
+	GitLabProjects      string
+	ProvidersConfigFile string
 	// RunnerSizing is "auto" (limit each runner's CPUs/memory) or "unlimited"
 	// (no limits; every runner may claim every host core).
 	RunnerSizing string

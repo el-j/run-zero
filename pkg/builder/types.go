@@ -84,7 +84,7 @@ type ImageBuildProgress struct {
 	// item being built (or the one that failed).
 	Items        []ImageBuildItem `json:"items,omitempty"`
 	CurrentIndex int              `json:"current_index"`
-	Trigger      string           `json:"trigger,omitempty"` // "startup" | "manual" | "auto"
+	Trigger      string           `json:"trigger,omitempty"` // "startup" | "self-heal" | "manual" | "auto"
 }
 
 // ImageBuildItem is one image a build covers.
@@ -109,5 +109,5 @@ type ImageBuildRequest struct {
 	Force  bool   `json:"force"`
 	// Items, when set, replaces the Target/Arch expansion with an explicit list.
 	Items   []ImageBuildItem `json:"items,omitempty"`
-	Trigger string           `json:"trigger,omitempty"` // "startup" | "manual" | "auto"
+	Trigger string           `json:"trigger,omitempty"` // "startup" | "self-heal" | "manual" | "auto"
 }

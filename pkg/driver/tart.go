@@ -240,6 +240,9 @@ func (t *TartDriver) ListRunners(ctx context.Context) ([]state.RunnerInfo, error
 // StopRunner stops and deletes a Tart runner VM.
 func (t *TartDriver) StopRunner(ctx context.Context, runnerID string) error {
 	name := resolveMachineName(t.store, runnerID)
+	if name == t.baseImage {
+		return fmt.Errorf("refusing to delete %q: it is the base image, not a runner", name)
+	}
 	_, _ = t.executor.Run(ctx, "tart", "stop", name)
 	if out, err := t.executor.Run(ctx, "tart", "delete", name); err != nil {
 		return fmt.Errorf("tart delete failed (%w): %s", err, strings.TrimSpace(string(out)))

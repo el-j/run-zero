@@ -6,17 +6,40 @@ import type {
 import { escapeHtml } from "../format";
 
 /**
- * Markup for the last build failure of an image.
+ * Markup for what happens next with an image that is not ready.
  *
  * @param img - Image status.
- * @returns The error with the time of the next automatic try, or "" without one.
+ * @returns The last build failure with the time of the next automatic try, a note that a
+ * missing image is rebuilt by the periodic check, or "" when there is nothing to say.
  */
 function buildErrorHtml(img: InfrastructureImageStatus): string {
-  if (!img.last_error) return "";
+  if (!img.last_error) {
+    return img.status === "missing"
+      ? `<div class="image-build-note text-muted">Missing: rebuilt by the periodic check (every 10 minutes) unless IMAGE_AUTO_HEAL is off.</div>`
+      : "";
+  }
   const retry = img.retry_at
-    ? `; retried at startup after ${new Date(img.retry_at).toLocaleString()}`
+    ? `; rebuilt automatically after ${new Date(img.retry_at).toLocaleString()}`
     : "";
   return `<pre class="image-build-error font-mono">${escapeHtml(`Last build failed${retry}:\n${img.last_error}`)}</pre>`;
+}
+
+/**
+ * Marks a missing image as "building" while the running build covers it, so an image
+ * that is being (re)built is not reported as missing.
+ *
+ * @param img - Image status as reported by the daemon.
+ * @param build - The active build, if any.
+ * @returns The image, with status "building" when the running build is producing it.
+ */
+function withBuildState(
+  img: InfrastructureImageStatus,
+  build?: ImageBuildProgress | null,
+): InfrastructureImageStatus {
+  if (img.status !== "missing" || build?.status !== "building") return img;
+  const kind = img.kind === "orbstack-vm" ? "vm" : "container";
+  const covered = build.items?.some((it) => it.kind === kind && it.arch === img.arch);
+  return covered ? { ...img, status: "building" } : img;
 }
 
 /** Infrastructure image status dialog with build, cancel and live progress tracking. */
@@ -178,12 +201,12 @@ export class BuildImagesModal {
 
     // VMs Section
     for (const vm of data.vm_images || []) {
-      html += this.renderImageCard(vm);
+      html += this.renderImageCard(withBuildState(vm, data.active_build));
     }
 
     // Containers Section
     for (const c of data.container_images || []) {
-      html += this.renderImageCard(c);
+      html += this.renderImageCard(withBuildState(c, data.active_build));
     }
 
     this.statusGrid.innerHTML = html;
@@ -197,22 +220,19 @@ export class BuildImagesModal {
    */
   private renderImageCard(img: InfrastructureImageStatus): string {
     const isVm = img.kind === "orbstack-vm";
-    const statusColor =
-      img.status === "ready"
-        ? "var(--accent-emerald, #10b981)"
-        : img.status === "stale"
-          ? "var(--solar, #f59e0b)"
-          : "var(--crimson, #ef4444)";
-
+    const state = ["ready", "stale", "building"].includes(img.status) ? img.status : "missing";
     const statusBadgeClass =
-      img.status === "ready" ? "tag-emerald" : img.status === "stale" ? "tag-amber" : "tag-crimson";
+      state === "ready" ? "tag-emerald" : state === "missing" ? "tag-crimson" : "tag-amber";
+    const name = escapeHtml(img.name);
 
     if (img.status === "unavailable") {
       return `
-      <div class="glass-panel" style="padding: 12px 14px; border-left: 3px solid var(--border-subtle); opacity: 0.7;">
-        <span class="font-mono" style="font-weight: 600; font-size: 13px;">${img.name}</span>
-        <div class="font-mono" style="font-size: 11px; margin-top: 4px;">${
-          isVm ? "Not available — OrbStack or the host bridge is not reachable" : "Not available — Docker is not reachable"
+      <div class="glass-panel image-card image-card-unavailable">
+        <div class="image-card-name font-mono" title="${name}">${name}</div>
+        <div class="image-card-sub font-mono">${
+          isVm
+            ? "Not available — OrbStack or the host bridge is not reachable"
+            : "Not available — Docker is not reachable"
         }</div>
       </div>`;
     }
@@ -222,19 +242,13 @@ export class BuildImagesModal {
       : `Docker Runner • ${img.size_human ? `Size: ${img.size_human}` : "Static runner image"}`;
 
     return `
-      <div class="glass-panel" style="padding: 12px 14px; border-left: 3px solid ${statusColor};">
-        <div style="display: flex; justify-content: space-between; align-items: flex-start;">
-          <div>
-            <div style="display: flex; align-items: center; gap: 6px;">
-              <span class="font-mono" style="font-weight: 600; font-size: 13px;">${img.name}</span>
-              <span class="tech-chip ${isVm ? "purple" : "cyan"} font-mono" style="font-size: 10px;">${img.arch.toUpperCase()}</span>
-            </div>
-            <div class="font-mono text-muted" style="font-size: 11px; margin-top: 4px;">${subtitle}</div>
-          </div>
-          <span class="tech-chip ${statusBadgeClass} font-mono" style="font-size: 11px; text-transform: uppercase;">
-            ${img.status}
-          </span>
-        </div>${buildErrorHtml(img)}
+      <div class="glass-panel image-card image-card-${state}">
+        <div class="image-card-name font-mono" title="${name}">${name}</div>
+        <div class="image-card-chips">
+          <span class="tech-chip ${isVm ? "purple" : "cyan"} font-mono">${img.arch.toUpperCase()}</span>
+          <span class="tech-chip ${statusBadgeClass} font-mono">${img.status}</span>
+        </div>
+        <div class="image-card-sub font-mono text-muted">${subtitle}</div>${buildErrorHtml(img)}
       </div>
     `;
   }

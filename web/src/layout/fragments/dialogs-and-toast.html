@@ -133,9 +133,13 @@
           <select id="select-runner-backend" name="runner_backend" class="form-select font-mono">
             <option value="auto" data-aliases="hybrid">auto (Hybrid Auto-Routing)</option>
             <option value="docker" data-aliases="container">docker (Lightweight Container)</option>
-            <option value="orbstack" data-aliases="orb orbstack-vm vm-orb">orbstack (macOS VM Hypervisor)</option>
+            <option value="orbstack" data-aliases="orb orbstack-vm vm-orb">
+              orbstack (macOS VM Hypervisor)
+            </option>
             <option value="wsl2" data-aliases="wsl windows">wsl2 (Windows WSL2 VM)</option>
-            <option value="multipass" data-aliases="canonical-multipass">multipass (Canonical Multipass VM)</option>
+            <option value="multipass" data-aliases="canonical-multipass">
+              multipass (Canonical Multipass VM)
+            </option>
           </select>
         </div>
         <div class="form-group">
@@ -177,10 +181,14 @@
               ><input type="radio" name="runner_mode" value="auto" /><span>Auto</span></label
             >
             <label class="checkbox-label"
-              ><input type="radio" name="runner_mode" value="zero" /><span>Always run-zero</span></label
+              ><input type="radio" name="runner_mode" value="zero" /><span
+                >Always run-zero</span
+              ></label
             >
             <label class="checkbox-label"
-              ><input type="radio" name="runner_mode" value="github" /><span>Always GitHub</span></label
+              ><input type="radio" name="runner_mode" value="github" /><span
+                >Always GitHub</span
+              ></label
             >
           </div>
           <p id="runner-mode-help" class="modal-desc"></p>
@@ -199,11 +207,19 @@
             step="1"
             aria-describedby="minutes-threshold-note"
           />
-          <small id="minutes-threshold-note" class="modal-desc" hidden>Only used in Auto mode</small>
+          <small id="minutes-threshold-note" class="modal-desc" hidden
+            >Only used in Auto mode</small
+          >
         </div>
         <div class="form-group">
-          <label class="form-label font-mono" for="select-minutes-on-unknown">IF MINUTES ARE UNKNOWN</label>
-          <select id="select-minutes-on-unknown" name="minutes_on_unknown" class="form-select font-mono">
+          <label class="form-label font-mono" for="select-minutes-on-unknown"
+            >IF MINUTES ARE UNKNOWN</label
+          >
+          <select
+            id="select-minutes-on-unknown"
+            name="minutes_on_unknown"
+            class="form-select font-mono"
+          >
             <option value="take">take (run on run-zero)</option>
             <option value="leave">leave (let GitHub run it)</option>
           </select>
@@ -264,11 +280,11 @@
             <span>LOCAL ACTIONS CACHE (EXPERIMENTAL, OPT-IN)</span>
           </label>
           <small id="actions-cache-help" class="modal-desc"
-            >Serves actions/cache from this machine. It patches the runner binary, which GitHub does not
-            support, and is not verified with real GitHub jobs. Artifact requests go through the server
-            too. If the server does not answer when a runner starts, that runner uses GitHub's cache.
-            Applies to new runners; the server itself starts only with ACTIONS_CACHE_ENABLED=true in
-            .env.</small
+            >Serves actions/cache from this machine. It patches the runner binary, which GitHub does
+            not support, and is not verified with real GitHub jobs. Artifact requests go through the
+            server too. If the server does not answer when a runner starts, that runner uses
+            GitHub's cache. Applies to new runners; the server itself starts only with
+            ACTIONS_CACHE_ENABLED=true in .env.</small
           >
         </div>
         <div class="form-group">
@@ -310,7 +326,14 @@
   <div class="modal-content">
     <div class="modal-header">
       <h3 class="modal-title font-mono">// INFRASTRUCTURE_IMAGE_BUILDER</h3>
-      <button id="images-modal-close" class="btn btn-xs btn-ghost">✕</button>
+      <button
+        id="images-modal-close"
+        class="btn btn-xs btn-ghost modal-close-btn"
+        type="button"
+        aria-label="Close image builder"
+      >
+        ✕
+      </button>
     </div>
     <div class="modal-body">
       <p class="modal-desc">
@@ -321,92 +344,55 @@
 
       <!-- Current Status Grid -->
       <div class="settings-section-title font-mono">📦 Image Readiness Status</div>
-      <div id="images-status-grid" class="settings-grid" style="margin-top: 8px">
+      <div id="images-status-grid" class="settings-grid image-grid">
         <!-- Dynamically populated via BuildImagesModal.ts -->
-        <div class="glass-panel" style="padding: 10px 14px">Loading image status...</div>
+        <div class="glass-panel image-card">Loading image status...</div>
       </div>
 
       <!-- Trigger Action Buttons -->
-      <div class="settings-section-title font-mono" style="margin-top: 16px">
+      <div class="settings-section-title font-mono image-section-gap">
         ⚡ Pre-Warm Build Actions
       </div>
-      <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px">
-        <button id="btn-build-all-images" class="btn btn-crimson font-mono" style="font-size: 11px">
+      <div class="image-actions">
+        <button id="btn-build-all-images" class="btn btn-sm btn-crimson font-mono">
           <span>⚡ Pre-Warm All (Recommended)</span>
         </button>
-        <button id="btn-build-vm-images" class="btn btn-outline font-mono" style="font-size: 11px">
+        <button id="btn-build-vm-images" class="btn btn-sm btn-outline font-mono">
           <span>Build Golden VMs (OrbStack)</span>
         </button>
-        <button
-          id="btn-build-container-images"
-          class="btn btn-outline font-mono"
-          style="font-size: 11px"
-        >
+        <button id="btn-build-container-images" class="btn btn-sm btn-outline font-mono">
           <span>Build Containers (Docker)</span>
         </button>
       </div>
 
       <!-- In-Flight Build Progress Area (hidden when idle) -->
-      <div
-        id="images-build-progress-panel"
-        class="hidden"
-        style="margin-top: 20px; border-top: 1px solid var(--border-subtle); padding-top: 14px"
-      >
-        <div
-          class="settings-section-title font-mono"
-          style="display: flex; justify-content: space-between; align-items: center"
-        >
+      <div id="images-build-progress-panel" class="hidden image-progress-panel">
+        <div class="settings-section-title image-progress-head font-mono">
           <span id="images-build-step-text">Building images...</span>
           <span id="images-build-pct" class="font-mono">0%</span>
         </div>
 
-        <div class="routing-summary-bar" style="height: 6px; margin: 8px 0 12px 0">
-          <div
-            id="images-build-progress-bar"
-            style="
-              width: 0%;
-              height: 100%;
-              background: var(--crimson);
-              border-radius: 3px;
-              transition: width 0.3s ease;
-            "
-          ></div>
+        <div class="routing-summary-bar image-progress-track">
+          <div id="images-build-progress-bar" class="image-progress-fill" style="width: 0%"></div>
         </div>
 
-        <div
-          style="
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 6px;
-          "
-        >
-          <span class="font-mono text-muted" style="font-size: 11px">Build Console Stream:</span>
+        <div class="image-console-head">
+          <span class="font-mono text-muted">Build Console Stream:</span>
           <button
             id="btn-cancel-image-build"
-            class="btn btn-xs btn-outline font-mono"
-            style="color: var(--crimson)"
+            class="btn btn-xs btn-outline btn-danger-outline font-mono"
           >
             Cancel Build
           </button>
         </div>
 
-        <pre
-          id="images-build-log"
-          class="terminal-output font-mono"
-          style="
-            max-height: 180px;
-            overflow-y: auto;
-            background: rgba(0, 0, 0, 0.6);
-            padding: 10px;
-            border-radius: 4px;
-            font-size: 11px;
-          "
-        ></pre>
+        <pre id="images-build-log" class="terminal-output image-console font-mono"></pre>
       </div>
     </div>
     <div class="modal-footer">
-      <button id="images-modal-done" class="btn btn-secondary font-mono">Close</button>
+      <button id="images-modal-done" class="btn btn-sm btn-ghost font-mono" type="button">
+        Close
+      </button>
     </div>
   </div>
 </dialog>
